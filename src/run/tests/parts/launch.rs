@@ -46,22 +46,32 @@ pub(super) fn an_unknown_key_is_an_error() {
 }
 
 #[test]
-pub(super) fn a_theme_command_reaches_every_open_window() {
-    let mut runtime = runtime(None);
+pub(super) fn a_theme_request_reaches_every_open_window() {
+    let component = generated_component(NAMES, None, &[]).expect("component");
+    let commands = Rc::new(RefCell::new(Vec::new()));
+    let state = ThemeChannel::new(None);
+    component.borrow_mut().set_host(CommandHost {
+        commands: Rc::clone(&commands),
+        app: None,
+        windows: Rc::new(HashMap::new()),
+        theme: state.clone(),
+    });
+    let mut runtime = Runtime::new(defs(), component, commands, state, Vec::new(), None);
     runtime
         .create(WindowKey(0), ColorScheme::Dark)
         .expect("first window");
     runtime
         .create(WindowKey(1), ColorScheme::Dark)
         .expect("second window");
-    runtime
-        .commands
-        .borrow_mut()
-        .push(WindowCommand::SetTheme("light".to_owned()));
 
+    runtime
+        .component
+        .borrow_mut()
+        .call("setTheme", &[Value::String("light".into())])
+        .expect("theme request");
     assert!(runtime.dispatch(WindowKey(0), &[]).is_empty());
     for ui in runtime.uis.values() {
-        assert_eq!(ui.theme.borrow().as_deref(), Some("light"));
+        assert_eq!(ui.theme(), Some(TestTheme::Light));
     }
 }
 

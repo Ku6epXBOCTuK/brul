@@ -68,7 +68,7 @@ pub const BUILTINS: &[BuiltinSpec] = &[
             argument: None,
             special: Some(HostSpecial::Theme),
         }),
-        note: "current theme; null before the first window",
+        note: "last requested theme in this script tick, else the current theme; null before the first window",
     },
     BuiltinSpec {
         name: "setTheme",

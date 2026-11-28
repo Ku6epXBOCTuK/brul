@@ -299,7 +299,6 @@ pub enum WindowCommand {
     Hide,
     Focus,
     Timer(TimerCommand),
-    SetTheme(String),
     AlwaysOnTop(bool),
 }
 

@@ -37,7 +37,6 @@ impl TreeApp {
                 WindowCommand::Timer(TimerCommand::Cancel { id, owner }) => {
                     super::cancel(&mut self.timers, *owner, *id);
                 }
-                WindowCommand::SetTheme(_) => {}
                 WindowCommand::AlwaysOnTop(on_top) => surface.set_always_on_top(*on_top),
             }
         }

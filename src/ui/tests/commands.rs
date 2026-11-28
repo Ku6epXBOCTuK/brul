@@ -1,15 +1,16 @@
 use super::*;
+use crate::ui::ThemeChannel;
 
 pub(super) fn command_host(
     app: Option<Box<dyn Host>>,
-) -> (CommandHost, Rc<RefCell<Vec<WindowCommand>>>) {
+) -> (CommandHost<TestTheme>, Rc<RefCell<Vec<WindowCommand>>>) {
     let commands = Rc::new(RefCell::new(Vec::new()));
     (
         CommandHost {
             commands: Rc::clone(&commands),
             app,
             windows: Rc::new(HashMap::new()),
-            theme: Rc::new(RefCell::new(None)),
+            theme: ThemeChannel::new(None),
         },
         commands,
     )
@@ -20,7 +21,7 @@ pub(super) fn theme_reports_the_shown_theme() {
     let (mut host, _) = command_host(None);
     assert_eq!(host.call("theme", &[]), Ok(Value::Null));
 
-    *host.theme.borrow_mut() = Some("dark".to_owned());
+    host.theme.apply(TestTheme::Dark);
     assert_eq!(
         host.call("theme", &[]),
         Ok(Value::String("dark".to_owned().into()))
@@ -67,16 +68,24 @@ pub(super) fn set_theme_takes_exactly_one_string() {
         host.call("setTheme", &[Value::String("dark".into())]),
         Ok(Value::Null)
     );
+    assert!(commands.borrow().is_empty());
+    assert_eq!(host.theme.pending(), Some(TestTheme::Dark));
+}
+
+#[test]
+pub(super) fn an_unknown_theme_is_rejected_before_a_request() {
+    let (mut host, commands) = command_host(None);
     assert_eq!(
-        *commands.borrow(),
-        vec![WindowCommand::SetTheme("dark".to_owned())]
+        host.call("setTheme", &[Value::String("bogus".into())]),
+        Err(Error::UnknownTheme("bogus".to_owned()))
     );
-    assert_eq!(host.theme.borrow().as_deref(), Some("dark"));
+    assert!(host.theme.pending().is_none());
+    assert!(commands.borrow().is_empty());
 }
 
 #[test]
 pub(super) fn rapid_theme_switches_see_the_pending_theme() {
-    let (mut host, commands) = command_host(None);
+    let (mut host, _) = command_host(None);
     host.call("setTheme", &[Value::String("dark".into())])
         .expect("first theme switch");
     let next = host.call("theme", &[]).expect("theme after the switch");
@@ -88,12 +97,10 @@ pub(super) fn rapid_theme_switches_see_the_pending_theme() {
         })],
     )
     .expect("second theme switch");
+    assert_eq!(host.theme.pending(), Some(TestTheme::Light));
     assert_eq!(
-        *commands.borrow(),
-        vec![
-            WindowCommand::SetTheme("dark".to_owned()),
-            WindowCommand::SetTheme("light".to_owned()),
-        ]
+        host.call("theme", &[]),
+        Ok(Value::String("light".to_owned().into()))
     );
 }
 
@@ -197,7 +204,7 @@ pub(super) fn open_window_finds_a_declared_name() {
         commands: Rc::clone(&commands),
         app: None,
         windows: Rc::new(windows),
-        theme: Rc::new(RefCell::new(None)),
+        theme: ThemeChannel::<TestTheme>::new(None),
     };
 
     assert_eq!(
@@ -294,18 +301,16 @@ pub(super) fn dispatch_returns_commands_it_cannot_handle() {
 }
 
 #[test]
-pub(super) fn dispatch_returns_the_theme_command() {
+pub(super) fn a_theme_request_is_not_a_window_command() {
     let (component, built, structures) =
         generated_built(themed_view, NAMES, None, &[], None).expect("launch");
     let mut ui = Ui::assemble(component, built, themed_view, None, structures, None);
-    ui.commands
+    ui.component
         .borrow_mut()
-        .push(WindowCommand::SetTheme("dark".to_owned()));
-    assert_eq!(
-        ui.dispatch(&[]),
-        vec![WindowCommand::SetTheme("dark".to_owned())]
-    );
-    assert!(ui.theme.borrow().is_none());
+        .call("setTheme", &[Value::String("dark".into())])
+        .expect("theme request");
+    assert!(ui.dispatch(&[]).is_empty());
+    assert_eq!(ui.theme, None);
 }
 
 pub(super) fn child_view(

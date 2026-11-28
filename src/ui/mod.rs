@@ -24,7 +24,7 @@ mod host;
 mod rebuild;
 mod registry;
 
-pub(crate) use host::CommandHost;
+pub(crate) use host::{CommandHost, ThemeChannel};
 use rebuild::{Pending, Staged};
 use registry::{Context, ElementOwner, Owner, Registry, capability_context, owners};
 
@@ -144,7 +144,7 @@ pub struct Ui<T: Theme> {
     pub(crate) commands: Rc<RefCell<Vec<WindowCommand>>>,
     requests: Rc<RefCell<Vec<WidgetId>>>,
     view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
-    pub(crate) theme: Rc<RefCell<Option<String>>>,
+    theme: Option<T>,
     textures: runtime::Textures,
     pub(crate) states: SharedStates,
     event_sink: Option<Arc<dyn EventSink>>,
@@ -183,7 +183,7 @@ impl<T: Theme> Ui<T> {
             commands,
             app: host,
             windows: Rc::new(HashMap::new()),
-            theme: Rc::clone(&ui.theme),
+            theme: ThemeChannel::new(theme),
         });
         ui
     }
@@ -198,15 +198,14 @@ impl<T: Theme> Ui<T> {
         commands: Rc<RefCell<Vec<WindowCommand>>>,
         scroll: bool,
     ) -> Self {
-        let current = Rc::new(RefCell::new(theme.map(Theme::name).map(str::to_owned)));
-        Self::assemble_in(component, built, view, current, parts, commands, scroll)
+        Self::assemble_in(component, built, view, theme, parts, commands, scroll)
     }
 
     pub(crate) fn assemble_in(
         component: ComponentHandle,
         built: Built,
         view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
-        theme: Rc<RefCell<Option<String>>>,
+        theme: Option<T>,
         parts: AssemblyParts,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
         scroll: bool,

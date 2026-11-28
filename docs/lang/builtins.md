@@ -9,7 +9,7 @@
 | `String(v0: Any): String` | explicit conversion to text |
 | `Number(v0: Any): Number` | explicit conversion to a number |
 | `len(v0: Any): Number` | array length |
-| `theme(): String` | current theme; null before the first window |
+| `theme(): String` | last requested theme in this script tick, else the current theme; null before the first window |
 | `setTheme(string: String): Void` | switch the theme of all windows |
 | `setAlwaysOnTop(bool: Bool): Void` | raise the current window above the others |
 | `openWindow(string: String): Void` | open a window declared in the markup |

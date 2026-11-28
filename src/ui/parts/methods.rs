@@ -23,7 +23,7 @@ impl<T: Theme> Ui<T> {
             event_sink: self.event_sink.clone(),
             clipboard: self.clipboard.clone(),
         });
-        let theme = self.theme.borrow().as_deref().and_then(T::parse);
+        let theme = self.theme;
         let built = (self.view)(theme, &mut build, &self.component);
         let BuildParts {
             structures,
@@ -53,10 +53,15 @@ impl<T: Theme> Ui<T> {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(crate) fn theme(&self) -> Option<T> {
+        self.theme
+    }
+
     pub(crate) fn set_theme(&mut self, theme: T) -> Result<(), ViewError> {
-        let previous = self.theme.borrow_mut().replace(theme.name().to_owned());
+        let previous = self.theme.replace(theme);
         if let Err(error) = self.rebuild() {
-            *self.theme.borrow_mut() = previous;
+            self.theme = previous;
             return Err(error);
         }
         Ok(())
@@ -229,9 +234,9 @@ impl<T: Theme> Ui<T> {
             self.clipboard.clone(),
         );
         let mut changed = false;
-        let theme = self.theme.borrow().clone();
+        let theme = self.theme.map(Theme::name);
         for parent in requests {
-            changed |= pending.rebuild(parent, &self.tree, theme.as_deref());
+            changed |= pending.rebuild(parent, &self.tree, theme);
         }
         let Pending { owners, staged, .. } = pending;
         self.owners = owners;

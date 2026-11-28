@@ -3,12 +3,12 @@ use super::*;
 pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
     let component = generated_component(NAMES, None, &[]).expect("component");
     let commands = Rc::new(RefCell::new(Vec::new()));
-    let shown = Rc::new(RefCell::new(None));
+    let state = ThemeChannel::new(None);
     component.borrow_mut().set_host(CommandHost {
         commands: Rc::clone(&commands),
         app: None,
         windows: Rc::new(HashMap::new()),
-        theme: Rc::clone(&shown),
+        theme: state.clone(),
     });
     let defs = vec![WindowDef {
         name: "Only",
@@ -16,7 +16,7 @@ pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
         view: theme_view,
     }];
     let caller = Rc::clone(&component);
-    let mut runtime = Runtime::new(defs, component, commands, shown, true, Vec::new(), None);
+    let mut runtime = Runtime::new(defs, component, commands, state, Vec::new(), None);
 
     runtime
         .create(WindowKey(0), ColorScheme::Dark)
@@ -38,6 +38,65 @@ pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
     assert_eq!(
         VIEW_THEMES.with(|seen| seen.borrow().last().copied()),
         Some(Some("light"))
+    );
+}
+
+#[test]
+pub(super) fn an_unknown_theme_keeps_the_shown_theme_and_the_next_window() {
+    let component = generated_component(NAMES, None, &[]).expect("component");
+    let commands = Rc::new(RefCell::new(Vec::new()));
+    let state = ThemeChannel::new(None);
+    component.borrow_mut().set_host(CommandHost {
+        commands: Rc::clone(&commands),
+        app: None,
+        windows: Rc::new(HashMap::new()),
+        theme: state.clone(),
+    });
+    let defs = vec![
+        WindowDef {
+            name: "Only",
+            config: WindowConfig::default(),
+            view: theme_view,
+        },
+        WindowDef {
+            name: "Next",
+            config: WindowConfig::default(),
+            view: theme_view,
+        },
+    ];
+    let caller = Rc::clone(&component);
+    let mut runtime = Runtime::new(defs, component, commands, state, Vec::new(), None);
+
+    runtime
+        .create(WindowKey(0), ColorScheme::Dark)
+        .expect("first window");
+    assert_eq!(
+        SEEN.with(|seen| seen.borrow().last().cloned()),
+        Some("dark".to_owned())
+    );
+
+    assert_eq!(
+        caller
+            .borrow_mut()
+            .call("setTheme", &[Value::String("bogus".into())]),
+        Err(crate::Error::UnknownTheme("bogus".to_owned()))
+    );
+    runtime.dispatch(WindowKey(0), &[]);
+    assert_eq!(
+        SEEN.with(|seen| seen.borrow().last().cloned()),
+        Some("dark".to_owned())
+    );
+    assert_eq!(
+        VIEW_THEMES.with(|seen| seen.borrow().last().copied()),
+        Some(Some("dark"))
+    );
+
+    runtime
+        .create(WindowKey(1), ColorScheme::Dark)
+        .expect("next window");
+    assert_eq!(
+        VIEW_THEMES.with(|seen| seen.borrow().last().copied()),
+        Some(Some("dark"))
     );
 }
 

@@ -74,7 +74,7 @@ fn a_key_closes_only_the_window_that_received_it() {
         commands: Rc::clone(&commands),
         app: None,
         windows: Rc::new(keys),
-        theme: Rc::new(RefCell::new(None)),
+        theme: ThemeChannel::<TestTheme>::new(None),
     });
     let defs = vec![
         WindowDef {
@@ -92,8 +92,7 @@ fn a_key_closes_only_the_window_that_received_it() {
         defs,
         component,
         commands,
-        Rc::new(RefCell::new(None)),
-        true,
+        ThemeChannel::new(None),
         Vec::new(),
         None,
     );

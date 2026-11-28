@@ -220,15 +220,14 @@ pub fn host_dispatch() -> TokenStream {
         let body = match host.special {
             Some(HostSpecial::Theme) => quote! {
                 no_arguments(arguments, name)?;
-                Ok(match &*self.theme.borrow() {
-                    Some(theme) => Value::String(theme.clone().into()),
+                Ok(match self.theme_name() {
+                    Some(theme) => Value::String(theme.into()),
                     None => Value::Null,
                 })
             },
             Some(HostSpecial::SetTheme) => quote! {
                 let name: String = one_argument(arguments, #name)?;
-                *self.theme.borrow_mut() = Some(name.clone());
-                self.commands.borrow_mut().push(WindowCommand::SetTheme(name));
+                self.request_theme(name)?;
                 Ok(Value::Null)
             },
             Some(HostSpecial::OpenWindow) => quote! {
@@ -268,7 +267,7 @@ pub fn host_dispatch() -> TokenStream {
     });
 
     quote! {
-        impl CommandHost {
+        impl<T: Theme> CommandHost<T> {
             fn framework_call(
                 &mut self,
                 name: &str,

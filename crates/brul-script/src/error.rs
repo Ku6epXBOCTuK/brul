@@ -45,6 +45,8 @@ pub enum Error {
     UnknownFunction(String),
     #[error("window '{0}' is not declared")]
     UnknownWindow(String),
+    #[error("unknown theme '{0}'")]
+    UnknownTheme(String),
     #[error("function '{}' expects {} argument", .name, .expected)]
     Arity {
         name: String,
