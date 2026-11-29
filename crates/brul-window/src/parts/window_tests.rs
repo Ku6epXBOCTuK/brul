@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::{Backend, WindowConfig, WindowError, WindowKey, WindowPosition};
+use super::{Backend, PlatformError, WindowConfig, WindowError, WindowKey, WindowPosition};
 
 #[test]
 fn default_config_is_valid() {
@@ -112,6 +112,7 @@ fn window_error_keeps_the_stage_names_apart() {
         WindowError::event_loop(std::io::Error::other("boom")).to_string(),
         WindowError::window(std::io::Error::other("boom")).to_string(),
         WindowError::gpu(std::io::Error::other("boom")).to_string(),
+        WindowError::Platform(PlatformError::op("test", std::io::Error::other("boom"))).to_string(),
         WindowError::app(std::io::Error::other("boom")).to_string(),
     ];
     let mut unique = messages.to_vec();
@@ -122,7 +123,8 @@ fn window_error_keeps_the_stage_names_apart() {
     assert_eq!(messages[5], "event loop: boom");
     assert_eq!(messages[6], "window creation: boom");
     assert_eq!(messages[7], "gpu: boom");
-    assert_eq!(messages[8], "boom");
+    assert_eq!(messages[8], "platform view test: boom");
+    assert_eq!(messages[9], "boom");
 }
 
 #[test]

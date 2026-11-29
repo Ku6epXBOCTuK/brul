@@ -3,8 +3,33 @@ use std::sync::Arc;
 
 use brul_gui::{PlatformViewId, WidgetKind, WidgetSnapshot};
 use raw_window_handle::{HasWindowHandle, WindowHandle};
+use thiserror::Error;
 
 use crate::window::WindowError;
+
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum PlatformError {
+    #[error("platform view {operation}: {source}")]
+    Op {
+        operation: &'static str,
+        #[source]
+        source: Box<dyn std::error::Error>,
+    },
+    #[error("platform view {0:?} is missing")]
+    Missing(PlatformViewId),
+}
+
+impl PlatformError {
+    pub fn op(operation: &'static str, source: impl std::error::Error + 'static) -> Self {
+        Self::Op {
+            operation,
+            source: Box::new(source),
+        }
+    }
+}
+
+pub type PlatformResult<T = ()> = Result<T, PlatformError>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlatformViewBounds {
@@ -15,13 +40,24 @@ pub struct PlatformViewBounds {
 }
 
 pub trait PlatformViewBackend {
-    fn create(&mut self, id: PlatformViewId, source: &str, bounds: PlatformViewBounds, scale: f64);
-    fn set_bounds(&mut self, id: PlatformViewId, bounds: PlatformViewBounds, scale: f64);
-    fn set_source(&mut self, id: PlatformViewId, source: &str);
-    fn set_visible(&mut self, id: PlatformViewId, visible: bool);
-    fn focus(&mut self, id: PlatformViewId);
-    fn blur(&mut self);
-    fn remove(&mut self, id: PlatformViewId);
+    fn create(
+        &mut self,
+        id: PlatformViewId,
+        source: &str,
+        bounds: PlatformViewBounds,
+        scale: f64,
+    ) -> PlatformResult;
+    fn set_bounds(
+        &mut self,
+        id: PlatformViewId,
+        bounds: PlatformViewBounds,
+        scale: f64,
+    ) -> PlatformResult;
+    fn set_source(&mut self, id: PlatformViewId, source: &str) -> PlatformResult;
+    fn set_visible(&mut self, id: PlatformViewId, visible: bool) -> PlatformResult;
+    fn focus(&mut self, id: PlatformViewId) -> PlatformResult;
+    fn blur(&mut self) -> PlatformResult;
+    fn remove(&mut self, id: PlatformViewId) -> PlatformResult;
 }
 
 pub type PlatformMessageHandler = Arc<dyn Fn(PlatformViewId, String) + Send + Sync + 'static>;
@@ -51,7 +87,7 @@ pub trait PlatformBackendFactory {
         &self,
         window: &PlatformWindow<'_>,
         messages: PlatformMessageHandler,
-    ) -> Result<Box<dyn PlatformViewBackend>, WindowError>;
+    ) -> PlatformResult<Box<dyn PlatformViewBackend>>;
 }
 
 pub struct NoopPlatformBackendFactory;
@@ -61,7 +97,7 @@ impl PlatformBackendFactory for NoopPlatformBackendFactory {
         &self,
         _: &PlatformWindow<'_>,
         _: PlatformMessageHandler,
-    ) -> Result<Box<dyn PlatformViewBackend>, WindowError> {
+    ) -> PlatformResult<Box<dyn PlatformViewBackend>> {
         Ok(Box::new(NoopBackend))
     }
 }
@@ -75,13 +111,33 @@ pub struct PlatformSpec {
 struct NoopBackend;
 
 impl PlatformViewBackend for NoopBackend {
-    fn create(&mut self, _: PlatformViewId, _: &str, _: PlatformViewBounds, _: f64) {}
-    fn set_bounds(&mut self, _: PlatformViewId, _: PlatformViewBounds, _: f64) {}
-    fn set_source(&mut self, _: PlatformViewId, _: &str) {}
-    fn set_visible(&mut self, _: PlatformViewId, _: bool) {}
-    fn focus(&mut self, _: PlatformViewId) {}
-    fn blur(&mut self) {}
-    fn remove(&mut self, _: PlatformViewId) {}
+    fn create(
+        &mut self,
+        _: PlatformViewId,
+        _: &str,
+        _: PlatformViewBounds,
+        _: f64,
+    ) -> PlatformResult {
+        Ok(())
+    }
+    fn set_bounds(&mut self, _: PlatformViewId, _: PlatformViewBounds, _: f64) -> PlatformResult {
+        Ok(())
+    }
+    fn set_source(&mut self, _: PlatformViewId, _: &str) -> PlatformResult {
+        Ok(())
+    }
+    fn set_visible(&mut self, _: PlatformViewId, _: bool) -> PlatformResult {
+        Ok(())
+    }
+    fn focus(&mut self, _: PlatformViewId) -> PlatformResult {
+        Ok(())
+    }
+    fn blur(&mut self) -> PlatformResult {
+        Ok(())
+    }
+    fn remove(&mut self, _: PlatformViewId) -> PlatformResult {
+        Ok(())
+    }
 }
 
 #[derive(Clone)]
@@ -119,18 +175,21 @@ impl PlatformViews {
         self.backend = backend;
     }
 
-    pub(crate) fn focus(&mut self, id: PlatformViewId) {
+    pub(crate) fn focus(&mut self, id: PlatformViewId) -> PlatformResult {
         if self.focused == Some(id) {
-            return;
+            return Ok(());
         }
+        self.backend.focus(id)?;
         self.focused = Some(id);
-        self.backend.focus(id);
+        Ok(())
     }
 
-    pub(crate) fn blur(&mut self) {
-        if self.focused.take().is_some() {
-            self.backend.blur();
+    pub(crate) fn blur(&mut self) -> PlatformResult {
+        if self.focused.is_some() {
+            self.backend.blur()?;
+            self.focused = None;
         }
+        Ok(())
     }
 
     pub(crate) fn sync(
@@ -161,9 +220,9 @@ impl PlatformViews {
         for id in self.views.keys().copied().collect::<Vec<_>>() {
             if !current.contains(&id) {
                 if self.focused == Some(id) {
-                    self.blur();
+                    self.blur()?;
                 }
-                self.backend.remove(id);
+                self.backend.remove(id)?;
                 self.views.remove(&id);
             }
         }
@@ -172,23 +231,23 @@ impl PlatformViews {
             match self.views.get_mut(&id) {
                 Some(entry) => {
                     if entry.source != source {
-                        self.backend.set_source(id, &source);
+                        self.backend.set_source(id, &source)?;
                         entry.source = source;
                     }
                     if entry.bounds != bounds || entry.scale != scale {
-                        self.backend.set_bounds(id, bounds, scale);
+                        self.backend.set_bounds(id, bounds, scale)?;
                         entry.bounds = bounds;
                         entry.scale = scale;
                     }
                     if entry.visible != visible {
-                        self.backend.set_visible(id, visible);
+                        self.backend.set_visible(id, visible)?;
                         entry.visible = visible;
                     }
                 }
                 None => {
-                    self.backend.create(id, &source, bounds, scale);
+                    self.backend.create(id, &source, bounds, scale)?;
                     if !visible {
-                        self.backend.set_visible(id, false);
+                        self.backend.set_visible(id, false)?;
                     }
                     self.views.insert(
                         id,
@@ -244,26 +303,38 @@ mod tests {
             source: &str,
             bounds: PlatformViewBounds,
             scale: f64,
-        ) {
+        ) -> PlatformResult {
             self.push(Call::Create(id, source.to_owned(), bounds, scale as u32));
+            Ok(())
         }
-        fn set_bounds(&mut self, id: PlatformViewId, bounds: PlatformViewBounds, scale: f64) {
+        fn set_bounds(
+            &mut self,
+            id: PlatformViewId,
+            bounds: PlatformViewBounds,
+            scale: f64,
+        ) -> PlatformResult {
             self.push(Call::Bounds(id, bounds, scale as u32));
+            Ok(())
         }
-        fn set_source(&mut self, id: PlatformViewId, source: &str) {
+        fn set_source(&mut self, id: PlatformViewId, source: &str) -> PlatformResult {
             self.push(Call::Source(id, source.to_owned()));
+            Ok(())
         }
-        fn set_visible(&mut self, id: PlatformViewId, visible: bool) {
+        fn set_visible(&mut self, id: PlatformViewId, visible: bool) -> PlatformResult {
             self.push(Call::Visible(id, visible));
+            Ok(())
         }
-        fn focus(&mut self, id: PlatformViewId) {
+        fn focus(&mut self, id: PlatformViewId) -> PlatformResult {
             self.push(Call::Focus(id));
+            Ok(())
         }
-        fn blur(&mut self) {
+        fn blur(&mut self) -> PlatformResult {
             self.push(Call::Blur);
+            Ok(())
         }
-        fn remove(&mut self, id: PlatformViewId) {
+        fn remove(&mut self, id: PlatformViewId) -> PlatformResult {
             self.push(Call::Remove(id));
+            Ok(())
         }
     }
 
@@ -348,7 +419,9 @@ mod tests {
             calls: Rc::clone(&calls),
         }));
         views.sync(&snapshot("about:blank", 10), 2.0).expect("sync");
-        views.focus(PlatformViewId::new(StateId::source("test", "view")));
+        views
+            .focus(PlatformViewId::new(StateId::source("test", "view")))
+            .expect("focus");
         calls.borrow_mut().clear();
         views.sync(&empty_snapshot(), 2.0).expect("sync");
         assert_eq!(
@@ -366,10 +439,14 @@ mod tests {
         let mut views = PlatformViews::new(Box::new(Recorder {
             calls: Rc::clone(&calls),
         }));
-        views.focus(PlatformViewId::new(StateId::source("test", "view")));
-        views.focus(PlatformViewId::new(StateId::source("test", "view")));
-        views.blur();
-        views.blur();
+        views
+            .focus(PlatformViewId::new(StateId::source("test", "view")))
+            .expect("focus");
+        views
+            .focus(PlatformViewId::new(StateId::source("test", "view")))
+            .expect("focus");
+        views.blur().expect("blur");
+        views.blur().expect("blur");
         assert_eq!(
             calls.borrow().as_slice(),
             &[
@@ -377,5 +454,111 @@ mod tests {
                 Call::Blur
             ]
         );
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Fail {
+        Create,
+        Bounds,
+        Source,
+        Visible,
+        Remove,
+        Focus,
+        Blur,
+    }
+
+    struct Failing {
+        fail: Rc<RefCell<Option<Fail>>>,
+    }
+
+    impl Failing {
+        fn check(&self, operation: Fail) -> PlatformResult {
+            if *self.fail.borrow() == Some(operation) {
+                Err(PlatformError::op("test", std::io::Error::other("boom")))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    impl PlatformViewBackend for Failing {
+        fn create(
+            &mut self,
+            _: PlatformViewId,
+            _: &str,
+            _: PlatformViewBounds,
+            _: f64,
+        ) -> PlatformResult {
+            self.check(Fail::Create)
+        }
+        fn set_bounds(
+            &mut self,
+            _: PlatformViewId,
+            _: PlatformViewBounds,
+            _: f64,
+        ) -> PlatformResult {
+            self.check(Fail::Bounds)
+        }
+        fn set_source(&mut self, _: PlatformViewId, _: &str) -> PlatformResult {
+            self.check(Fail::Source)
+        }
+        fn set_visible(&mut self, _: PlatformViewId, _: bool) -> PlatformResult {
+            self.check(Fail::Visible)
+        }
+        fn focus(&mut self, _: PlatformViewId) -> PlatformResult {
+            self.check(Fail::Focus)
+        }
+        fn blur(&mut self) -> PlatformResult {
+            self.check(Fail::Blur)
+        }
+        fn remove(&mut self, _: PlatformViewId) -> PlatformResult {
+            self.check(Fail::Remove)
+        }
+    }
+
+    #[test]
+    fn every_backend_method_propagates_its_error() {
+        let fail = Rc::new(RefCell::new(Some(Fail::Create)));
+        let mut views = PlatformViews::new(Box::new(Failing {
+            fail: Rc::clone(&fail),
+        }));
+        let id = PlatformViewId::new(StateId::source("test", "view"));
+
+        assert!(views.sync(&snapshot("about:blank", 10), 2.0).is_err());
+        fail.replace(None);
+        views
+            .sync(&snapshot("about:blank", 10), 2.0)
+            .expect("a failed create is not cached");
+
+        fail.replace(Some(Fail::Source));
+        assert!(views.sync(&snapshot("other", 10), 2.0).is_err());
+        fail.replace(None);
+        views.sync(&snapshot("other", 10), 2.0).expect("source");
+
+        fail.replace(Some(Fail::Bounds));
+        assert!(views.sync(&snapshot("other", 12), 2.0).is_err());
+        fail.replace(None);
+        views.sync(&snapshot("other", 12), 2.0).expect("bounds");
+
+        fail.replace(Some(Fail::Visible));
+        assert!(views.sync(&snapshot("other", 0), 2.0).is_err());
+        fail.replace(None);
+        views.sync(&snapshot("other", 0), 2.0).expect("visibility");
+
+        fail.replace(Some(Fail::Focus));
+        assert!(views.focus(id).is_err());
+        assert_eq!(views.focused, None);
+        fail.replace(None);
+        views.focus(id).expect("focus");
+
+        fail.replace(Some(Fail::Blur));
+        assert!(views.blur().is_err());
+        assert_eq!(views.focused, Some(id));
+        fail.replace(None);
+        views.blur().expect("blur");
+
+        fail.replace(Some(Fail::Remove));
+        assert!(views.sync(&empty_snapshot(), 2.0).is_err());
+        assert!(views.views.contains_key(&id));
     }
 }

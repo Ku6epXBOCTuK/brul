@@ -18,12 +18,12 @@ mod wry_backend {
 
     use brul_gui::PlatformViewId;
     use brul_window::{
-        PlatformBackendFactory, PlatformMessageHandler, PlatformViewBackend, PlatformViewBounds,
-        PlatformWindow, WindowError,
+        PlatformBackendFactory, PlatformError, PlatformMessageHandler, PlatformResult,
+        PlatformViewBackend, PlatformViewBounds, PlatformWindow,
     };
     use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
     use wry::dpi::{PhysicalPosition, PhysicalSize};
-    use wry::{Rect, WebView, WebViewBuilder};
+    use wry::{Rect, Result as WryResult, WebView, WebViewBuilder};
 
     pub struct WryFactory;
 
@@ -32,7 +32,7 @@ mod wry_backend {
             &self,
             window: &PlatformWindow<'_>,
             messages: PlatformMessageHandler,
-        ) -> Result<Box<dyn PlatformViewBackend>, WindowError> {
+        ) -> PlatformResult<Box<dyn PlatformViewBackend>> {
             Ok(Box::new(WryBackend {
                 raw: window.handle().as_raw(),
                 views: HashMap::new(),
@@ -54,64 +54,70 @@ mod wry_backend {
         }
     }
 
+    impl WryBackend {
+        fn view(&self, id: PlatformViewId) -> Result<&WebView, PlatformError> {
+            self.views.get(&id).ok_or(PlatformError::Missing(id))
+        }
+    }
+
+    fn op<T>(operation: &'static str, result: WryResult<T>) -> Result<T, PlatformError> {
+        result.map_err(|source| PlatformError::op(operation, source))
+    }
+
     impl PlatformViewBackend for WryBackend {
-        fn create(&mut self, id: PlatformViewId, source: &str, bounds: PlatformViewBounds, _: f64) {
+        fn create(
+            &mut self,
+            id: PlatformViewId,
+            source: &str,
+            bounds: PlatformViewBounds,
+            _: f64,
+        ) -> PlatformResult {
             let messages = Arc::clone(&self.messages);
             let webview = WebViewBuilder::new()
                 .with_url(source)
                 .with_bounds(rect(bounds))
                 .with_ipc_handler(move |request| messages(id, request.body().to_owned()))
                 .build_as_child(self);
-            match webview {
-                Ok(webview) => {
-                    self.views.insert(id, webview);
-                }
-                Err(error) => tracing::warn!("webview creation failed: {error}"),
-            }
+            self.views.insert(id, op("create", webview)?);
+            Ok(())
         }
 
-        fn set_bounds(&mut self, id: PlatformViewId, bounds: PlatformViewBounds, _: f64) {
-            if let Some(webview) = self.views.get(&id)
-                && let Err(error) = webview.set_bounds(rect(bounds))
-            {
-                tracing::warn!("webview bounds failed: {error}");
-            }
+        fn set_bounds(
+            &mut self,
+            id: PlatformViewId,
+            bounds: PlatformViewBounds,
+            _: f64,
+        ) -> PlatformResult {
+            op("bounds", self.view(id)?.set_bounds(rect(bounds)))
         }
 
-        fn set_source(&mut self, id: PlatformViewId, source: &str) {
-            if let Some(webview) = self.views.get(&id)
-                && let Err(error) = webview.load_url(source)
-            {
-                tracing::warn!("webview navigation failed: {error}");
-            }
+        fn set_source(&mut self, id: PlatformViewId, source: &str) -> PlatformResult {
+            op("navigate", self.view(id)?.load_url(source))
         }
 
-        fn set_visible(&mut self, id: PlatformViewId, visible: bool) {
-            if let Some(webview) = self.views.get(&id)
-                && let Err(error) = webview.set_visible(visible)
-            {
-                tracing::warn!("webview visibility failed: {error}");
-            }
+        fn set_visible(&mut self, id: PlatformViewId, visible: bool) -> PlatformResult {
+            op("visibility", self.view(id)?.set_visible(visible))
         }
 
-        fn focus(&mut self, id: PlatformViewId) {
-            if let Some(webview) = self.views.get(&id)
-                && let Err(error) = webview.focus()
-            {
-                tracing::warn!("webview focus failed: {error}");
-            }
+        fn focus(&mut self, id: PlatformViewId) -> PlatformResult {
+            op("focus", self.view(id)?.focus())
         }
 
-        fn blur(&mut self) {
+        fn blur(&mut self) -> PlatformResult {
+            let mut failure = None;
             for webview in self.views.values() {
-                if let Err(error) = webview.focus_parent() {
-                    tracing::warn!("webview blur failed: {error}");
+                if let Err(source) = webview.focus_parent()
+                    && failure.is_none()
+                {
+                    failure = Some(PlatformError::op("blur", source));
                 }
             }
+            failure.map_or(Ok(()), Err)
         }
 
-        fn remove(&mut self, id: PlatformViewId) {
+        fn remove(&mut self, id: PlatformViewId) -> PlatformResult {
             self.views.remove(&id);
+            Ok(())
         }
     }
 
@@ -126,8 +132,8 @@ mod wry_backend {
 #[cfg(not(windows))]
 mod unsupported {
     use brul_window::{
-        PlatformBackendFactory, PlatformMessageHandler, PlatformViewBackend, PlatformWindow,
-        WindowError,
+        PlatformBackendFactory, PlatformError, PlatformMessageHandler, PlatformResult,
+        PlatformViewBackend, PlatformWindow,
     };
     use thiserror::Error;
 
@@ -142,8 +148,8 @@ mod unsupported {
             &self,
             _: &PlatformWindow<'_>,
             _: PlatformMessageHandler,
-        ) -> Result<Box<dyn PlatformViewBackend>, WindowError> {
-            Err(WindowError::app(UnsupportedPlatformView))
+        ) -> PlatformResult<Box<dyn PlatformViewBackend>> {
+            Err(PlatformError::op("factory", UnsupportedPlatformView))
         }
     }
 }

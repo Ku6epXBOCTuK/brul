@@ -38,8 +38,8 @@ mod window;
 mod windows;
 
 pub use platform::{
-    NoopPlatformBackendFactory, PlatformBackendFactory, PlatformMessageHandler, PlatformSpec,
-    PlatformViewBackend, PlatformViewBounds, PlatformWindow,
+    NoopPlatformBackendFactory, PlatformBackendFactory, PlatformError, PlatformMessageHandler,
+    PlatformResult, PlatformSpec, PlatformViewBackend, PlatformViewBounds, PlatformWindow,
 };
 pub use window::{
     Backend, ColorScheme, ScopedCommand, TimerCommand, UnknownBackend, Waker, WindowCommand,

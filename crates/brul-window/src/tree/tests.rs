@@ -16,7 +16,7 @@ use brul_gui::{
 use winit::event_loop::ControlFlow;
 
 use crate::input::Input;
-use crate::platform::{PlatformViewBackend, PlatformViewBounds};
+use crate::platform::{PlatformError, PlatformResult, PlatformViewBackend, PlatformViewBounds};
 use crate::surface::{Renderer, Surface, TestRenderer};
 use crate::window::{ColorScheme, TimerCommand, WindowCommand, WindowConfig, WindowKey};
 

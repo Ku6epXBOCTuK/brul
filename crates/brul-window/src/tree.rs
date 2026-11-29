@@ -171,7 +171,7 @@ impl TreeApp {
             let backend =
                 match factory.create(&platform_window, Arc::clone(&self.platform_messages)) {
                     Ok(backend) => backend,
-                    Err(error) => return self.fail(error),
+                    Err(error) => return self.fail(error.into()),
                 };
             self.platform.set_backend(backend);
         }

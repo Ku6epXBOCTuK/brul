@@ -243,8 +243,16 @@ impl TreeApp {
                 _ => None,
             };
             match (&event.event, view) {
-                (Event::Focus { .. }, Some(id)) => self.platform.focus(id),
-                (Event::Blur { .. }, Some(_)) => self.platform.blur(),
+                (Event::Focus { .. }, Some(id)) => {
+                    if let Err(error) = self.platform.focus(id) {
+                        return self.fail(error.into());
+                    }
+                }
+                (Event::Blur { .. }, Some(_)) => {
+                    if let Err(error) = self.platform.blur() {
+                        return self.fail(error.into());
+                    }
+                }
                 _ => {}
             }
         }

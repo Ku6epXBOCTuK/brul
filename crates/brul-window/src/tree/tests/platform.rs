@@ -10,7 +10,13 @@ impl RecordingPlatform {
 }
 
 impl PlatformViewBackend for RecordingPlatform {
-    fn create(&mut self, id: PlatformViewId, source: &str, bounds: PlatformViewBounds, scale: f64) {
+    fn create(
+        &mut self,
+        id: PlatformViewId,
+        source: &str,
+        bounds: PlatformViewBounds,
+        scale: f64,
+    ) -> PlatformResult {
         self.push(format!(
             "create {} {} {},{},{}x{} @{}",
             id.state_id().path(),
@@ -21,8 +27,14 @@ impl PlatformViewBackend for RecordingPlatform {
             bounds.height,
             scale as u32
         ));
+        Ok(())
     }
-    fn set_bounds(&mut self, id: PlatformViewId, bounds: PlatformViewBounds, scale: f64) {
+    fn set_bounds(
+        &mut self,
+        id: PlatformViewId,
+        bounds: PlatformViewBounds,
+        scale: f64,
+    ) -> PlatformResult {
         self.push(format!(
             "bounds {} {},{},{}x{} @{}",
             id.state_id().path(),
@@ -32,21 +44,97 @@ impl PlatformViewBackend for RecordingPlatform {
             bounds.height,
             scale as u32
         ));
+        Ok(())
     }
-    fn set_source(&mut self, id: PlatformViewId, source: &str) {
+    fn set_source(&mut self, id: PlatformViewId, source: &str) -> PlatformResult {
         self.push(format!("source {} {}", id.state_id().path(), source));
+        Ok(())
     }
-    fn set_visible(&mut self, id: PlatformViewId, visible: bool) {
+    fn set_visible(&mut self, id: PlatformViewId, visible: bool) -> PlatformResult {
         self.push(format!("visible {} {visible}", id.state_id().path()));
+        Ok(())
     }
-    fn focus(&mut self, id: PlatformViewId) {
+    fn focus(&mut self, id: PlatformViewId) -> PlatformResult {
         self.push(format!("focus {}", id.state_id().path()));
+        Ok(())
     }
-    fn blur(&mut self) {
+    fn blur(&mut self) -> PlatformResult {
         self.push("blur".to_owned());
+        Ok(())
     }
-    fn remove(&mut self, id: PlatformViewId) {
+    fn remove(&mut self, id: PlatformViewId) -> PlatformResult {
         self.push(format!("remove {}", id.state_id().path()));
+        Ok(())
+    }
+}
+
+struct FailingPlatform;
+
+impl FailingPlatform {
+    fn error() -> PlatformError {
+        PlatformError::op("test", std::io::Error::other("boom"))
+    }
+}
+
+impl PlatformViewBackend for FailingPlatform {
+    fn create(
+        &mut self,
+        _: PlatformViewId,
+        _: &str,
+        _: PlatformViewBounds,
+        _: f64,
+    ) -> PlatformResult {
+        Err(Self::error())
+    }
+    fn set_bounds(&mut self, _: PlatformViewId, _: PlatformViewBounds, _: f64) -> PlatformResult {
+        Err(Self::error())
+    }
+    fn set_source(&mut self, _: PlatformViewId, _: &str) -> PlatformResult {
+        Err(Self::error())
+    }
+    fn set_visible(&mut self, _: PlatformViewId, _: bool) -> PlatformResult {
+        Err(Self::error())
+    }
+    fn focus(&mut self, _: PlatformViewId) -> PlatformResult {
+        Err(Self::error())
+    }
+    fn blur(&mut self) -> PlatformResult {
+        Err(Self::error())
+    }
+    fn remove(&mut self, _: PlatformViewId) -> PlatformResult {
+        Err(Self::error())
+    }
+}
+
+struct FailingBlur;
+
+impl PlatformViewBackend for FailingBlur {
+    fn create(
+        &mut self,
+        _: PlatformViewId,
+        _: &str,
+        _: PlatformViewBounds,
+        _: f64,
+    ) -> PlatformResult {
+        Ok(())
+    }
+    fn set_bounds(&mut self, _: PlatformViewId, _: PlatformViewBounds, _: f64) -> PlatformResult {
+        Ok(())
+    }
+    fn set_source(&mut self, _: PlatformViewId, _: &str) -> PlatformResult {
+        Ok(())
+    }
+    fn set_visible(&mut self, _: PlatformViewId, _: bool) -> PlatformResult {
+        Ok(())
+    }
+    fn focus(&mut self, _: PlatformViewId) -> PlatformResult {
+        Ok(())
+    }
+    fn blur(&mut self) -> PlatformResult {
+        Err(FailingPlatform::error())
+    }
+    fn remove(&mut self, _: PlatformViewId) -> PlatformResult {
+        Ok(())
     }
 }
 
@@ -163,4 +251,57 @@ fn a_focused_platform_view_swallows_keyboard_input() {
     );
     assert!(seen.borrow().is_empty());
     assert!(!calls.borrow().contains(&"blur".to_owned()));
+}
+
+#[test]
+fn a_failed_create_reaches_the_app() {
+    let (mut app, surface, _) = platform_app();
+    app.set_platform_backend(Box::new(FailingPlatform));
+
+    assert_eq!(app.render(&surface), Step::Exit);
+    assert!(app.error.take().is_some());
+}
+
+#[test]
+fn a_failed_focus_reaches_the_app() {
+    let (mut app, surface, _) = platform_app();
+    let view = app
+        .tree
+        .borrow()
+        .focusables()
+        .into_iter()
+        .find(|id| app.tree.borrow().platform_view(*id).is_some())
+        .expect("platform view");
+    assert!(app.tree.borrow_mut().set_focused(Some(view)));
+    app.set_platform_backend(Box::new(FailingPlatform));
+
+    let step = app.dispatch_events(
+        &surface,
+        vec![DispatchEvent::semantic(view, Event::focus())],
+    );
+    assert_eq!(step, Step::Exit);
+    assert!(app.error.take().is_some());
+}
+
+#[test]
+fn a_failed_blur_reaches_the_app() {
+    let (mut app, surface, _) = platform_app();
+    let view = app
+        .tree
+        .borrow()
+        .focusables()
+        .into_iter()
+        .find(|id| app.tree.borrow().platform_view(*id).is_some())
+        .expect("platform view");
+    assert!(app.tree.borrow_mut().set_focused(Some(view)));
+    app.set_platform_backend(Box::new(FailingBlur));
+    app.dispatch_events(
+        &surface,
+        vec![DispatchEvent::semantic(view, Event::focus())],
+    );
+    assert!(app.tree.borrow_mut().set_focused(None));
+
+    let step = app.dispatch_events(&surface, vec![DispatchEvent::semantic(view, Event::blur())]);
+    assert_eq!(step, Step::Exit);
+    assert!(app.error.take().is_some());
 }

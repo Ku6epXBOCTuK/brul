@@ -12,7 +12,6 @@ brul-gui = { workspace = true }
 brul-syntax = { workspace = true }
 brul-window = { workspace = true }
 thiserror = { workspace = true }
-tracing = { workspace = true }
 raw-window-handle = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

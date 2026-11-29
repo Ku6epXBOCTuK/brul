@@ -32,7 +32,7 @@ use brul_gui::{Color, DispatchEvent, Image, WidgetTree};
 use brul_ident::{FunctionName, TimerId, TimerKind, TimerOwner};
 
 use crate::input::{Input, event_input, window_input};
-use crate::platform::PlatformSpec;
+use crate::platform::{PlatformError, PlatformSpec};
 use crate::surface::{Renderer, create_renderer};
 
 pub(crate) const CLEAR: wgpu::Color = wgpu::Color {
@@ -228,6 +228,8 @@ pub enum WindowError {
     Window(#[source] Box<dyn std::error::Error>),
     #[error("gpu: {0}")]
     Gpu(#[source] Box<dyn std::error::Error>),
+    #[error(transparent)]
+    Platform(#[from] PlatformError),
     #[error("widgets: {0}")]
     Widgets(#[from] brul_gui::WidgetError),
     #[error("{0}")]
