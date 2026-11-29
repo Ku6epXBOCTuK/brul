@@ -45,8 +45,9 @@ BRUL.
 
 Application tests check behavior: configuration, selection, whether generated
 code builds and works. Numbers from codegen internals, such as structures,
-bindings, children, and props, belong to engine tests. A snapshot that breaks on
-a markup edit tests nothing.
+bindings, children, and props, belong to engine tests. Build generated views and
+check the tree or snapshot; keep one small golden for the syntax form only. A
+snapshot that breaks on a markup edit tests nothing.
 
 ## Work order
 

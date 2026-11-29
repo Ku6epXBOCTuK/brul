@@ -31,6 +31,7 @@ brul-lang-gen = { workspace = true }
 [dev-dependencies]
 brul-display-test = { workspace = true }
 criterion = { workspace = true, features = ["cargo_bench_support"] }
+syn = { workspace = true }
 
 [[bench]]
 name = "each"

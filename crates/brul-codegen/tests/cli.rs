@@ -62,8 +62,10 @@ fn regenerates_fixtures_and_drops_stale_goldens() {
     let dir = scratch("fixtures");
     let good = dir.join("good");
     let bad = dir.join("bad");
+    let kept = dir.join("kept");
     fs::create_dir_all(&good).unwrap();
     fs::create_dir_all(&bad).unwrap();
+    fs::create_dir_all(&kept).unwrap();
     fs::write(
         good.join("input.brul"),
         "<markup>\ncomponent Badge {\n    Text { \"badge\" }\n}\n</markup>\n",
@@ -71,7 +73,15 @@ fn regenerates_fixtures_and_drops_stale_goldens() {
     .unwrap();
     fs::write(bad.join("input.brul"), "<markup>\n</markup>\n").unwrap();
     fs::write(good.join("error.txt"), "stale").unwrap();
+    fs::write(good.join("expected.rs"), "stale").unwrap();
     fs::write(bad.join("expected.rs"), "stale").unwrap();
+    fs::write(
+        kept.join("input.brul"),
+        "<markup>\ncomponent Badge {\n    Text { \"badge\" }\n}\n</markup>\n",
+    )
+    .unwrap();
+    fs::write(kept.join("golden"), "").unwrap();
+    fs::write(kept.join("expected.rs"), "hand-written shape").unwrap();
 
     let result = run(&[Path::new("--fixtures"), &dir]);
     assert!(
@@ -79,12 +89,15 @@ fn regenerates_fixtures_and_drops_stale_goldens() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let generated = fs::read_to_string(good.join("expected.rs")).unwrap();
-    assert!(generated.contains("pub fn badge_view("), "{generated}");
+    assert!(!good.join("expected.rs").exists());
     assert!(!good.join("error.txt").exists());
     assert!(!bad.join("expected.rs").exists());
     let error = fs::read_to_string(bad.join("error.txt")).unwrap();
     assert!(error.contains("missing declaration"), "{error}");
+    assert_eq!(
+        fs::read_to_string(kept.join("expected.rs")).unwrap(),
+        "hand-written shape"
+    );
 }
 
 #[test]

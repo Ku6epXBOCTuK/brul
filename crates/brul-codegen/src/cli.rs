@@ -14,6 +14,7 @@ const INPUT: &str = "input.brul";
 const OUTPUT: &str = "expected.rs";
 const ERRORS: &str = "error.txt";
 const COMMANDS: &str = "commands.txt";
+const GOLDEN: &str = "golden";
 const USAGE: &str = "usage: brul [--root <dir>] <input.brul> [--out <file.rs> | --dir <dir>] | brul --fixtures [dir]";
 
 #[derive(thiserror::Error)]
@@ -177,6 +178,9 @@ fn fixtures(dir: &Path) -> Result<(), Error> {
             source,
         })?;
         let case = entry.path();
+        if case.join(GOLDEN).is_file() {
+            continue;
+        }
         let input = case.join(INPUT);
         if !case.is_dir() || !input.is_file() {
             continue;
@@ -184,8 +188,8 @@ fn fixtures(dir: &Path) -> Result<(), Error> {
         let expected = case.join(OUTPUT);
         let errors = case.join(ERRORS);
         match source(&input, &case, &case.join(COMMANDS)).map(|module| module.flat().to_owned()) {
-            Ok(text) => {
-                write(&expected, text)?;
+            Ok(_) => {
+                remove(&expected)?;
                 remove(&errors)?;
             }
             Err(error) => {

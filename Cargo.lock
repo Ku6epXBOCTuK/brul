@@ -280,6 +280,7 @@ dependencies = [
  "brul-webview",
  "brul-window",
  "criterion",
+ "syn 2.0.119",
  "tracing",
  "tracing-subscriber",
 ]

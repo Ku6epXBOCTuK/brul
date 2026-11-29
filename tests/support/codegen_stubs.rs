@@ -1,0 +1,95 @@
+pub struct Host;
+
+impl brul::Host for Host {
+    fn call(
+        &mut self,
+        _name: &str,
+        _arguments: &[brul::Value],
+    ) -> Result<brul::Value, brul::Error> {
+        Ok(brul::Value::Null)
+    }
+}
+
+brul::effect! {
+    name: "cover",
+    shader: "../effects/cover.wgsl",
+    pub struct CoverParams {
+        pub speed: f32,
+    }
+}
+
+#[brul::command]
+pub fn capitalize(_host: &Host, value: String) -> Result<String, brul::Error> {
+    Ok(value)
+}
+
+#[brul::command]
+pub fn double(_host: &Host, value: f64) -> Result<f64, brul::Error> {
+    Ok(value)
+}
+
+#[brul::widget(name = "Gauge", events(changed: [Number]))]
+pub fn gauge(
+    _theme: Option<&str>,
+    _build: &mut brul::Build,
+    _component: &brul::ComponentHandle,
+    value: f64,
+    label: String,
+) -> Result<brul::Built, brul::ViewError> {
+    let widget = brul::gui::Widget::text(format!("{label}: {value}"));
+    Ok(brul::Built {
+        widget,
+        bindings: Vec::new(),
+        handlers: Vec::new(),
+        props: Vec::new(),
+    })
+}
+
+macro_rules! attachment {
+    ($apply:ident, $event:ident, $raw_event:ident, $cleanup:ident $(,)?) => {
+        pub fn $apply(
+            _ctx: &brul::CapabilityContext,
+            _params: &[brul::Dyn],
+        ) -> Result<(), brul::ViewError> {
+            Ok(())
+        }
+
+        pub fn $event(_ctx: &brul::CapabilityContext, _event: &brul::UiEvent) -> brul::Dispatch {
+            brul::Dispatch::CONTINUE
+        }
+
+        pub fn $raw_event(
+            _ctx: &brul::CapabilityContext,
+            _event: &brul::RawUiEvent,
+        ) -> brul::Dispatch {
+            brul::Dispatch::CONTINUE
+        }
+
+        pub fn $cleanup(_ctx: &brul::CapabilityContext) {}
+    };
+}
+
+attachment!(
+    __brul_attach_custom_editor_apply,
+    __brul_attach_custom_editor_event,
+    __brul_attach_custom_editor_raw_event,
+    __brul_attach_custom_editor_cleanup,
+);
+attachment!(
+    __brul_attach_keys_apply,
+    __brul_attach_keys_event,
+    __brul_attach_keys_raw_event,
+    __brul_attach_keys_cleanup,
+);
+attachment!(
+    __brul_attach_waveform_apply,
+    __brul_attach_waveform_event,
+    __brul_attach_waveform_raw_event,
+    __brul_attach_waveform_cleanup,
+);
+attachment!(
+    __brul_attach_keyboard_apply,
+    __brul_attach_keyboard_event,
+    __brul_attach_keyboard_raw_event,
+    __brul_attach_keyboard_cleanup,
+);

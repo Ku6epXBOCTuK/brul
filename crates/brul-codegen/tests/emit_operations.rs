@@ -182,12 +182,9 @@ fn emits_typed_timer_builtins() {
 
 #[test]
 fn emits_after_and_cancel_calls() {
-    let dir = fixture("emits_typed_after_and_cancel_calls");
-    let expected = std::fs::read_to_string(dir.join("expected.rs")).unwrap();
-    assert_eq!(
-        generate("emits_typed_after_and_cancel_calls").unwrap(),
-        expected
-    );
+    let module = generate("emits_typed_after_and_cancel_calls").unwrap();
+    assert!(module.contains("component.after(__brul_interval, \"tick\")?"));
+    assert!(module.contains("component.cancel(__brul_timer)?"));
 }
 
 #[test]

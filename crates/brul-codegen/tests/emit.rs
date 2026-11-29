@@ -1,8 +1,11 @@
-use std::path::Path;
-use std::path::PathBuf;
+#[path = "../../../tests/support/fixture.rs"]
+mod support;
+
+use std::path::{Path, PathBuf};
 
 use brul_codegen::emit;
-use brul_codegen::{Capabilities, commands, generate as generate_module, generate_with};
+use brul_codegen::{Capabilities, generate as generate_module, generate_with};
+use brul_syntax::error::Error as SyntaxError;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -10,18 +13,9 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn generate(name: &str) -> Result<String, brul_syntax::error::Error> {
-    let dir = fixture(name);
-    let input = dir.join("input.brul");
-    let commands_path = dir.join("commands.txt");
-    let module = if commands_path.is_file() {
-        let capabilities =
-            Capabilities::discover_with_commands(&dir, commands::read(&commands_path)?)?;
-        generate_with(&input, &capabilities)?
-    } else {
-        generate_module(&input, &dir)?
-    };
-    Ok(module.flat().to_owned())
+fn generate(name: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codegen");
+    Ok(support::module(&base, name)?.flat().to_owned())
 }
 
 #[test]
@@ -38,8 +32,7 @@ fn discovers_capabilities_for_explicit_generation() {
     assert!(capabilities.specs.contains_key("WebView"));
     assert!(capabilities.specs.contains_key("Canvas"));
     let module = generate_with(&input, &capabilities).expect("generated module");
-    let expected = include_str!("fixtures/codegen/emits_an_attachment_on_an_element/expected.rs");
-    assert_eq!(module.flat(), expected);
+    assert!(module.flat().contains("__brul_attach_custom_editor_apply"));
 }
 
 #[test]
@@ -52,27 +45,15 @@ fn discovers_capabilities_for_an_entry_inside_src() {
     assert!(module.flat().contains("__brul_attach_custom_editor_apply"));
 }
 
-macro_rules! goldens {
-    ($($name:ident),+ $(,)?) => {
-        $(
-            #[test]
-            fn $name() {
-                let actual = generate(stringify!($name)).expect("generated module");
-                let expected = include_str!(concat!(
-                    "fixtures/codegen/", stringify!($name), "/expected.rs"
-                ));
-                assert_eq!(actual, expected);
-            }
-        )+
-    };
-}
-
 macro_rules! errors {
     ($($name:ident),+ $(,)?) => {
         $(
             #[test]
             fn $name() {
                 let error = generate(stringify!($name)).expect_err("generation error");
+                let error = error
+                    .downcast_ref::<SyntaxError>()
+                    .expect("generation error type");
                 let expected = include_str!(concat!(
                     "fixtures/codegen/", stringify!($name), "/error.txt"
                 ));
@@ -80,91 +61,6 @@ macro_rules! errors {
             }
         )+
     };
-}
-
-goldens! {
-    a_component_file_resolves_its_imports,
-    emits_a_cursor_property,
-    emits_a_fragment_root,
-    emits_a_mixed_fragment_root,
-    emits_an_attachment_on_an_element,
-    emits_an_attachment_on_a_component,
-    emits_an_attachment_on_a_window,
-    emits_a_canvas_widget,
-    emits_builtin_window_policies,
-    emits_a_window_that_overrides_a_builtin_policy,
-    emits_an_effect_binding,
-    a_palette_without_themes_emits_an_empty_theme_id,
-    a_window_icon_resource_reaches_the_window_config,
-    accepts_host_calls_with_declared_variables_at_build,
-    an_image_prop_accepts_a_resource_at_the_call_site,
-    an_override_follows_the_component_rules,
-    a_user_class_overrides_the_builtin_cursor,
-    emits_a_dynamic_class_binding_and_its_table,
-    emits_a_key_handler_on_an_element,
-    emits_a_kit_input_with_props_and_events,
-    emits_a_layer,
-    emits_a_forward_anchor_target,
-    emits_an_anchor_inside_each,
-    emits_an_anchored_overlay,
-    emits_a_registered_widget,
-    emits_a_video_widget,
-    emits_a_webview_widget,
-    emits_a_linear_gradient_background,
-    emits_a_modal_layer_that_dismisses,
-    emits_a_multiline_text_input,
-    emits_a_slot_inside_a_structure,
-    emits_a_svg_resource,
-    emits_a_text_input_with_its_binding_and_handlers,
-    emits_a_theme_id_for_the_root_palette,
-    emits_a_window_close_handler,
-    emits_a_window_position,
-    emits_a_window_position_2,
-    emits_an_empty_slot_without_children,
-    emits_an_if_chain_as_one_structure,
-    emits_clip_only_when_it_is_set,
-    emits_clip_only_when_it_is_set_2,
-    emits_color_expressions,
-    emits_component_events,
-    emits_component_properties,
-    emits_component_resource_with_component_prefix,
-    emits_component_slot,
-    emits_each_else_for_an_empty_collection,
-    emits_each_inside_a_slot_fill,
-    emits_each_structure,
-    emits_every_window_with_its_flags,
-    emits_geometry_shadow_and_text_properties_in_a_static_class,
-    emits_if_structure,
-    emits_image_value_binding,
-    emits_imported_component,
-    emits_named_slots,
-    emits_named_fragment_slots,
-    emits_names_in_first_appearance_order,
-    emits_nested_each_scopes_with_shadowing,
-    emits_no_class_table_without_a_dynamic_class,
-    emits_parameter_bindings,
-    emits_resource_and_image_with_tint,
-    emits_script_program,
-    emits_scripts_for_every_window,
-    emits_scroll_only_when_it_is_set,
-    emits_scroll_only_when_it_is_set_2,
-    emits_static_tree,
-    emits_text_binding,
-    emits_text_styles_for_a_state,
-    emits_the_focusable_flag_and_focus_handlers,
-    emits_the_kit_components,
-    emits_themes_and_states,
-    emits_typed_builtin_calls,
-    emits_typed_functions_and_direct_calls,
-    emits_typed_local_scopes_with_inner_shadowing,
-    emits_typed_return_statements,
-    emits_vertical_alignment_for_a_text_state,
-    emits_widget_handlers,
-    emits_window_config,
-    emits_window_handler,
-    generates_a_component_file_without_a_window,
-    imported_components_inherit_the_root_palette,
-    resolves_an_import_that_declares_imports_of_its_own,
 }
 
 errors! {
