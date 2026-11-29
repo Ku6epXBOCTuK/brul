@@ -1,13 +1,16 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::env::VarError;
+use std::error::Error;
+use std::process::{ExitCode, Termination};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use brul_gui::{DispatchEvent, PlatformViewId};
 use brul_window::{
-    ColorScheme, NoopPlatformBackendFactory, PlatformBackendFactory, PlatformMessageHandler,
-    PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowError, WindowKey, WindowSpec,
-    run_windows,
+    Backend, ColorScheme, NoopPlatformBackendFactory, PlatformBackendFactory,
+    PlatformMessageHandler, PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowError,
+    WindowKey, WindowSpec, run_windows,
 };
 
 use crate::handle::{Handle, Message, ScopedMessage, take};
@@ -41,6 +44,8 @@ pub struct WindowDef<T: Theme> {
     pub view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
 }
 
+const EXAMPLE_BACKEND_ENV: &str = "BRUL_EXAMPLE_BACKEND";
+
 /// Runs windows from a module generated out of `.brul`.
 pub fn run_generated<T: Theme>(
     windows: Vec<WindowDef<T>>,
@@ -73,8 +78,8 @@ pub fn run_generated_with<T: Theme>(
         seeds,
         host,
         PlatformRunOptions {
-            factory: Arc::new(NoopPlatformBackendFactory),
             ready: Box::new(ready),
+            ..Default::default()
         },
     )
 }
@@ -82,6 +87,132 @@ pub fn run_generated_with<T: Theme>(
 pub struct PlatformRunOptions {
     pub factory: Arc<dyn PlatformBackendFactory>,
     pub ready: Box<dyn FnOnce(Handle) + 'static>,
+}
+
+impl Default for PlatformRunOptions {
+    fn default() -> Self {
+        Self {
+            factory: Arc::new(NoopPlatformBackendFactory),
+            ready: Box::new(|_| {}),
+        }
+    }
+}
+
+pub struct ExampleHost(Option<Box<dyn Host>>);
+
+impl ExampleHost {
+    pub fn none() -> Self {
+        Self(None)
+    }
+}
+
+impl<H: Host + 'static> From<H> for ExampleHost {
+    fn from(host: H) -> Self {
+        Self(Some(Box::new(host)))
+    }
+}
+
+pub struct Example<T: Theme> {
+    windows: Vec<WindowDef<T>>,
+    script: Option<Script>,
+    names: &'static [&'static str],
+    theme: Option<T>,
+    seeds: Vec<(&'static str, Value)>,
+    host: ExampleHost,
+    platform: Option<PlatformRunOptions>,
+}
+
+impl<T: Theme> Example<T> {
+    pub fn new(
+        windows: Vec<WindowDef<T>>,
+        script: Option<Script>,
+        names: &'static [&'static str],
+    ) -> Self {
+        Self {
+            windows,
+            script,
+            names,
+            theme: None,
+            seeds: Vec::new(),
+            host: ExampleHost::none(),
+            platform: None,
+        }
+    }
+
+    pub fn seeds(mut self, seeds: &[(&'static str, Value)]) -> Self {
+        self.seeds = seeds.to_vec();
+        self
+    }
+
+    pub fn host(mut self, host: impl Into<ExampleHost>) -> Self {
+        self.host = host.into();
+        self
+    }
+
+    pub fn theme(mut self, theme: T) -> Self {
+        self.theme = Some(theme);
+        self
+    }
+
+    pub fn platform(mut self, options: PlatformRunOptions) -> Self {
+        self.platform = Some(options);
+        self
+    }
+
+    pub fn run(self) -> ExampleExit {
+        ExampleExit {
+            name: crate::logging::binary_stem(),
+            result: self.try_run(),
+        }
+    }
+
+    fn try_run(self) -> Result<(), Box<dyn Error>> {
+        let backend = backend_override(std::env::var(EXAMPLE_BACKEND_ENV))?;
+        let mut windows = self.windows;
+        apply_backend(&mut windows, backend);
+        run_generated_with_platform(
+            windows,
+            self.script,
+            self.names,
+            self.theme,
+            &self.seeds,
+            self.host.0,
+            self.platform.unwrap_or_default(),
+        )
+    }
+}
+
+pub struct ExampleExit {
+    name: String,
+    result: Result<(), Box<dyn Error>>,
+}
+
+impl Termination for ExampleExit {
+    fn report(self) -> ExitCode {
+        match self.result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{}: {error}", self.name);
+                ExitCode::FAILURE
+            }
+        }
+    }
+}
+
+fn backend_override(value: Result<String, VarError>) -> Result<Option<Backend>, Box<dyn Error>> {
+    match value {
+        Ok(value) => Ok(Some(value.parse::<Backend>()?)),
+        Err(VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn apply_backend<T: Theme>(windows: &mut [WindowDef<T>], backend: Option<Backend>) {
+    if let Some(backend) = backend {
+        for window in windows {
+            window.config.backend = backend;
+        }
+    }
 }
 
 /// Like [`run_generated_with`], but installs a backend for platform views.
@@ -482,6 +613,8 @@ mod tests {
     use fixtures::*;
     use launch::*;
     use theme::*;
+    #[path = "parts/examples.rs"]
+    mod examples;
     #[path = "parts/fixtures.rs"]
     mod fixtures;
     #[path = "parts/handles.rs"]

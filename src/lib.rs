@@ -52,7 +52,8 @@ pub use brul_window::{Backend, UnknownBackend, WindowConfig, WindowKey, WindowPo
 pub use each::RowMatcher;
 pub use handle::Handle;
 pub use run::{
-    PlatformRunOptions, WindowDef, run_generated, run_generated_with, run_generated_with_platform,
+    Example, ExampleExit, ExampleHost, PlatformRunOptions, WindowDef, run_generated,
+    run_generated_with, run_generated_with_platform,
 };
 pub use ui::Ui;
 

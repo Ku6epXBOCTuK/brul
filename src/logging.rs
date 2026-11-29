@@ -62,7 +62,7 @@ fn parse_level(value: &str) -> Option<LevelFilter> {
     }
 }
 
-fn binary_stem() -> String {
+pub fn binary_stem() -> String {
     std::env::current_exe()
         .ok()
         .and_then(|path| {

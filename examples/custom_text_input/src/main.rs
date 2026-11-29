@@ -1,5 +1,4 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::process::ExitCode;
 
 use brul::gui::{KeyCode, NamedKey, WidgetId};
 use brul::{
@@ -300,43 +299,19 @@ fn keys_raw(_state: &mut Keys, build: &CapabilityContext, event: &RawUiEvent) ->
     Dispatch::CONTINUE
 }
 
-fn main() -> ExitCode {
-    brul::logging::init();
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("custom_text_input: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let seeds = [
+fn main() -> brul::ExampleExit {
+    brul::Example::new(
+        generated::windows(),
+        generated::script(),
+        generated::names(),
+    )
+    .seeds(&[
         ("secret", Value::String(String::new().into())),
         ("mode", Value::String("mask".into())),
         ("caret", Value::String(String::new().into())),
         ("status", Value::String("mask".into())),
-    ];
-    let backend = match std::env::var("BRUL_EXAMPLE_BACKEND") {
-        Ok(value) => Some(value.parse::<brul::Backend>()?),
-        Err(std::env::VarError::NotPresent) => None,
-        Err(error) => return Err(error.into()),
-    };
-    let mut windows = generated::windows();
-    if let Some(backend) = backend {
-        for window in &mut windows {
-            window.config.backend = backend;
-        }
-    }
-    brul::run_generated(
-        windows,
-        generated::script(),
-        generated::names(),
-        None,
-        &seeds,
-        None,
-    )
+    ])
+    .run()
 }
 
 #[cfg(test)]

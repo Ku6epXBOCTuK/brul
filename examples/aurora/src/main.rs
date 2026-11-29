@@ -1,5 +1,3 @@
-use std::process::ExitCode;
-
 use brul::Value;
 
 mod generated;
@@ -15,38 +13,14 @@ brul::effect! {
     }
 }
 
-fn main() -> ExitCode {
-    brul::logging::init();
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("aurora: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let seeds = [("phase", Value::Number(0.0))];
-    let backend = match std::env::var("BRUL_EXAMPLE_BACKEND") {
-        Ok(value) => Some(value.parse::<brul::Backend>()?),
-        Err(std::env::VarError::NotPresent) => None,
-        Err(error) => return Err(error.into()),
-    };
-    let mut windows = generated::windows();
-    if let Some(backend) = backend {
-        for window in &mut windows {
-            window.config.backend = backend;
-        }
-    }
-    brul::run_generated(
-        windows,
+fn main() -> brul::ExampleExit {
+    brul::Example::new(
+        generated::windows(),
         generated::script(),
         generated::names(),
-        None,
-        &seeds,
-        None,
     )
+    .seeds(&[("phase", Value::Number(0.0))])
+    .run()
 }
 
 #[cfg(test)]
