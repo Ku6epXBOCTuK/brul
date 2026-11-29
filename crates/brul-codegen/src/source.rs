@@ -6,7 +6,7 @@ use brul_syntax::sfc;
 use brul_syntax::style::{self, EffectRule, Override, Stylesheet};
 use brul_syntax::uses::{self, Block};
 
-use crate::{error_at, padded, sfc_error};
+use crate::{error_at, padded, palette, sfc_error};
 
 pub struct Source {
     pub declaration: Option<Declaration>,
@@ -58,21 +58,23 @@ pub fn parse(source: &str) -> Result<Source, Error> {
             "missing declaration",
         ));
     };
+    let uses = match sfc.uses {
+        Some(block) => uses::parse(&padded(source, block))?,
+        None => Block::default(),
+    };
+    let palette = palette::resolve(&uses.services)?;
     let style = match sfc.style {
-        Some(block) => style::parse_root(&padded(source, block))?,
+        Some(block) if palette.is_empty() => style::parse_root(&padded(source, block))?,
+        Some(block) => style::parse_root_with_palette(&padded(source, block), &palette)?,
         None => style::Style {
             stylesheet: Stylesheet {
-                themes: Vec::new(),
+                themes: palette,
                 rules: Vec::new(),
             },
             overrides: Vec::new(),
             effects: Vec::new(),
             bindings: Vec::new(),
         },
-    };
-    let uses = match sfc.uses {
-        Some(block) => uses::parse(&padded(source, block))?,
-        None => Block::default(),
     };
     let (program, script) = match sfc.script {
         Some(block) => (

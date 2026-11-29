@@ -197,6 +197,10 @@ fn window(components: &[Component]) -> String {
             ),
         );
     }
+    line(
+        &mut out,
+        format!("    use @palette from \"{}\";", crate::palette::PATH),
+    );
     line(&mut out, "</use>");
     line(&mut out, "");
     line(&mut out, "<markup>");
@@ -263,30 +267,6 @@ fn window(components: &[Component]) -> String {
     line(&mut out, "</markup>");
     line(&mut out, "");
     line(&mut out, "<style>");
-    for theme in [
-        "dark: #12141c, #1c2028, #232936, #334155, #ffffff, #8c94a8, #4c8dff, #6ba0ff",
-        "light: #f4f6f9, #ffffff, #eef2f7, #e2e8f0, #0f172a, #64748b, #2563eb, #1d4ed8",
-    ] {
-        let (name, colors) = theme.split_once(": ").expect("a theme has a palette");
-        let colors: Vec<&str> = colors.split(", ").collect();
-        line(&mut out, format!("    theme {name} {{"));
-        for (key, value) in [
-            "background",
-            "surface",
-            "surface-hover",
-            "border",
-            "text",
-            "muted",
-            "accent",
-            "accent-hover",
-        ]
-        .iter()
-        .zip(colors)
-        {
-            line(&mut out, format!("        {key}: {value};"));
-        }
-        line(&mut out, "    }");
-    }
     line(
         &mut out,
         "    .root { width: 100%; height: 100%; padding: 18px; gap: 12px; background: theme.background; }",
@@ -325,7 +305,15 @@ fn window(components: &[Component]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::source;
+    use super::{source, window};
+
+    #[test]
+    fn generated_gallery_uses_the_shared_palette() {
+        let text = window(&[]);
+        assert!(text.contains(&format!("use @palette from \"{}\";", crate::palette::PATH)));
+        assert!(!text.contains("theme dark {"));
+        assert!(!text.contains("#12141c"));
+    }
 
     #[test]
     fn every_kit_component_has_a_section() {

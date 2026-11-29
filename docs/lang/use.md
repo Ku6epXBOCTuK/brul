@@ -31,6 +31,11 @@ The `<use>` block is part of the SFC structure. See
   name in `kit/<name>.brul` from the BRUL repository, not a path. The build
   embeds the source in `brul-codegen`. A name with a slash or `..` is not
   allowed. An unknown name is a build error with a list of available names.
+- A service is `use @palette from "brul:palette";`. It enables a built-in
+  service in the root window. It does not import a component. `@` marks every
+  service item and the keyword after it names the service. An unknown keyword is
+  a build error with the list of available services. Only the root window
+  declares services.
 - A kit has no relative imports. Its files import each other through `brul:` as
   well. A resource in a kit file is declared as in an application. Its path
   starts at the `kit/` directory: `resource Check from "./icons/check.svg";`.

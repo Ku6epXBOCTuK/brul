@@ -1,6 +1,7 @@
 mod rule;
 
 use std::ops::{Deref, DerefMut};
+use std::str::FromStr;
 
 use crate::error::{Error, Expected};
 use crate::lexer::{self, Punct, TokenStream};
@@ -19,10 +20,40 @@ pub struct Resource {
     pub path: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceKind {
+    Palette,
+}
+
+impl ServiceKind {
+    pub const ALL: &'static [&'static str] = &["palette"];
+}
+
+impl FromStr for ServiceKind {
+    type Err = Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "palette" => Ok(Self::Palette),
+            _ => Err(Error::UnknownUseService {
+                name: value.to_owned(),
+                available: Self::ALL.join(", "),
+            }),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Service {
+    pub kind: ServiceKind,
+    pub path: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Block {
     pub uses: Vec<Use>,
     pub resources: Vec<Resource>,
+    pub services: Vec<Service>,
 }
 
 pub fn parse(source: &str) -> Result<Block, Error> {
@@ -34,6 +65,8 @@ pub fn parse(source: &str) -> Result<Block, Error> {
     while !parser.at_end()? {
         if parser.at_keyword("resource")? {
             block.resources.push(parser.resource_item()?);
+        } else if parser.at_keyword("use")? {
+            block.services.push(parser.service_item()?);
         } else {
             block.uses.push(parser.use_item()?);
         }
@@ -76,5 +109,19 @@ impl Parser<'_> {
         let path = self.string(Expected::Word("resource path"))?;
         self.expect_punct(Punct::Semicolon, Punct::Semicolon)?;
         Ok(Resource { name, path })
+    }
+
+    fn service_item(&mut self) -> Result<Service, Error> {
+        self.expect_keyword("use")?;
+        self.expect_punct(Punct::At, Punct::At)?;
+        let span = self.peek()?.span;
+        let name = self.ident(Expected::Word("use service"))?;
+        let kind = name
+            .parse::<ServiceKind>()
+            .map_err(|error| self.error(span, error))?;
+        self.expect_keyword("from")?;
+        let path = self.string(Expected::Word("use service path"))?;
+        self.expect_punct(Punct::Semicolon, Punct::Semicolon)?;
+        Ok(Service { kind, path })
     }
 }

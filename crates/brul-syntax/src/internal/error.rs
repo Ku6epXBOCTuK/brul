@@ -95,6 +95,8 @@ pub enum Error {
     UnknownThemeKey(String),
     #[error("unexpected directive '@{0}'")]
     UnexpectedDirective(String),
+    #[error("unknown use service '@{name}'; available: {available}")]
+    UnknownUseService { name: String, available: String },
     #[error("expected '@{0}': block constructs start with '@'")]
     ExpectedAtDirective(String),
     #[error("unexpected token")]
@@ -132,6 +134,8 @@ pub enum Error {
     NotAnimatable(String),
     #[error("a theme can only be declared in the root <style>")]
     ThemeNotRoot,
+    #[error("a root with a palette service cannot declare themes")]
+    ThemeFromService,
     #[error("an override can only be declared in the root <style>")]
     OverrideNotRoot,
     #[error("functions are only allowed at the top level")]

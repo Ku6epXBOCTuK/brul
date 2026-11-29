@@ -289,6 +289,15 @@ impl Loader<'_> {
             .unwrap_or_else(|| "unknown.brul".to_owned());
         self.stack.push(path.clone());
         let parsed = parse(&source, &path, self.palette)?;
+        if !parsed.uses.services.is_empty() {
+            return Err(named(
+                &path,
+                error_at(
+                    Position { line: 1, column: 1 },
+                    "a palette service can only be used in the root window",
+                ),
+            ));
+        }
         let imports = self.imports(&parsed.uses.uses, base, Some(&path))?;
         let resources = self.resources(&parsed.uses.resources, base, Some(&path))?;
         self.stack.pop();

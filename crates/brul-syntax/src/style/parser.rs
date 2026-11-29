@@ -64,12 +64,16 @@ pub fn parse_file_in_with_effects(
 }
 
 pub fn parse_root(source: &str) -> Result<Style, Error> {
-    parse(source, Scope::Root)
+    parse(source, Scope::Root(None))
+}
+
+pub fn parse_root_with_palette(source: &str, palette: &[Theme]) -> Result<Style, Error> {
+    parse(source, Scope::Root(Some(palette)))
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum Scope<'a> {
-    Root,
+    Root(Option<&'a [Theme]>),
     Standalone,
     Imported(&'a [Theme]),
     Builtin(&'a [Theme]),
@@ -78,13 +82,15 @@ pub(super) enum Scope<'a> {
 impl<'a> Scope<'a> {
     fn palette(self) -> Option<&'a [Theme]> {
         match self {
-            Self::Imported(palette) | Self::Builtin(palette) => Some(palette),
-            Self::Root | Self::Standalone => None,
+            Self::Root(Some(palette)) | Self::Imported(palette) | Self::Builtin(palette) => {
+                Some(palette)
+            }
+            Self::Root(None) | Self::Standalone => None,
         }
     }
 
     fn allows_overrides(self) -> bool {
-        matches!(self, Self::Root)
+        matches!(self, Self::Root(_))
     }
 
     fn allows_bindings(self) -> bool {
@@ -127,7 +133,12 @@ pub(super) fn parse(source: &str, scope: Scope<'_>) -> Result<Style, Error> {
             bindings.push(binding);
         } else if cursor.eat_keyword("theme") {
             if scope.palette().is_some() {
-                return Err(cursor.error(Error::ThemeNotRoot));
+                let error = if matches!(scope, Scope::Root(Some(_))) {
+                    Error::ThemeFromService
+                } else {
+                    Error::ThemeNotRoot
+                };
+                return Err(cursor.error(error));
             }
             let (theme, position) = cursor.theme()?;
             themes.push(theme);

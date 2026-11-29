@@ -1,6 +1,8 @@
-File     = { Use | Resource } ;
+File     = { Use | Resource | Service } ;
 Use      = "import" Ident "from" String ";" ;
 Resource = "resource" Ident "from" String ";" ;
+Service  = "use" "@" Keyword "from" String ";" ;
+Keyword  = "palette" ;
 
 Ident  = letter { letter | digit | "_" } ;
 String = '"' { ? any character except '"' and newline ? } '"' ;

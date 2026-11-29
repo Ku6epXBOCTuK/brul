@@ -1,5 +1,5 @@
 use brul_syntax::script;
-use brul_syntax::uses::{Resource, Use, parse};
+use brul_syntax::uses::{Resource, Service, ServiceKind, Use, parse};
 
 #[test]
 fn use_parses_name_and_path() {
@@ -12,6 +12,30 @@ fn use_parses_name_and_path() {
         }]
     );
     assert!(block.resources.is_empty());
+}
+
+#[test]
+fn service_parses_keyword_and_path() {
+    let block = parse(r#"use @palette from "brul:palette";"#).unwrap();
+    assert_eq!(
+        block.services,
+        vec![Service {
+            kind: ServiceKind::Palette,
+            path: "brul:palette".to_owned(),
+        }]
+    );
+    assert!(block.uses.is_empty());
+    assert!(block.resources.is_empty());
+}
+
+#[test]
+fn unknown_service_lists_available_keywords() {
+    let error = parse(r#"use @theme from "brul:palette";"#).unwrap_err();
+    assert_eq!(
+        error.message(),
+        "unknown use service '@theme'; available: palette"
+    );
+    assert_eq!((error.line(), error.column()), (1, 6));
 }
 
 #[test]

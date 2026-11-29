@@ -4,6 +4,8 @@ rule! {
         File,
         Use,
         Resource,
+        Service,
+        Keyword,
         Ident,
         String,
     }
