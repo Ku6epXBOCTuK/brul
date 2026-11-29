@@ -1,3 +1,5 @@
+use std::io;
+
 use brul_syntax::TypeName;
 use brul_syntax::ast::Position;
 use brul_syntax::error::Error;
@@ -33,4 +35,13 @@ pub fn arg_mismatch<E: TypeName + ?Sized, F: TypeName + ?Sized>(
             found.type_name()
         )),
     )
+}
+
+pub fn io_reason(error: &io::Error) -> &'static str {
+    match error.kind() {
+        io::ErrorKind::NotFound => "file not found",
+        io::ErrorKind::PermissionDenied => "permission denied",
+        io::ErrorKind::InvalidData => "invalid data",
+        _ => "file could not be read",
+    }
 }

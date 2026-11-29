@@ -8,7 +8,7 @@ use brul_syntax::error::Error;
 
 use crate::discovery::Capabilities;
 use crate::emit::{self, Module};
-use crate::{error_at, parse_source};
+use crate::{diagnostics::io_reason, error_at, parse_source};
 
 pub fn generate(entry: &Path, root: &Path) -> Result<Module, Error> {
     generate_with(entry, &Capabilities::discover(root)?)
@@ -26,7 +26,7 @@ fn is_application(entry: &Path) -> Result<bool, Error> {
     let source = fs::read_to_string(entry).map_err(|error| {
         error_at(
             Position { line: 1, column: 1 },
-            format!("cannot read '{}': {error}", entry.display()),
+            format!("cannot read '{}': {}", entry.display(), io_reason(&error)),
         )
     })?;
     Ok(parse_source(&source)?

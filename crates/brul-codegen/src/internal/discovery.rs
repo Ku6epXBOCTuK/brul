@@ -7,7 +7,7 @@ use syn::Item;
 
 use crate::capability::CapabilityTable;
 use crate::commands::Commands;
-use crate::error_at;
+use crate::{diagnostics::io_reason, error_at};
 
 #[derive(Clone, Debug)]
 pub struct Capabilities {
@@ -39,11 +39,21 @@ impl Capabilities {
         let dir = root.join("src");
         let mut specs = crate::capability::builtins();
         if dir.is_dir() {
-            let sources = crate::commands::rust_sources(&dir)
-                .map_err(|error| at(format!("cannot read '{}': {error}", dir.display())))?;
+            let sources = crate::commands::rust_sources(&dir).map_err(|error| {
+                at(format!(
+                    "cannot read '{}': {}",
+                    dir.display(),
+                    io_reason(&error)
+                ))
+            })?;
             for path in sources {
-                let source = fs::read_to_string(&path)
-                    .map_err(|error| at(format!("cannot read '{}': {error}", path.display())))?;
+                let source = fs::read_to_string(&path).map_err(|error| {
+                    at(format!(
+                        "cannot read '{}': {}",
+                        path.display(),
+                        io_reason(&error)
+                    ))
+                })?;
                 let file = syn::parse_file(&source).map_err(|error| at(error.to_string()))?;
                 for item in &file.items {
                     let Item::Fn(function) = item else {

@@ -12,7 +12,7 @@ use brul_syntax::style::{self, EffectRule, Override, Stylesheet, Theme};
 use brul_syntax::uses::{self, Block, Use};
 
 use crate::source::Script;
-use crate::{error_at, kit, padded, sfc_error};
+use crate::{diagnostics::io_reason, error_at, kit, padded, sfc_error};
 
 pub struct Definition {
     pub name: String,
@@ -91,7 +91,7 @@ pub fn load_entry(path: &Path) -> Result<(Registry, usize), Error> {
     let path = fs::canonicalize(path).map_err(|error| {
         at(
             Some(path),
-            format!("cannot read '{}': {error}", path.display()),
+            format!("cannot read '{}': {}", path.display(), io_reason(&error)),
         )
     })?;
     let index = loader.file(&path, Some(&path))?;
@@ -197,13 +197,21 @@ impl Loader<'_> {
             let path = fs::canonicalize(&path).map_err(|error| {
                 at(
                     origin,
-                    format!("cannot read resource '{}': {error}", item.path),
+                    format!(
+                        "cannot read resource '{}': {}",
+                        item.path,
+                        io_reason(&error)
+                    ),
                 )
             })?;
             let bytes = fs::read(&path).map_err(|error| {
                 at(
                     origin,
-                    format!("cannot read resource '{}': {error}", item.path),
+                    format!(
+                        "cannot read resource '{}': {}",
+                        item.path,
+                        io_reason(&error)
+                    ),
                 )
             })?;
             if !bytes.starts_with(&PNG) && !is_svg(&bytes) {
@@ -241,16 +249,24 @@ impl Loader<'_> {
     }
 
     fn file(&mut self, path: &Path, origin: Option<&Path>) -> Result<usize, Error> {
-        let path = fs::canonicalize(path)
-            .map_err(|error| at(origin, format!("cannot read '{}': {error}", path.display())))?;
+        let path = fs::canonicalize(path).map_err(|error| {
+            at(
+                origin,
+                format!("cannot read '{}': {}", path.display(), io_reason(&error)),
+            )
+        })?;
         if let Some(index) = self.index.get(&path) {
             return Ok(*index);
         }
         if self.stack.contains(&path) {
             return Err(self.cycle(&path));
         }
-        let source = fs::read_to_string(&path)
-            .map_err(|error| at(origin, format!("cannot read '{}': {error}", path.display())))?;
+        let source = fs::read_to_string(&path).map_err(|error| {
+            at(
+                origin,
+                format!("cannot read '{}': {}", path.display(), io_reason(&error)),
+            )
+        })?;
         let base = path.parent().map(Path::to_path_buf);
         self.define(
             path.clone(),

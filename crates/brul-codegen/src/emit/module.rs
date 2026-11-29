@@ -12,7 +12,7 @@ use brul_syntax::script::validate_build;
 
 use crate::commands;
 use crate::discovery::Capabilities;
-use crate::error_at;
+use crate::{diagnostics::io_reason, error_at};
 
 use super::CodegenContext;
 use super::ExprContext;
@@ -101,7 +101,7 @@ pub fn split_module_file_with_capabilities(
     let source = fs::read_to_string(path).map_err(|error| {
         error_at(
             position,
-            format!("cannot read '{}': {error}", path.display()),
+            format!("cannot read '{}': {}", path.display(), io_reason(&error)),
         )
     })?;
     module_at(&source, path.parent(), true, Some(path), capabilities)

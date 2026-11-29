@@ -9,7 +9,7 @@ use brul_syntax::error::Error;
 use brul_syntax::types::Type;
 use syn::Item;
 
-use crate::error_at;
+use crate::{diagnostics::io_reason, error_at};
 
 #[derive(Clone, Debug)]
 pub struct Command {
@@ -26,14 +26,14 @@ pub fn collect(root: &Path) -> Result<Commands, Error> {
     let sources = rust_sources(root).map_err(|error| {
         error_at(
             Position { line: 1, column: 1 },
-            format!("cannot read '{}': {error}", root.display()),
+            format!("cannot read '{}': {}", root.display(), io_reason(&error)),
         )
     })?;
     for path in sources {
         let source = fs::read_to_string(&path).map_err(|error| {
             error_at(
                 Position { line: 1, column: 1 },
-                format!("cannot read '{}': {error}", path.display()),
+                format!("cannot read '{}': {}", path.display(), io_reason(&error)),
             )
         })?;
         let file = syn::parse_file(&source).map_err(|error| {
@@ -81,7 +81,7 @@ pub fn read(path: &Path) -> Result<Commands, Error> {
     let text = fs::read_to_string(path).map_err(|error| {
         error_at(
             Position { line: 1, column: 1 },
-            format!("cannot read '{}': {error}", path.display()),
+            format!("cannot read '{}': {}", path.display(), io_reason(&error)),
         )
     })?;
     let mut commands = Commands::new();
