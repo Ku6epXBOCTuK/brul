@@ -1,7 +1,7 @@
 use super::*;
 #[test]
 pub(super) fn a_handler_event_runs_after_the_handler_returns() {
-    let (component, built, structures) =
+    let (component, built, structures, queue) =
         generated_built(raising_view, NAMES, None, &[], None).expect("launch");
     component
         .borrow_mut()
@@ -10,7 +10,15 @@ pub(super) fn a_handler_event_runs_after_the_handler_returns() {
     let click = built.handlers[0].widget.expect("widget");
     let text = built.bindings[0].widget;
     component.borrow_mut().set_dispatch(applied_dispatch);
-    let mut ui = Ui::assemble(component, built, raising_view, None, structures, None);
+    let mut ui = Ui::assemble(
+        component,
+        built,
+        raising_view,
+        None,
+        structures,
+        None,
+        queue,
+    );
 
     ui.dispatch(&[DispatchEvent::semantic(click, Event::click())]);
 
@@ -81,6 +89,7 @@ pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
     let mut build = Build::new(Services::default());
     let built = nested_timer_view(None, &mut build, &root).expect("view");
     let BuildParts {
+        queue,
         structures,
         components: nested,
         ..
@@ -92,6 +101,7 @@ pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
         nested_timer_view,
         None,
         AssemblyParts {
+            queue,
             structures,
             capabilities: Vec::new(),
             nested,
@@ -129,7 +139,15 @@ pub(super) fn dispatch_runs_a_timer() {
 pub(super) fn owners_are_unique_across_rebuilds() {
     let component = component_with(&[]);
     let built = themed_view(None, &mut Build::new(Services::default()), &component).expect("view");
-    let mut ui = Ui::assemble(component, built, themed_view, None, Vec::new(), None);
+    let mut ui = Ui::assemble(
+        component,
+        built,
+        themed_view,
+        None,
+        Vec::new(),
+        None,
+        EventQueue::default(),
+    );
     let first = ui.components[0].owner;
     ui.set_theme(TestTheme::Dark).expect("theme changes");
     let second = ui.components[0].owner;
@@ -144,7 +162,15 @@ pub(super) fn a_timer_from_a_rebuilt_component_does_not_reach_the_new_one() {
     let component = component_with(&["ran"]);
     component.borrow_mut().every(500.0, "tick").expect("every");
     let built = themed_view(None, &mut Build::new(Services::default()), &component).expect("view");
-    let mut ui = Ui::assemble(component, built, themed_view, None, Vec::new(), None);
+    let mut ui = Ui::assemble(
+        component,
+        built,
+        themed_view,
+        None,
+        Vec::new(),
+        None,
+        EventQueue::default(),
+    );
     let stale = ui.components[0].owner;
     ui.set_theme(TestTheme::Dark).expect("theme changes");
     assert_ne!(ui.components[0].owner, stale);
@@ -155,7 +181,7 @@ pub(super) fn a_timer_from_a_rebuilt_component_does_not_reach_the_new_one() {
 #[test]
 pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
     let script = script_with(shown_false);
-    let (component, built, structures) =
+    let (component, built, structures, queue) =
         generated_built(timer_structure_view, NAMES, None, &[], Some(script))
             .expect("launch succeeds");
     let mut ui = Ui::assemble(
@@ -165,6 +191,7 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
         None,
         structures,
         None,
+        queue,
     );
     brul_reactive::flush();
     ui.component
@@ -197,9 +224,17 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
 #[test]
 pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
     let script = script_with(list_script);
-    let (component, built, structures) =
+    let (component, built, structures, queue) =
         generated_built(timer_rows_view, NAMES, None, &[], Some(script)).expect("launch succeeds");
-    let mut ui = Ui::assemble(component, built, timer_rows_view, None, structures, None);
+    let mut ui = Ui::assemble(
+        component,
+        built,
+        timer_rows_view,
+        None,
+        structures,
+        None,
+        queue,
+    );
     brul_reactive::flush();
     ui.component
         .borrow_mut()
@@ -247,7 +282,7 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
 
 pub(super) fn raising_view(
     theme: Option<TestTheme>,
-    _build: &mut Build,
+    build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
     if theme.is_some() {
@@ -264,7 +299,7 @@ pub(super) fn raising_view(
         component: Rc::clone(component),
     }];
     let child = runtime::instance(
-        &mut Build::new(Services::default()),
+        build,
         component,
         runtime::Instance {
             theme: theme.map(Theme::name),

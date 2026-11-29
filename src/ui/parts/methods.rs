@@ -18,14 +18,18 @@ impl<T: Theme> Ui<T> {
     }
 
     fn rebuild(&mut self) -> Result<(), ViewError> {
-        let mut build = Build::new(Services {
-            states: Rc::clone(&self.states),
-            event_sink: self.event_sink.clone(),
-            clipboard: self.clipboard.clone(),
-        });
+        let mut build = Build::with_queue(
+            Services {
+                states: Rc::clone(&self.states),
+                event_sink: self.event_sink.clone(),
+                clipboard: self.clipboard.clone(),
+            },
+            self.queue.clone(),
+        );
         let theme = self.theme;
         let built = (self.view)(theme, &mut build, &self.component);
         let BuildParts {
+            queue: _,
             structures,
             components: nested,
             capabilities,
@@ -115,7 +119,7 @@ impl<T: Theme> Ui<T> {
 
     fn pump_events(&mut self) {
         for _ in 0..EVENT_DEPTH {
-            let Some(pending) = runtime::take_pending() else {
+            let Some(pending) = self.queue.take() else {
                 return;
             };
             match pending {
@@ -232,6 +236,7 @@ impl<T: Theme> Ui<T> {
             Rc::clone(&self.states),
             self.event_sink.clone(),
             self.clipboard.clone(),
+            self.queue.clone(),
         );
         let mut changed = false;
         let theme = self.theme.map(Theme::name);

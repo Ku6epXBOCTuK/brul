@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use brul_codegen::runtime::{
-    self, Build, BuildParts, CapabilityContext, Clipboard, Hooks, Services, accepts_prop,
+    self, Build, BuildParts, CapabilityContext, Clipboard, EventQueue, Hooks, Services,
+    accepts_prop,
 };
 use brul_gui::{DispatchEvent, EventTarget, RawUiEvent, TimerOwner, UiEvent, WidgetId, WidgetTree};
 use brul_ident::TimerId;
@@ -62,6 +63,7 @@ impl DispatchPath {
 }
 
 pub(crate) struct AssemblyParts {
+    pub(crate) queue: EventQueue,
     pub(crate) structures: Vec<Structure>,
     pub(crate) capabilities: Vec<Hooks>,
     pub(crate) nested: Vec<ComponentHandle>,
@@ -133,6 +135,7 @@ struct OwnedComponent {
 
 pub struct Ui<T: Theme> {
     pub component: ComponentHandle,
+    queue: EventQueue,
     components: Vec<OwnedComponent>,
     active: ActiveTimers,
     lifecycle: Rc<RefCell<Vec<WindowCommand>>>,
@@ -161,6 +164,7 @@ impl<T: Theme> Ui<T> {
         theme: Option<T>,
         structures: Vec<Structure>,
         host: Option<Box<dyn Host>>,
+        queue: EventQueue,
     ) -> Self {
         let commands = Rc::new(RefCell::new(Vec::new()));
         let ui = Self::assemble_with(
@@ -169,6 +173,7 @@ impl<T: Theme> Ui<T> {
             view,
             theme,
             AssemblyParts {
+                queue,
                 structures,
                 capabilities: Vec::new(),
                 nested: Vec::new(),
@@ -217,6 +222,7 @@ impl<T: Theme> Ui<T> {
             props,
         } = built;
         let AssemblyParts {
+            queue,
             structures,
             capabilities,
             nested,
@@ -233,6 +239,7 @@ impl<T: Theme> Ui<T> {
             .collect();
         let mut ui = Self {
             component: Rc::clone(&component),
+            queue,
             components: Vec::new(),
             active: Rc::new(RefCell::new(HashMap::new())),
             lifecycle: Rc::new(RefCell::new(Vec::new())),
@@ -286,6 +293,7 @@ impl<T: Theme> Ui<T> {
 
     fn context(&self) -> Context {
         Context {
+            queue: self.queue.clone(),
             tree: Rc::clone(&self.tree),
             textures: Rc::clone(&self.textures),
             states: Rc::clone(&self.states),

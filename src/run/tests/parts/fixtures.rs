@@ -92,11 +92,19 @@ pub(super) fn assembled(
     seeds: &[(&str, Value)],
     script: Option<Script>,
 ) -> (WidgetId, Ui<TestTheme>) {
-    let (component, built, structures) =
+    let (component, built, structures, queue) =
         generated_built(generated_view, NAMES, theme, seeds, script).expect("launch succeeds");
     let id = built.widget.id();
     (
         id,
-        Ui::assemble(component, built, generated_view, None, structures, None),
+        Ui::assemble(
+            component,
+            built,
+            generated_view,
+            None,
+            structures,
+            None,
+            queue,
+        ),
     )
 }

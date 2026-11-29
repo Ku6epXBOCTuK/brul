@@ -2,6 +2,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::component::ComponentHandle;
+use super::event::EventQueue;
 use super::hooks::Hooks;
 use super::slot::Slots;
 use super::state::{SharedStates, StateId};
@@ -16,6 +17,7 @@ pub struct Services {
 }
 
 pub struct BuildParts {
+    pub queue: EventQueue,
     pub structures: Vec<Structure>,
     pub components: Vec<ComponentHandle>,
     pub capabilities: Vec<Hooks>,
@@ -23,6 +25,7 @@ pub struct BuildParts {
 
 pub struct Build {
     slots: Option<Rc<Slots>>,
+    queue: EventQueue,
     states: SharedStates,
     event_sink: Option<Arc<dyn EventSink>>,
     structures: Vec<Structure>,
@@ -36,12 +39,25 @@ impl Build {
         Self::with_slots(None, services)
     }
 
+    pub fn with_queue(services: Services, queue: EventQueue) -> Self {
+        Self::with_slots_and_queue(None, services, queue)
+    }
+
     pub fn with_slots(slots: Option<Rc<Slots>>, services: Services) -> Self {
+        Self::with_slots_and_queue(slots, services, EventQueue::default())
+    }
+
+    pub fn with_slots_and_queue(
+        slots: Option<Rc<Slots>>,
+        services: Services,
+        queue: EventQueue,
+    ) -> Self {
         let Services {
             states, event_sink, ..
         } = services;
         Self {
             slots,
+            queue,
             states,
             event_sink,
             structures: Vec::new(),
@@ -103,8 +119,13 @@ impl Build {
         self.components.push(component);
     }
 
+    pub(crate) fn queue(&self) -> &EventQueue {
+        &self.queue
+    }
+
     pub fn finish(self) -> BuildParts {
         BuildParts {
+            queue: self.queue,
             structures: self.structures,
             components: self.components,
             capabilities: self.capabilities,

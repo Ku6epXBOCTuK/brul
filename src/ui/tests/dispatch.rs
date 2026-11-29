@@ -45,6 +45,7 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
         themed_view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
@@ -164,6 +165,7 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
         themed_view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
@@ -325,6 +327,7 @@ pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
         themed_view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
@@ -391,6 +394,7 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
         themed_view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities: vec![emitter, observer],
             nested: Vec::new(),

@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use brul::gui::{KeyModifiers, KeyPress, Widget, WidgetTree};
 use brul::{
-    Build, CapabilityContext, Component, ComponentHandle, Dyn, EditBuffer, EventTarget, Services,
-    SharedStates, StateId, States,
+    Build, CapabilityContext, Component, ComponentHandle, Dyn, EditBuffer, EventQueue, EventTarget,
+    Services, SharedStates, StateId, States,
 };
 
 struct Rig {
@@ -27,6 +27,7 @@ fn rig(widget: Widget, target: WidgetId, state: StateId) -> Rig {
         state,
         component,
         None,
+        EventQueue::default(),
     );
     Rig { tree, ctx }
 }

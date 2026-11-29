@@ -9,8 +9,8 @@ use super::registry::owners;
 use super::{ElementOwner, Registry};
 use crate::each::reconcile_each;
 use crate::{
-    Build, BuildParts, Built, Clipboard, ComponentHandle, EventSink, Hooks, RowInfo, Services,
-    SharedStates, Structure,
+    Build, BuildParts, Built, Clipboard, ComponentHandle, EventQueue, EventSink, Hooks, RowInfo,
+    Services, SharedStates, Structure,
 };
 
 #[derive(Default)]
@@ -34,6 +34,7 @@ pub(super) struct Pending {
     states: SharedStates,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
+    queue: EventQueue,
     pub(super) staged: Staged,
 }
 
@@ -43,6 +44,7 @@ impl Pending {
         states: SharedStates,
         event_sink: Option<Arc<dyn EventSink>>,
         clipboard: Option<Rc<dyn Clipboard>>,
+        queue: EventQueue,
     ) -> Self {
         let by_parent = owners
             .structures()
@@ -54,6 +56,7 @@ impl Pending {
             states,
             event_sink,
             clipboard,
+            queue,
             staged: Staged::default(),
         }
     }
@@ -88,6 +91,7 @@ impl Pending {
             Rc::clone(&self.states),
             self.event_sink.clone(),
             self.clipboard.clone(),
+            self.queue.clone(),
         )
         else {
             if structure.each
@@ -133,20 +137,23 @@ fn rebuild_structure(
     states: SharedStates,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
+    queue: EventQueue,
 ) -> Option<Rebuilt> {
     let component = Rc::clone(&structure.component);
     let previous = component.borrow().scope().clone();
     component.borrow_mut().set_scope(structure.scope.clone());
-    let mut build = Build::with_slots(
+    let mut build = Build::with_slots_and_queue(
         structure.slots.clone(),
         Services {
             states,
             event_sink,
             clipboard,
         },
+        queue,
     );
     let rebuilt = (structure.rebuild)(theme, &mut build, &component, old_rows);
     let BuildParts {
+        queue: _,
         structures,
         components,
         capabilities,

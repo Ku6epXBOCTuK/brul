@@ -144,6 +144,7 @@ pub(super) fn one_targeted_event_reaches_the_attachment_and_both_scripts() {
         themed_view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
@@ -207,6 +208,7 @@ pub(super) fn a_window_capability_sees_a_raw_key_and_emits_a_semantic_key() {
         themed_view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities: vec![raw, semantic],
             nested: Vec::new(),
@@ -264,6 +266,7 @@ pub(super) fn a_raw_window_key_stays_with_capabilities() {
         themed_view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
@@ -349,6 +352,7 @@ pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
         themed_view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities: vec![stop, later],
             nested: Vec::new(),
@@ -471,6 +475,7 @@ pub(super) fn flags_ui(
         themed_view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities: vec![first, second],
             nested: Vec::new(),

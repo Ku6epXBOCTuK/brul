@@ -23,8 +23,8 @@ use brul_syntax::markup::PropType;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-fn take_component() -> PendingEvent {
-    match take_pending().expect("queued") {
+fn take_component(queue: &EventQueue) -> PendingEvent {
+    match queue.take().expect("queued") {
         Pending::Component(event) => event,
         Pending::Ui(_) | Pending::Raw(_) => panic!("a component event was expected"),
     }
@@ -133,6 +133,7 @@ fn a_binding_expression_reaches_the_tree_while_it_runs() {
 
 #[test]
 fn an_event_raised_from_an_expression_is_delivered_after_the_expression_returns() {
+    let queue = EventQueue::default();
     let handle = Rc::new(RefCell::new(Component::new()));
     handle.borrow_mut().set_dispatch(noop);
     handle.borrow_mut().set_host(EventHost {
@@ -142,6 +143,7 @@ fn an_event_raised_from_an_expression_is_delivered_after_the_expression_returns(
             params: &[],
             component: Rc::clone(&handle),
         }],
+        queue: queue.weak(),
     });
 
     assert_eq!(reentrant(&mut handle.borrow_mut()), Ok(Value::Null));
@@ -150,7 +152,7 @@ fn an_event_raised_from_an_expression_is_delivered_after_the_expression_returns(
         component,
         call,
         arguments,
-    } = take_component();
+    } = take_component(&queue);
     assert!(call(&mut component.borrow_mut(), &arguments).is_ok());
 }
 

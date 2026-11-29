@@ -1,7 +1,7 @@
 use super::*;
 #[test]
 pub(super) fn the_effect_of_a_removed_branch_dies_with_its_widget() {
-    let (component, built, structures) = generated_built(
+    let (component, built, structures, queue) = generated_built(
         bound_view,
         NAMES,
         None,
@@ -9,7 +9,7 @@ pub(super) fn the_effect_of_a_removed_branch_dies_with_its_widget() {
         Some(script_with(shown_and_label)),
     )
     .expect("launch succeeds");
-    let mut ui = Ui::assemble(component, built, bound_view, None, structures, None);
+    let mut ui = Ui::assemble(component, built, bound_view, None, structures, None, queue);
     brul_reactive::flush();
     let assembled = brul_reactive::live_nodes();
 
@@ -138,16 +138,16 @@ pub(super) fn rejecting_view(
 
 #[test]
 pub(super) fn a_theme_change_rebuilds_the_view() {
-    let (component, built, structures) =
+    let (component, built, structures, queue) =
         generated_built(themed_view, NAMES, None, &[], None).expect("launch");
-    let mut ui = Ui::assemble(component, built, themed_view, None, structures, None);
+    let mut ui = Ui::assemble(component, built, themed_view, None, structures, None, queue);
     ui.set_theme(TestTheme::Dark).expect("theme changes");
     assert_eq!(ui.theme, Some(TestTheme::Dark));
 }
 
 #[test]
 pub(super) fn a_failed_theme_change_keeps_the_previous_theme() {
-    let (component, built, structures) =
+    let (component, built, structures, queue) =
         generated_built(rejecting_view, NAMES, None, &[], None).expect("launch");
     let mut ui = Ui::assemble(
         component,
@@ -156,6 +156,7 @@ pub(super) fn a_failed_theme_change_keeps_the_previous_theme() {
         Some(TestTheme::Light),
         structures,
         None,
+        queue,
     );
     assert!(ui.set_theme(TestTheme::Dark).is_err());
     assert_eq!(ui.theme, Some(TestTheme::Light));
@@ -197,7 +198,7 @@ pub(super) fn an_image_binding_reaches_the_tree_through_ui() {
         env!("CARGO_MANIFEST_DIR"),
         "/crates/brul-gui/tests/fixtures/tint.png"
     );
-    let (component, built, structures) = generated_built(
+    let (component, built, structures, queue) = generated_built(
         image_view,
         NAMES,
         None,
@@ -205,7 +206,7 @@ pub(super) fn an_image_binding_reaches_the_tree_through_ui() {
         None,
     )
     .expect("launch");
-    let ui = Ui::assemble(component, built, image_view, None, structures, None);
+    let ui = Ui::assemble(component, built, image_view, None, structures, None, queue);
     let mut engine = TextEngine::new();
     let mut tree = ui.tree.borrow_mut();
 

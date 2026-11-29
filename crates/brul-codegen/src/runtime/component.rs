@@ -50,7 +50,7 @@ pub fn instance(
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
     build.register_component(Rc::clone(&component));
     component.borrow_mut().set_names(instance.names);
-    start(&component, &instance)?;
+    start(build, &component, &instance)?;
     let given = declare_props(&component, parent, instance.props, instance.name)?;
     declare_defaults(&component, instance.defaults, &given, instance.name)?;
     let slots = (!instance.slots.is_empty()).then(|| {
@@ -69,7 +69,11 @@ pub fn instance(
     Ok(built)
 }
 
-fn start(component: &ComponentHandle, instance: &Instance<'_>) -> Result<(), ViewError> {
+fn start(
+    build: &Build,
+    component: &ComponentHandle,
+    instance: &Instance<'_>,
+) -> Result<(), ViewError> {
     if !instance.events.is_empty() {
         component.borrow_mut().set_host(EventHost {
             events: instance
@@ -82,6 +86,7 @@ fn start(component: &ComponentHandle, instance: &Instance<'_>) -> Result<(), Vie
                     component: Rc::clone(&event.component),
                 })
                 .collect(),
+            queue: build.queue().weak(),
         });
     }
     match instance.script {

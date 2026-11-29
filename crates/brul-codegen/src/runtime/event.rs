@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use brul_event::EventKind;
 use brul_gui::{RawUiEvent, UiEvent, WidgetId};
@@ -53,24 +53,55 @@ pub enum Pending {
     Raw(RawUiEvent),
 }
 
-thread_local! {
-    static PENDING: RefCell<VecDeque<Pending>> = const { RefCell::new(VecDeque::new()) };
+impl From<PendingEvent> for Pending {
+    fn from(event: PendingEvent) -> Self {
+        Self::Component(event)
+    }
 }
 
-pub fn push_ui_event(event: UiEvent) {
-    PENDING.with(|pending| pending.borrow_mut().push_back(Pending::Ui(event)));
+impl From<UiEvent> for Pending {
+    fn from(event: UiEvent) -> Self {
+        Self::Ui(event)
+    }
 }
 
-pub fn push_raw_event(event: RawUiEvent) {
-    PENDING.with(|pending| pending.borrow_mut().push_back(Pending::Raw(event)));
+impl From<RawUiEvent> for Pending {
+    fn from(event: RawUiEvent) -> Self {
+        Self::Raw(event)
+    }
 }
 
-pub fn take_pending() -> Option<Pending> {
-    PENDING.with(|pending| pending.borrow_mut().pop_front())
+#[derive(Clone, Default)]
+pub struct EventQueue(Rc<RefCell<VecDeque<Pending>>>);
+
+impl EventQueue {
+    pub fn push(&self, event: impl Into<Pending>) {
+        self.0.borrow_mut().push_back(event.into());
+    }
+
+    pub fn take(&self) -> Option<Pending> {
+        self.0.borrow_mut().pop_front()
+    }
+
+    pub(crate) fn weak(&self) -> WeakEventQueue {
+        WeakEventQueue(Rc::downgrade(&self.0))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct WeakEventQueue(Weak<RefCell<VecDeque<Pending>>>);
+
+impl WeakEventQueue {
+    fn push(&self, event: impl Into<Pending>) {
+        if let Some(queue) = self.0.upgrade() {
+            queue.borrow_mut().push_back(event.into());
+        }
+    }
 }
 
 pub(crate) struct EventHost {
     pub(crate) events: Vec<ComponentEvent>,
+    pub(crate) queue: WeakEventQueue,
 }
 
 impl Host for EventHost {
@@ -94,14 +125,10 @@ impl Host for EventHost {
                 ));
             }
         }
-        PENDING.with(|pending| {
-            pending
-                .borrow_mut()
-                .push_back(Pending::Component(PendingEvent {
-                    component: Rc::clone(&event.component),
-                    call: event.call,
-                    arguments: arguments.iter().cloned().map(Dyn::from).collect(),
-                }));
+        self.queue.push(PendingEvent {
+            component: Rc::clone(&event.component),
+            call: event.call,
+            arguments: arguments.iter().cloned().map(Dyn::from).collect(),
         });
         Ok(Value::Null)
     }

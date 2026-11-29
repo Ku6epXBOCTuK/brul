@@ -1,6 +1,13 @@
 use super::*;
-fn event_host(events: Vec<ComponentEvent>) -> EventHost {
-    EventHost { events }
+fn event_host(events: Vec<ComponentEvent>) -> (EventHost, EventQueue) {
+    let queue = EventQueue::default();
+    (
+        EventHost {
+            events,
+            queue: queue.weak(),
+        },
+        queue,
+    )
 }
 
 fn event(
@@ -19,7 +26,7 @@ fn event(
 #[test]
 fn event_host_rejects_an_unknown_event() {
     let component = Rc::new(RefCell::new(Component::new()));
-    let mut host = event_host(vec![event(noop_event, &[], &component)]);
+    let (mut host, _queue) = event_host(vec![event(noop_event, &[], &component)]);
     let error = host.call("hover", &[]).unwrap_err();
     assert!(matches!(error, ScriptError::UnknownFunction(ref name) if name == "hover"));
 }
@@ -27,7 +34,7 @@ fn event_host_rejects_an_unknown_event() {
 #[test]
 fn event_host_checks_the_arity_before_the_call() {
     let component = Rc::new(RefCell::new(Component::new()));
-    let mut host = event_host(vec![event(noop_event, &[PropType::Bool], &component)]);
+    let (mut host, _queue) = event_host(vec![event(noop_event, &[PropType::Bool], &component)]);
     let error = host.call("click", &[]).unwrap_err();
     assert!(matches!(
         error,
@@ -42,7 +49,7 @@ fn event_host_checks_the_arity_before_the_call() {
 #[test]
 fn event_host_checks_the_argument_types() {
     let component = Rc::new(RefCell::new(Component::new()));
-    let mut host = event_host(vec![event(noop_event, &[PropType::Bool], &component)]);
+    let (mut host, _queue) = event_host(vec![event(noop_event, &[PropType::Bool], &component)]);
     let error = host.call("click", &[Value::Number(1.0)]).unwrap_err();
     assert!(matches!(error, ScriptError::EventArgument { .. }));
 }
@@ -51,7 +58,7 @@ fn event_host_checks_the_argument_types() {
 fn event_host_runs_the_component_function() {
     let component = Rc::new(RefCell::new(Component::new()));
     component.borrow_mut().set_dispatch(noop);
-    let mut host = event_host(vec![event(noop_event, &[], &component)]);
+    let (mut host, _queue) = event_host(vec![event(noop_event, &[], &component)]);
     assert_eq!(host.call("click", &[]), Ok(Value::Null));
 }
 
@@ -59,13 +66,13 @@ fn event_host_runs_the_component_function() {
 fn event_host_queues_the_body_and_leaves_errors_to_the_delivery() {
     let component = Rc::new(RefCell::new(Component::new()));
     component.borrow_mut().set_dispatch(failing);
-    let mut host = event_host(vec![event(failing_event, &[], &component)]);
+    let (mut host, queue) = event_host(vec![event(failing_event, &[], &component)]);
     assert_eq!(host.call("click", &[]), Ok(Value::Null));
     let PendingEvent {
         component,
         call,
         arguments,
-    } = take_component();
+    } = take_component(&queue);
     assert_eq!(
         call(&mut component.borrow_mut(), &arguments)
             .unwrap_err()

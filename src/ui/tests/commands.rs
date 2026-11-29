@@ -302,9 +302,9 @@ pub(super) fn dispatch_returns_commands_it_cannot_handle() {
 
 #[test]
 pub(super) fn a_theme_request_is_not_a_window_command() {
-    let (component, built, structures) =
+    let (component, built, structures, queue) =
         generated_built(themed_view, NAMES, None, &[], None).expect("launch");
-    let mut ui = Ui::assemble(component, built, themed_view, None, structures, None);
+    let mut ui = Ui::assemble(component, built, themed_view, None, structures, None, queue);
     ui.component
         .borrow_mut()
         .call("setTheme", &[Value::String("dark".into())])

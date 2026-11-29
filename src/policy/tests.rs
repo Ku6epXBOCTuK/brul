@@ -12,8 +12,8 @@ use crate::policy::{
 use crate::ui::AssemblyParts;
 use crate::{
     Build, Built, CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventKind,
-    EventSet, EventTarget, Hooks, RawEvent, RawEventSet, RawKind, RawUiEvent, StateId, TestTheme,
-    Ui, UiEvent, ViewError,
+    EventQueue, EventSet, EventTarget, Hooks, RawEvent, RawEventSet, RawKind, RawUiEvent, StateId,
+    TestTheme, Ui, UiEvent, ViewError,
     gui::{
         Dimension, ImeKind, KeyModifiers, KeyPress, LayoutStyle, Size, StyleSet, TextEngine,
         Widget, WidgetId, WidgetStyle,
@@ -282,6 +282,7 @@ fn assemble(widget: Widget, capabilities: Vec<Hooks>) -> Ui<TestTheme> {
         view,
         None,
         AssemblyParts {
+            queue: EventQueue::default(),
             structures: Vec::new(),
             capabilities,
             nested: Vec::new(),

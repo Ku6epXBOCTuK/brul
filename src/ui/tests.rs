@@ -285,7 +285,7 @@ fn child_count<T: Theme>(ui: &Ui<T>, parent: WidgetId) -> usize {
 
 #[test]
 fn structure_rebuilds_when_its_value_changes() {
-    let (component, built, structures) = generated_built(
+    let (component, built, structures, queue) = generated_built(
         structured_view,
         NAMES,
         None,
@@ -294,7 +294,15 @@ fn structure_rebuilds_when_its_value_changes() {
     )
     .expect("launch succeeds");
     let parent = built.widget.id();
-    let mut ui = Ui::assemble(component, built, structured_view, None, structures, None);
+    let mut ui = Ui::assemble(
+        component,
+        built,
+        structured_view,
+        None,
+        structures,
+        None,
+        queue,
+    );
     brul_reactive::flush();
     assert_eq!(child_count(&ui, parent), 0);
 
@@ -381,7 +389,7 @@ fn slot_view(
 
 #[test]
 fn a_slot_survives_a_structure_rebuild() {
-    let (_component, _built, structures) =
+    let (_component, _built, structures, _queue) =
         generated_built(slot_view, NAMES, None, &[], None).expect("launch");
     assert_eq!(structures.len(), 1);
     let mut build = Build::with_slots(structures[0].slots.clone(), Services::default());
@@ -453,6 +461,8 @@ mod dispatch;
 mod event_policy;
 #[path = "tests/handler_events.rs"]
 mod handler_events;
+#[path = "tests/queue.rs"]
+mod queue;
 #[path = "tests/timers.rs"]
 mod timers;
 

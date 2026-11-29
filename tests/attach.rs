@@ -2,8 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use brul::{
-    CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, RawUiEvent, Services,
-    SharedStates, StateId, States, UiEvent, ViewError,
+    CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventQueue, RawUiEvent,
+    Services, SharedStates, StateId, States, UiEvent, ViewError,
 };
 
 thread_local! {
@@ -89,6 +89,7 @@ fn attach_shims_create_update_event_and_cleanup_state() {
         state_id,
         Rc::clone(&component),
         None,
+        EventQueue::default(),
     );
 
     let first = [Dyn::num(1.0), Dyn::flag(false), Dyn::text("first")];
@@ -163,6 +164,7 @@ fn counter_context() -> CapabilityContext {
         StateId::source("test", "reentrant"),
         component,
         None,
+        EventQueue::default(),
     )
 }
 

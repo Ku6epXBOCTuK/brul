@@ -311,7 +311,7 @@ impl Element<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::Services;
+    use crate::runtime::{EventQueue, Services};
     use brul_gui::{CanvasPainter, CanvasSpec, PaintCommand, PaintCtx, Widget};
 
     struct Probe;
@@ -334,6 +334,7 @@ mod tests {
             StateId::source("test", "canvas"),
             Rc::new(RefCell::new(Component::new())),
             None,
+            EventQueue::default(),
         );
         assert!(tree.borrow_mut().take_dirty().full);
 
@@ -355,6 +356,7 @@ mod tests {
             StateId::source("test", "canvas"),
             Rc::new(RefCell::new(Component::new())),
             None,
+            EventQueue::default(),
         );
         assert!(tree.borrow_mut().take_dirty().full);
         let guard = context.element().set_painter(Rc::new(Probe));

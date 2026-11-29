@@ -5,6 +5,15 @@ fn context(
     target: EventTarget,
     state: &'static str,
 ) -> CapabilityContext {
+    context_with_queue(tree, target, state, EventQueue::default())
+}
+
+fn context_with_queue(
+    tree: Rc<RefCell<WidgetTree>>,
+    target: EventTarget,
+    state: &'static str,
+    queue: EventQueue,
+) -> CapabilityContext {
     CapabilityContext::new(
         Services::default(),
         tree,
@@ -12,6 +21,7 @@ fn context(
         StateId::source("test", state),
         Rc::new(RefCell::new(Component::new())),
         None,
+        queue,
     )
 }
 
@@ -85,14 +95,18 @@ fn a_window_target_has_no_element() {
 
 #[test]
 fn attach_primitives_edit_the_field_and_query_focus_and_flags() {
-    while take_pending().is_some() {}
-
     let input = Widget::input("abc");
     let id = input.id();
     let root = Widget::row(vec![input, Widget::text("label")]);
     let root_id = root.id();
     let tree = Rc::new(RefCell::new(WidgetTree::new(root)));
-    let context = context(Rc::clone(&tree), EventTarget::Widget(id), "nine");
+    let queue = EventQueue::default();
+    let context = context_with_queue(
+        Rc::clone(&tree),
+        EventTarget::Widget(id),
+        "nine",
+        queue.clone(),
+    );
 
     let element = context.element();
     assert_eq!(element.edit_buffer().expect("input").text(), "abc");
@@ -134,11 +148,11 @@ fn attach_primitives_edit_the_field_and_query_focus_and_flags() {
     assert!(element.scroll_by(5));
 
     context.emit_event(UiEvent::widget(id, Event::click()));
-    let Pending::Ui(event) = take_pending().expect("ui event") else {
+    let Pending::Ui(event) = queue.take().expect("ui event") else {
         panic!("a semantic event was expected");
     };
     assert_eq!(event.target, EventTarget::Widget(id));
-    assert!(take_pending().is_none());
+    assert!(queue.take().is_none());
 }
 
 #[test]
@@ -259,18 +273,19 @@ fn a_capability_can_queue_a_raw_event() {
     let widget = Widget::text("");
     let id = widget.id();
     let tree = Rc::new(RefCell::new(WidgetTree::new(widget)));
-    let context = context(tree, EventTarget::Window, "raw");
+    let queue = EventQueue::default();
+    let context = context_with_queue(tree, EventTarget::Window, "raw", queue.clone());
     context.emit_raw_event(RawUiEvent::widget(
         id,
         RawEvent::key_noop(KeyPress::from("Backspace"), KeyModifiers::default()),
     ));
 
-    let Pending::Raw(event) = take_pending().expect("raw event") else {
+    let Pending::Raw(event) = queue.take().expect("raw event") else {
         panic!("a raw event was expected");
     };
     assert_eq!(event.target, EventTarget::Widget(id));
     assert!(matches!(event.event, RawEvent::KeyNoop { .. }));
-    assert!(take_pending().is_none());
+    assert!(queue.take().is_none());
 }
 
 #[test]
@@ -331,6 +346,7 @@ fn the_clipboard_port_is_typed_and_optional() {
             state,
             Rc::clone(&component),
             None,
+            EventQueue::default(),
         )
     };
 

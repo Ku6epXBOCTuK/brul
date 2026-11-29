@@ -132,6 +132,7 @@ pub(super) fn dispatching(
             None,
             Vec::new(),
             None,
+            EventQueue::default(),
         ),
     )
 }

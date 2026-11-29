@@ -6,6 +6,7 @@ use brul_gui::{ClipboardData, EventTarget, RawUiEvent, UiEvent, WidgetId, Widget
 use brul_script::Value;
 
 use super::component::ComponentHandle;
+use super::event::EventQueue;
 use super::event_sink;
 use super::hooks::Element;
 use super::state::{SharedStates, StateId};
@@ -20,6 +21,7 @@ pub struct CapabilityContext {
     state: StateId,
     component: ComponentHandle,
     handled: Option<Rc<Cell<bool>>>,
+    queue: EventQueue,
 }
 
 impl CapabilityContext {
@@ -30,6 +32,7 @@ impl CapabilityContext {
         state: StateId,
         component: ComponentHandle,
         handled: Option<Rc<Cell<bool>>>,
+        queue: EventQueue,
     ) -> Self {
         let Services {
             states,
@@ -45,6 +48,7 @@ impl CapabilityContext {
             state,
             component,
             handled,
+            queue,
         }
     }
 
@@ -154,10 +158,10 @@ impl CapabilityContext {
     }
 
     pub fn emit_event(&self, event: UiEvent) {
-        super::event::push_ui_event(event);
+        self.queue.push(event);
     }
 
     pub fn emit_raw_event(&self, event: RawUiEvent) {
-        super::event::push_raw_event(event);
+        self.queue.push(event);
     }
 }

@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use brul_codegen::runtime::{self, CapabilityContext, Clipboard, Services, apply_capability};
+use brul_codegen::runtime::{
+    self, CapabilityContext, Clipboard, EventQueue, Services, apply_capability,
+};
 use brul_gui::{EventTarget, WidgetId, WidgetTree};
 use brul_reactive::{Effect, EffectScope};
 
@@ -14,6 +16,7 @@ use crate::{
 };
 
 pub(super) struct Context {
+    pub(super) queue: EventQueue,
     pub(super) tree: Rc<RefCell<WidgetTree>>,
     pub(super) textures: runtime::Textures,
     pub(super) states: SharedStates,
@@ -260,6 +263,7 @@ pub(super) fn capability_context(
         state,
         component,
         handled,
+        ctx.queue.clone(),
     )
 }
 
@@ -320,6 +324,7 @@ fn attach_structure(owner: &StructureOwner, scope: &EffectScope, ctx: &Context) 
 
 fn owned_context(ctx: &Context) -> Context {
     Context {
+        queue: ctx.queue.clone(),
         tree: Rc::clone(&ctx.tree),
         textures: Rc::clone(&ctx.textures),
         states: Rc::clone(&ctx.states),
@@ -391,6 +396,7 @@ mod tests {
 
     fn context(tree: &Rc<RefCell<WidgetTree>>) -> Context {
         Context {
+            queue: EventQueue::default(),
             tree: Rc::clone(tree),
             textures: runtime::Textures::default(),
             states: Rc::new(RefCell::new(crate::States::default())),

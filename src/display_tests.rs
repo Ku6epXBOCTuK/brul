@@ -31,6 +31,7 @@ fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_pa
     let view = G::windows()[0].view;
     let built = view(theme, &mut build, &component).expect("generated view");
     let BuildParts {
+        queue,
         structures,
         components: nested,
         capabilities,
@@ -42,6 +43,7 @@ fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_pa
         view,
         theme,
         AssemblyParts {
+            queue,
             structures,
             capabilities,
             nested,

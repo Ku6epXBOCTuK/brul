@@ -13,8 +13,8 @@ use brul_window::{
 use crate::handle::{Handle, Message, ScopedMessage, take};
 use crate::ui::{AssemblyParts, CommandHost, ThemeChannel};
 use crate::{
-    Build, BuildParts, Built, Component, ComponentHandle, EventSink, Host, Script, Services,
-    SharedStates, StateId, Theme, Ui, Value, ViewError, WindowConfig,
+    Build, BuildParts, Built, Component, ComponentHandle, EventQueue, EventSink, Host, Script,
+    Services, SharedStates, StateId, Theme, Ui, Value, ViewError, WindowConfig,
 };
 
 struct HandleSink(Handle);
@@ -183,17 +183,23 @@ pub(crate) fn generated_component(
 }
 
 #[cfg(test)]
+type GeneratedBuilt = (ComponentHandle, Built, Vec<crate::Structure>, EventQueue);
+
+#[cfg(test)]
 pub(crate) fn generated_built<T: Theme>(
     view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
     names: &'static [&'static str],
     theme: Option<T>,
     seeds: &[(&str, Value)],
     script: Option<Script>,
-) -> Result<(ComponentHandle, Built, Vec<crate::Structure>), Box<dyn std::error::Error>> {
+) -> Result<GeneratedBuilt, Box<dyn std::error::Error>> {
     let component = generated_component(names, script, seeds)?;
     let mut build = Build::new(Services::default());
     let built = view(theme, &mut build, &component).map_err(std::io::Error::other)?;
-    Ok((component, built, build.finish().structures))
+    let BuildParts {
+        queue, structures, ..
+    } = build.finish();
+    Ok((component, built, structures, queue))
 }
 
 struct Runtime<T: Theme> {
@@ -315,13 +321,18 @@ impl<T: Theme> Runtime<T> {
             .handle
             .clone()
             .map(|handle| Arc::new(HandleSink(handle)) as Arc<dyn EventSink>);
-        let mut build = Build::new(Services {
-            states: Rc::clone(&states),
-            event_sink: event_sink.clone(),
-            clipboard: None,
-        });
+        let queue = EventQueue::default();
+        let mut build = Build::with_queue(
+            Services {
+                states: Rc::clone(&states),
+                event_sink: event_sink.clone(),
+                clipboard: None,
+            },
+            queue.clone(),
+        );
         let built = view(initial, &mut build, &self.component).map_err(WindowError::app)?;
         let BuildParts {
+            queue,
             structures,
             components,
             capabilities,
@@ -332,6 +343,7 @@ impl<T: Theme> Runtime<T> {
             view,
             initial,
             AssemblyParts {
+                queue,
                 structures,
                 capabilities,
                 nested: components,
