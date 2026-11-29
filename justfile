@@ -39,13 +39,16 @@ aurora-gpu:
 webview:
     cargo run -p webview
 
-check:
+check: check-linux
     pnpm run format:check
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo nextest run --workspace
     # NOTE: nextest не запускает доктесты — их прогоняет cargo test
     cargo test --workspace --doc
+
+check-linux:
+    if ($IsWindows) { $env:RUSTC_WRAPPER = ''; $env:CC_x86_64_unknown_linux_gnu = 'clang --target=x86_64-unknown-linux-gnu' }; cargo clippy --workspace --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
 
 cov:
     cargo llvm-cov --workspace --lcov --output-path {{target_dir}}/lcov.info --include-build-script

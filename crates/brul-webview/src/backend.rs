@@ -125,8 +125,6 @@ mod wry_backend {
 
 #[cfg(not(windows))]
 mod unsupported {
-    use std::sync::Arc;
-
     use brul_window::{
         PlatformBackendFactory, PlatformMessageHandler, PlatformViewBackend, PlatformWindow,
         WindowError,

@@ -32,6 +32,11 @@ contract does not open a task.
 Checks: `just check` runs formatting, clippy, and workspace tests. What does not
 fit goes into a new tracker task, not into the current one.
 
+Clippy runs for the host target and for `x86_64-unknown-linux-gnu`. This checks
+code behind `#[cfg(not(windows))]`. On Windows, install LLVM 23.1.3 and add the
+Linux standard library with `rustup target add x86_64-unknown-linux-gnu`. Cross
+build scripts use `clang` and `ar`, so both commands must be in `PATH`.
+
 ## Guidelines
 
 Treat other libraries and applications as a source of good practice, not as a
