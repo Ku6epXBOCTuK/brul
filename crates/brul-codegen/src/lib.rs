@@ -22,6 +22,8 @@ mod loader;
 mod palette;
 mod root;
 pub mod runtime;
+#[path = "internal/schema.rs"]
+mod schema;
 mod source;
 pub mod styles;
 mod window;

@@ -5,9 +5,11 @@ use brul_command::Kind;
 use brul_syntax::ast::{ExprKind, Position};
 use brul_syntax::error::Error;
 use brul_syntax::types::Type;
+use brul_widget_schema::{Prop, Widget};
 use syn::{FnArg, ItemFn, Pat};
 
 use crate::error_at;
+use crate::schema::{BuiltinEvent, BuiltinProp};
 
 #[derive(Clone, Debug)]
 pub struct CapabilityProp {
@@ -48,73 +50,38 @@ pub type CapabilityTable = HashMap<String, CapabilitySpec>;
 pub const POLICY_NAMES: [&str; 4] = ["editor", "keyboard", "pointer", "scroll"];
 
 pub(crate) fn builtins() -> CapabilityTable {
-    let video = CapabilitySpec {
-        name: "Video".to_owned(),
-        view: Some("::brul::video::view".to_owned()),
-        props: vec![
-            CapabilityProp {
-                name: "source".to_owned(),
-                ty: Type::String,
-                default: None,
-            },
-            CapabilityProp {
-                name: "playing".to_owned(),
-                ty: Type::Bool,
-                default: None,
-            },
-        ],
-        events: vec![
-            CapabilityEvent {
-                name: "ended".to_owned(),
-                params: Vec::new(),
-            },
-            CapabilityEvent {
-                name: "error".to_owned(),
-                params: vec![Type::String],
-            },
-        ],
-        hooks: None,
-        builtin: true,
-    };
-    let webview = CapabilitySpec {
-        name: "WebView".to_owned(),
-        view: Some("::brul::webview::view".to_owned()),
-        props: vec![
-            CapabilityProp {
-                name: "source".to_owned(),
-                ty: Type::String,
-                default: None,
-            },
-            CapabilityProp {
-                name: "visible".to_owned(),
-                ty: Type::Bool,
-                default: None,
-            },
-        ],
-        events: vec![CapabilityEvent {
-            name: "message".to_owned(),
-            params: vec![Type::String],
-        }],
-        hooks: None,
-        builtin: true,
-    };
-    let canvas = CapabilitySpec {
-        name: "Canvas".to_owned(),
-        view: Some("::brul::canvas::view".to_owned()),
-        props: vec![CapabilityProp {
-            name: "animated".to_owned(),
-            ty: Type::Bool,
-            default: Some(ExprKind::Bool(false)),
-        }],
-        events: Vec::new(),
-        hooks: None,
-        builtin: true,
-    };
-    let mut table = CapabilityTable::from([
-        (video.name.clone(), video),
-        (webview.name.clone(), webview),
-        (canvas.name.clone(), canvas),
-    ]);
+    let mut table = CapabilityTable::new();
+    for &widget in Widget::ALL {
+        let Some(view) = view(widget) else {
+            continue;
+        };
+        let props = widget
+            .props()
+            .iter()
+            .map(|prop| CapabilityProp {
+                name: prop.name().to_owned(),
+                ty: prop.ty(),
+                default: default(widget, *prop),
+            })
+            .collect();
+        let events = widget
+            .events()
+            .iter()
+            .map(|event| CapabilityEvent {
+                name: event.name().to_owned(),
+                params: event.params(),
+            })
+            .collect();
+        let spec = CapabilitySpec {
+            name: widget.name().to_owned(),
+            view: Some(view.to_owned()),
+            props,
+            events,
+            hooks: None,
+            builtin: true,
+        };
+        table.insert(spec.name.clone(), spec);
+    }
     for name in POLICY_NAMES {
         let descriptor = format!(
             "::brul::policy::{}",
@@ -134,6 +101,19 @@ pub(crate) fn builtins() -> CapabilityTable {
         table.insert(spec.name.clone(), spec);
     }
     table
+}
+
+fn view(widget: Widget) -> Option<&'static str> {
+    match widget {
+        Widget::Video => Some("::brul::video::view"),
+        Widget::WebView => Some("::brul::webview::view"),
+        Widget::Canvas => Some("::brul::canvas::view"),
+        _ => None,
+    }
+}
+
+fn default(widget: Widget, prop: Prop) -> Option<ExprKind> {
+    (widget == Widget::Canvas && prop == Prop::Animated).then_some(ExprKind::Bool(false))
 }
 
 pub(crate) fn collect_into(
@@ -282,6 +262,22 @@ fn at(message: impl Into<String>) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_views_come_from_the_catalog() {
+        let specs = builtins();
+        for widget in [Widget::Video, Widget::WebView, Widget::Canvas] {
+            let spec = specs.get(widget.name()).expect("builtin view");
+            assert_eq!(spec.props.len(), widget.props().len());
+            assert_eq!(spec.events.len(), widget.events().len());
+            for (built, expected) in spec.props.iter().zip(widget.props()) {
+                assert_eq!(built.name, expected.name());
+            }
+            for (built, expected) in spec.events.iter().zip(widget.events()) {
+                assert_eq!(built.name, expected.name());
+            }
+        }
+    }
 
     fn attach(source: &str) -> ItemFn {
         syn::parse_str(source).expect("attach function")

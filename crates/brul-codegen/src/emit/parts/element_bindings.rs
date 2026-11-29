@@ -3,8 +3,10 @@ use brul_syntax::ast::{Expr, Position};
 use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Element};
 use brul_syntax::style::EffectRule;
+use brul_widget_schema::Prop;
 
 use crate::error_at;
+use crate::schema::{BindingTargetKind, BuiltinProp};
 use crate::window::AttachParam;
 
 use super::CodegenContext;
@@ -240,33 +242,33 @@ pub(super) fn parameters(
         else {
             continue;
         };
-        let target = match parameter.as_str() {
-            "checked" => "brul::BindingTarget::Checked",
-            "selected" => "brul::BindingTarget::Selected",
-            "disabled" => "brul::BindingTarget::Disabled",
-            "visible" => "brul::BindingTarget::Visible",
-            "class" => {
+        let Some(prop) = Prop::from_name(parameter) else {
+            return Err(error_at(
+                value.position,
+                format!("parameter '{parameter}' is not supported yet"),
+            ));
+        };
+        let Some(target) = prop.binding() else {
+            continue;
+        };
+        match target {
+            BindingTargetKind::Class => {
                 class = Some(value);
                 continue;
             }
-            "x" => {
-                x = Some(value);
+            BindingTargetKind::Offset => {
+                match prop {
+                    Prop::X => x = Some(value),
+                    Prop::Y => y = Some(value),
+                    _ => continue,
+                }
                 continue;
             }
-            "y" => {
-                y = Some(value);
-                continue;
-            }
-            "focusable" => continue,
-            "multiline" => continue,
-            "modal" => continue,
-            _ => {
-                return Err(error_at(
-                    value.position,
-                    format!("parameter '{parameter}' is not supported yet"),
-                ));
-            }
-        };
+            BindingTargetKind::Checked
+            | BindingTargetKind::Selected
+            | BindingTargetKind::Disabled
+            | BindingTargetKind::Visible => {}
+        }
         let closure = expression::typed_closure(
             value,
             &emit.expr_context(),
@@ -275,7 +277,8 @@ pub(super) fn parameters(
             &brul_syntax::types::Type::Bool,
         )?;
         out.line(format_args!(
-            "bindings.push(brul::Binding::new(component, {name}.id(), {target}({closure})));"
+            "bindings.push(brul::Binding::new(component, {name}.id(), {}({closure})));",
+            target.as_str()
         ));
     }
     if x.is_some() || y.is_some() {

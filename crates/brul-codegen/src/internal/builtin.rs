@@ -3,7 +3,7 @@ use std::rc::Rc;
 use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Declaration, DeclarationKind};
 use brul_syntax::style::{Binding, BuiltinStyles, Target, Theme, parse_builtin};
-use brul_widget_schema::{ELEMENTS, find};
+use brul_widget_schema::{Event, Widget};
 
 use crate::capability::{CapabilityTable, POLICY_NAMES};
 use crate::{Registry, Source};
@@ -87,19 +87,15 @@ fn inject_window_policies(declaration: &mut Declaration) {
 fn known(binding: &Binding, widgets: &CapabilityTable, components: &[String]) -> bool {
     match &binding.target {
         Target::Element(name) => {
-            find(name).is_some()
+            Widget::from_name(name).is_some()
                 || widgets.contains_key(name)
                 || components.iter().any(|component| component == name)
         }
         Target::Event(name) => {
-            ELEMENTS.iter().any(|element| {
-                element
-                    .events
-                    .iter()
-                    .any(|event| event.name == name.as_str())
-            }) || widgets
-                .values()
-                .any(|spec| spec.events.iter().any(|event| event.name == name.as_str()))
+            Event::from_name(name).is_some()
+                || widgets
+                    .values()
+                    .any(|spec| spec.events.iter().any(|event| event.name == name.as_str()))
         }
     }
 }

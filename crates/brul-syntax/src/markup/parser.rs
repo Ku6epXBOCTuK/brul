@@ -2,11 +2,11 @@ use crate::ast::Position;
 use crate::cursor::Cursor;
 use crate::error::{Error, Expected};
 use crate::lexer::Span;
-use crate::markup::Widget;
 use crate::markup::ast::{
     AnchorName, Arg, Block, BlockItem, Branch, Declaration, DeclarationKind, EachBlock, Element,
     Event, EventParam, File, IfBlock, Member, Prop, PropType, Slot,
 };
+use crate::markup::{Body, Widget};
 
 pub fn parse_file(source: &str) -> Result<File, Error> {
     let mut cursor = Cursor::new(source);
@@ -106,17 +106,12 @@ impl Cursor<'_> {
             Vec::new()
         };
         self.skip_trivia();
-        let block = if matches!(
-            widget,
-            Some(Widget::Video | Widget::WebView | Widget::Canvas)
-        ) {
-            Block { items: Vec::new() }
-        } else if widget.is_some_and(Widget::is_leaf) {
-            self.leaf_block(&name)?
-        } else if widget.is_some() || args.is_empty() || self.peek() == Some('{') {
-            self.block()?
-        } else {
-            Block { items: Vec::new() }
+        let block = match widget.map(Widget::body) {
+            Some(Body::None) => Block { items: Vec::new() },
+            Some(Body::Content) => self.leaf_block(&name)?,
+            Some(Body::Children) => self.block()?,
+            None if args.is_empty() || self.peek() == Some('{') => self.block()?,
+            None => Block { items: Vec::new() },
         };
         Ok(Element {
             name,

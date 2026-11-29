@@ -60,268 +60,263 @@ impl Widget {
             | Self::Canvas => true,
         }
     }
+
+    pub fn body(self) -> Body {
+        match self {
+            Self::Container | Self::Layer => Body::Children,
+            Self::Text | Self::TextInput | Self::Image => Body::Content,
+            Self::Video | Self::WebView | Self::Canvas => Body::None,
+        }
+    }
+
+    pub fn props(self) -> &'static [Prop] {
+        match self {
+            Self::Container | Self::Text | Self::TextInput | Self::Image | Self::Layer => {
+                COMMON_PROPS
+            }
+            Self::Video => VIDEO_PROPS,
+            Self::WebView => WEBVIEW_PROPS,
+            Self::Canvas => CANVAS_PROPS,
+        }
+    }
+
+    pub fn events(self) -> &'static [Event] {
+        match self {
+            Self::Container | Self::Text | Self::TextInput | Self::Image | Self::Layer => {
+                COMMON_EVENTS
+            }
+            Self::Video => VIDEO_EVENTS,
+            Self::WebView => WEBVIEW_EVENTS,
+            Self::Canvas => &[],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ElementKind {
-    Leaf,
-    Container,
+pub enum Body {
+    None,
+    Content,
+    Children,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct PropSpec {
-    pub name: &'static str,
-    pub ty: &'static str,
-    pub target: &'static str,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prop {
+    Checked,
+    Selected,
+    Disabled,
+    Visible,
+    Class,
+    X,
+    Y,
+    Focusable,
+    Multiline,
+    Modal,
+    Source,
+    Playing,
+    Animated,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct EventSpec {
-    pub name: &'static str,
-    pub params: &'static [&'static str],
+impl Prop {
+    pub const ALL: &'static [Self] = &[
+        Self::Checked,
+        Self::Selected,
+        Self::Disabled,
+        Self::Visible,
+        Self::Class,
+        Self::X,
+        Self::Y,
+        Self::Focusable,
+        Self::Multiline,
+        Self::Modal,
+        Self::Source,
+        Self::Playing,
+        Self::Animated,
+    ];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "checked" => Self::Checked,
+            "selected" => Self::Selected,
+            "disabled" => Self::Disabled,
+            "visible" => Self::Visible,
+            "class" => Self::Class,
+            "x" => Self::X,
+            "y" => Self::Y,
+            "focusable" => Self::Focusable,
+            "multiline" => Self::Multiline,
+            "modal" => Self::Modal,
+            "source" => Self::Source,
+            "playing" => Self::Playing,
+            "animated" => Self::Animated,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Checked => "checked",
+            Self::Selected => "selected",
+            Self::Disabled => "disabled",
+            Self::Visible => "visible",
+            Self::Class => "class",
+            Self::X => "x",
+            Self::Y => "y",
+            Self::Focusable => "focusable",
+            Self::Multiline => "multiline",
+            Self::Modal => "modal",
+            Self::Source => "source",
+            Self::Playing => "playing",
+            Self::Animated => "animated",
+        }
+    }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct ElementSpec {
-    pub name: &'static str,
-    pub kind: ElementKind,
-    pub props: &'static [PropSpec],
-    pub events: &'static [EventSpec],
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    Click,
+    Press,
+    Release,
+    Enter,
+    Leave,
+    Drag,
+    Focus,
+    Blur,
+    Key,
+    Input,
+    Submit,
+    Dismiss,
+    Ended,
+    Error,
+    Message,
 }
 
-const FLAGS: &[PropSpec] = &[
-    PropSpec {
-        name: "focusable",
-        ty: "Bool",
-        target: "Flag",
-    },
-    PropSpec {
-        name: "multiline",
-        ty: "Bool",
-        target: "Flag",
-    },
-    PropSpec {
-        name: "modal",
-        ty: "Bool",
-        target: "Flag",
-    },
-];
+impl Event {
+    pub const ALL: &'static [Self] = &[
+        Self::Click,
+        Self::Press,
+        Self::Release,
+        Self::Enter,
+        Self::Leave,
+        Self::Drag,
+        Self::Focus,
+        Self::Blur,
+        Self::Key,
+        Self::Input,
+        Self::Submit,
+        Self::Dismiss,
+        Self::Ended,
+        Self::Error,
+        Self::Message,
+    ];
 
-const PROPS: &[PropSpec] = &[
-    PropSpec {
-        name: "checked",
-        ty: "Bool",
-        target: "Checked",
-    },
-    PropSpec {
-        name: "selected",
-        ty: "Bool",
-        target: "Selected",
-    },
-    PropSpec {
-        name: "disabled",
-        ty: "Bool",
-        target: "Disabled",
-    },
-    PropSpec {
-        name: "visible",
-        ty: "Bool",
-        target: "Visible",
-    },
-    PropSpec {
-        name: "class",
-        ty: "String",
-        target: "Class",
-    },
-    PropSpec {
-        name: "x",
-        ty: "Number",
-        target: "Offset",
-    },
-    PropSpec {
-        name: "y",
-        ty: "Number",
-        target: "Offset",
-    },
-    PropSpec {
-        name: "focusable",
-        ty: "Bool",
-        target: "Flag",
-    },
-    PropSpec {
-        name: "multiline",
-        ty: "Bool",
-        target: "Flag",
-    },
-    PropSpec {
-        name: "modal",
-        ty: "Bool",
-        target: "Flag",
-    },
-];
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "click" => Self::Click,
+            "press" => Self::Press,
+            "release" => Self::Release,
+            "enter" => Self::Enter,
+            "leave" => Self::Leave,
+            "drag" => Self::Drag,
+            "focus" => Self::Focus,
+            "blur" => Self::Blur,
+            "key" => Self::Key,
+            "input" => Self::Input,
+            "submit" => Self::Submit,
+            "dismiss" => Self::Dismiss,
+            "ended" => Self::Ended,
+            "error" => Self::Error,
+            "message" => Self::Message,
+            _ => return None,
+        })
+    }
 
-const EVENTS: &[EventSpec] = &[
-    EventSpec {
-        name: "click",
-        params: &[],
-    },
-    EventSpec {
-        name: "press",
-        params: &[],
-    },
-    EventSpec {
-        name: "release",
-        params: &[],
-    },
-    EventSpec {
-        name: "enter",
-        params: &[],
-    },
-    EventSpec {
-        name: "leave",
-        params: &[],
-    },
-    EventSpec {
-        name: "drag",
-        params: &[],
-    },
-    EventSpec {
-        name: "focus",
-        params: &[],
-    },
-    EventSpec {
-        name: "blur",
-        params: &[],
-    },
-    EventSpec {
-        name: "key",
-        params: &["Object"],
-    },
-    EventSpec {
-        name: "input",
-        params: &["Object"],
-    },
-    EventSpec {
-        name: "submit",
-        params: &[],
-    },
-    EventSpec {
-        name: "dismiss",
-        params: &[],
-    },
-];
-
-const VIDEO_PROPS: &[PropSpec] = &[
-    PropSpec {
-        name: "source",
-        ty: "String",
-        target: "Text",
-    },
-    PropSpec {
-        name: "playing",
-        ty: "Bool",
-        target: "Flag",
-    },
-];
-
-const VIDEO_EVENTS: &[EventSpec] = &[
-    EventSpec {
-        name: "ended",
-        params: &[],
-    },
-    EventSpec {
-        name: "error",
-        params: &["String"],
-    },
-];
-
-const WEBVIEW_PROPS: &[PropSpec] = &[
-    PropSpec {
-        name: "source",
-        ty: "String",
-        target: "Text",
-    },
-    PropSpec {
-        name: "visible",
-        ty: "Bool",
-        target: "Flag",
-    },
-];
-
-const CANVAS_PROPS: &[PropSpec] = &[PropSpec {
-    name: "animated",
-    ty: "Bool",
-    target: "Flag",
-}];
-
-const WEBVIEW_EVENTS: &[EventSpec] = &[EventSpec {
-    name: "message",
-    params: &["String"],
-}];
-
-pub const ELEMENTS: &[ElementSpec] = &[
-    ElementSpec {
-        name: "Container",
-        kind: ElementKind::Container,
-        props: PROPS,
-        events: EVENTS,
-    },
-    ElementSpec {
-        name: "Text",
-        kind: ElementKind::Leaf,
-        props: PROPS,
-        events: EVENTS,
-    },
-    ElementSpec {
-        name: "TextInput",
-        kind: ElementKind::Leaf,
-        props: PROPS,
-        events: EVENTS,
-    },
-    ElementSpec {
-        name: "Image",
-        kind: ElementKind::Leaf,
-        props: PROPS,
-        events: EVENTS,
-    },
-    ElementSpec {
-        name: "Layer",
-        kind: ElementKind::Container,
-        props: PROPS,
-        events: EVENTS,
-    },
-    ElementSpec {
-        name: "Video",
-        kind: ElementKind::Leaf,
-        props: VIDEO_PROPS,
-        events: VIDEO_EVENTS,
-    },
-    ElementSpec {
-        name: "WebView",
-        kind: ElementKind::Leaf,
-        props: WEBVIEW_PROPS,
-        events: WEBVIEW_EVENTS,
-    },
-    ElementSpec {
-        name: "Canvas",
-        kind: ElementKind::Leaf,
-        props: CANVAS_PROPS,
-        events: &[],
-    },
-];
-
-pub fn find(name: &str) -> Option<&'static ElementSpec> {
-    ELEMENTS.iter().find(|element| element.name == name)
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Click => "click",
+            Self::Press => "press",
+            Self::Release => "release",
+            Self::Enter => "enter",
+            Self::Leave => "leave",
+            Self::Drag => "drag",
+            Self::Focus => "focus",
+            Self::Blur => "blur",
+            Self::Key => "key",
+            Self::Input => "input",
+            Self::Submit => "submit",
+            Self::Dismiss => "dismiss",
+            Self::Ended => "ended",
+            Self::Error => "error",
+            Self::Message => "message",
+        }
+    }
 }
 
-pub fn prop(element: &ElementSpec, name: &str) -> Option<&'static PropSpec> {
-    element.props.iter().find(|prop| prop.name == name)
-}
+const COMMON_PROPS: &[Prop] = &[
+    Prop::Checked,
+    Prop::Selected,
+    Prop::Disabled,
+    Prop::Visible,
+    Prop::Class,
+    Prop::X,
+    Prop::Y,
+    Prop::Focusable,
+    Prop::Multiline,
+    Prop::Modal,
+];
 
-pub fn event(element: &ElementSpec, name: &str) -> Option<&'static EventSpec> {
-    element.events.iter().find(|event| event.name == name)
-}
+const COMMON_EVENTS: &[Event] = &[
+    Event::Click,
+    Event::Press,
+    Event::Release,
+    Event::Enter,
+    Event::Leave,
+    Event::Drag,
+    Event::Focus,
+    Event::Blur,
+    Event::Key,
+    Event::Input,
+    Event::Submit,
+    Event::Dismiss,
+];
 
-pub fn flags() -> &'static [PropSpec] {
-    FLAGS
+const VIDEO_PROPS: &[Prop] = &[Prop::Source, Prop::Playing];
+const VIDEO_EVENTS: &[Event] = &[Event::Ended, Event::Error];
+const WEBVIEW_PROPS: &[Prop] = &[Prop::Source, Prop::Visible];
+const WEBVIEW_EVENTS: &[Event] = &[Event::Message];
+const CANVAS_PROPS: &[Prop] = &[Prop::Animated];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_round_trip() {
+        for widget in Widget::ALL {
+            assert_eq!(Widget::from_name(widget.name()), Some(*widget));
+        }
+        for prop in Prop::ALL {
+            assert_eq!(Prop::from_name(prop.name()), Some(*prop));
+        }
+        for event in Event::ALL {
+            assert_eq!(Event::from_name(event.name()), Some(*event));
+        }
+    }
+
+    #[test]
+    fn a_widget_has_no_duplicate_props_or_events() {
+        for widget in Widget::ALL {
+            for (index, prop) in widget.props().iter().enumerate() {
+                assert!(
+                    !widget.props()[..index].contains(prop),
+                    "{widget:?} lists {prop:?} twice"
+                );
+            }
+            for (index, event) in widget.events().iter().enumerate() {
+                assert!(
+                    !widget.events()[..index].contains(event),
+                    "{widget:?} lists {event:?} twice"
+                );
+            }
+        }
+    }
 }
