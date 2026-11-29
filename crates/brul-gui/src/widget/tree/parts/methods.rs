@@ -24,6 +24,7 @@ impl WidgetTree {
             full_dirty: true,
             layout_dirty: true,
             active_transitions: 0,
+            external_animating: false,
             layouter: Layouter::new(),
         };
         tree.root = tree.insert(root);

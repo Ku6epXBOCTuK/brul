@@ -116,7 +116,9 @@ pub use text::{
     CaretPosition, CaretStop, PlacedGlyph, SelectionRect, TextAlign, TextEngine, TextError,
     TextLayout, TextSize, TextStyle, VerticalAlign,
 };
-pub use texture::{ExternalTexture, Revision, Texture, TextureError, TextureFrame};
+pub use texture::{
+    Advance, ExternalTexture, Revision, Texture, TextureError, TextureFrame, TextureSnapshot,
+};
 pub use theme::{Theme, UnknownTheme};
 pub use widget::{
     Anchor, CaretArea, Class, ClipboardData, Dirty, DispatchEvent, EditBuffer, Event, EventKind,

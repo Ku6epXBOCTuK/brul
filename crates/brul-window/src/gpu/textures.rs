@@ -114,7 +114,8 @@ impl Textures {
     pub(super) fn image(&mut self, source: &Rc<Texture>, res: &Resources<'_>) -> &wgpu::BindGroup {
         let key = Rc::as_ptr(source) as usize;
         let frame = self.frame_index;
-        let revision = source.revision();
+        let snapshot = source.snapshot();
+        let revision = snapshot.revision;
         let cache = self.images.entry(key).or_insert_with(|| {
             let texture = create_texture(res.device, source.width(), source.height());
             ImageTexture {
@@ -127,7 +128,7 @@ impl Textures {
         });
         if cache.revision != Some(revision) {
             let source = Rc::clone(&cache.source);
-            let pixels = upload_pixels(&source, source.width(), source.height());
+            let pixels = upload_pixels(&snapshot.frame, source.width(), source.height());
             upload_texture(
                 res.queue,
                 &cache.texture,
@@ -153,8 +154,8 @@ impl Textures {
     }
 }
 
-fn upload_pixels(source: &Texture, width: u32, height: u32) -> Vec<u8> {
-    match source.frame() {
+fn upload_pixels(frame: &TextureFrame, width: u32, height: u32) -> Vec<u8> {
+    match frame {
         TextureFrame::Rgba(pixels) => pixels.to_vec(),
         TextureFrame::Yuv420 { y, u, v, strides } => {
             let [y_stride, u_stride, v_stride] = strides;
@@ -273,37 +274,40 @@ fn quad_bind_group(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
-    use brul_gui::ExternalTexture;
+    use brul_gui::{Advance, ExternalTexture, TextureSnapshot};
 
     struct Yuv;
 
     impl ExternalTexture for Yuv {
-        fn revision(&self) -> Revision {
-            Revision::START
+        fn snapshot(&self) -> Rc<TextureSnapshot> {
+            Rc::new(TextureSnapshot::yuv420(
+                Revision::START,
+                vec![81, 82, 83, 84, 85, 86, 87, 88],
+                vec![128, 129],
+                vec![64, 65],
+                [4, 2, 2],
+            ))
         }
 
-        fn frame(&self) -> TextureFrame<'_> {
-            TextureFrame::Yuv420 {
-                y: &[81, 82, 83, 84, 85, 86, 87, 88],
-                u: &[128, 129],
-                v: &[64, 65],
-                strides: [4, 2, 2],
-            }
+        fn advance(&self, _delta: Duration) -> Advance {
+            Advance::default()
         }
     }
 
     #[test]
     fn rgba_pixels_are_copied_for_upload() {
         let texture = Texture::from_rgba(1, 1, &[1, 2, 3, 4]).expect("texture");
-        assert_eq!(upload_pixels(&texture, 1, 1), vec![1, 2, 3, 4]);
+        assert_eq!(upload_pixels(&texture.frame(), 1, 1), vec![1, 2, 3, 4]);
     }
 
     #[test]
     fn yuv_planes_are_packed_into_rgba_for_upload() {
         let texture = Texture::external(4, 2, Rc::new(Yuv)).expect("external texture");
         assert_eq!(
-            upload_pixels(&texture, 4, 2),
+            upload_pixels(&texture.frame(), 4, 2),
             vec![
                 81, 128, 64, 255, 82, 128, 64, 255, 83, 129, 65, 255, 84, 129, 65, 255, 85, 128,
                 64, 255, 86, 128, 64, 255, 87, 129, 65, 255, 88, 129, 65, 255,

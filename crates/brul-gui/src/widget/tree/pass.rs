@@ -210,15 +210,12 @@ impl WidgetTree {
     }
 
     pub fn animating(&self) -> bool {
-        self.active_transitions > 0 || self.animated_effects()
+        self.active_transitions > 0 || self.external_animating || self.animated_effects()
     }
 
     fn animated_effects(&self) -> bool {
         self.nodes.iter().any(|node| {
-            if node.effect.as_ref().is_some_and(|effect| effect.animated) {
-                return true;
-            }
-            matches!(&node.data, Content::Image(image) if image.is_external())
+            node.effect.as_ref().is_some_and(|effect| effect.animated)
                 || matches!(&node.data, Content::Canvas(spec) if spec.animated)
         })
     }
@@ -227,7 +224,6 @@ impl WidgetTree {
         if delta.is_zero() {
             return self.animating();
         }
-        let mut running = false;
         let animated: Vec<_> = self
             .nodes
             .iter()
@@ -238,9 +234,29 @@ impl WidgetTree {
             })
             .map(|node| node.id)
             .collect();
+        let mut seen = HashSet::new();
+        let mut changed = Vec::new();
+        let mut external_animating = false;
         for &id in &animated {
+            let Some(&slot) = self.index.get(&id) else {
+                continue;
+            };
+            match &self.nodes[slot.index()].data {
+                Content::Image(image) => {
+                    let result = image.advance(delta, &mut seen);
+                    external_animating |= result.animating;
+                    if result.changed {
+                        changed.push(id);
+                    }
+                }
+                _ => changed.push(id),
+            }
+        }
+        self.external_animating = external_animating;
+        for id in changed.iter().copied() {
             self.mark_dirty(id);
         }
+        let mut running = false;
         for index in 0..self.nodes.len() {
             let (id, active) = {
                 let node = &mut self.nodes[index];
@@ -259,7 +275,7 @@ impl WidgetTree {
             running |= active;
             self.mark_dirty(id);
         }
-        running || !animated.is_empty()
+        running || !changed.is_empty() || self.external_animating
     }
 
     pub(super) fn retarget(&mut self, slot: Slot) {

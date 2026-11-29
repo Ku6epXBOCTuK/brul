@@ -1,10 +1,11 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Duration;
 
 use resvg::usvg;
 
-use crate::{Color, Texture, TextureError};
+use crate::{Advance, Color, Texture, TextureError};
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 const MAX_SIDE: u32 = 4096;
@@ -40,6 +41,16 @@ impl Image {
 
     pub fn is_external(&self) -> bool {
         matches!(self, Self::Raster(texture) if texture.external_source().is_some())
+    }
+
+    pub(crate) fn advance(&self, delta: Duration, seen: &mut HashSet<*const Texture>) -> Advance {
+        let Self::Raster(texture) = self else {
+            return Advance::default();
+        };
+        if !seen.insert(Rc::as_ptr(texture)) {
+            return Advance::default();
+        }
+        texture.advance(delta)
     }
 
     pub fn ptr_eq(&self, other: &Self) -> bool {

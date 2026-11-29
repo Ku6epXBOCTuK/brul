@@ -1,33 +1,26 @@
-use std::cell::{Cell, RefCell, UnsafeCell};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use brul_codegen::runtime::{EventSink, StateId, emit_widget_event};
-use brul_gui::{ExternalTexture, Revision, TextureFrame};
+use brul_gui::{Advance, ExternalTexture, Revision, TextureFrame, TextureSnapshot};
 
 use crate::decoder::{Decoder, Frame, FrameData};
-
-struct Planes {
-    width: u32,
-    height: u32,
-    data: FrameData,
-}
 
 struct Inner {
     decoder: Box<dyn Decoder>,
     playing: bool,
     elapsed: Duration,
     next: Duration,
-    last: Instant,
 }
 
 pub struct Player {
     state: StateId,
     sink: Option<Arc<dyn EventSink>>,
-    revision: Cell<Revision>,
-    // NOTE: frame() hands out slices of these planes; advance() is the only writer
-    // and runs on the UI thread between draws, never while a frame slice is alive.
-    planes: UnsafeCell<Planes>,
+    snapshot: RefCell<Rc<TextureSnapshot>>,
+    width: Cell<u32>,
+    height: Cell<u32>,
     inner: RefCell<Inner>,
 }
 
@@ -41,33 +34,27 @@ impl Player {
         let width = first.width;
         let height = first.height;
         let next = first.duration;
-        let player = Self {
+        Self {
             state,
             sink,
-            revision: Cell::new(Revision::START),
-            planes: UnsafeCell::new(Planes {
-                width,
-                height,
-                data: first.data,
-            }),
+            snapshot: RefCell::new(snapshot(Revision::START.next(), first.data)),
+            width: Cell::new(width),
+            height: Cell::new(height),
             inner: RefCell::new(Inner {
                 decoder,
                 playing: true,
                 elapsed: Duration::ZERO,
                 next,
-                last: Instant::now(),
             }),
-        };
-        player.revision.set(player.revision.get().next());
-        player
+        }
     }
 
     pub fn width(&self) -> u32 {
-        unsafe { (*self.planes.get()).width }
+        self.width.get()
     }
 
     pub fn height(&self) -> u32 {
-        unsafe { (*self.planes.get()).height }
+        self.height.get()
     }
 
     pub fn is_playing(&self) -> bool {
@@ -75,70 +62,64 @@ impl Player {
     }
 
     pub fn set_playing(&self, playing: bool) {
-        let mut inner = self.inner.borrow_mut();
-        if inner.playing == playing {
-            return;
-        }
-        inner.playing = playing;
-        inner.last = Instant::now();
+        self.inner.borrow_mut().playing = playing;
+    }
+}
+
+impl ExternalTexture for Player {
+    fn snapshot(&self) -> Rc<TextureSnapshot> {
+        Rc::clone(&self.snapshot.borrow())
     }
 
-    fn advance(&self) {
+    fn advance(&self, delta: Duration) -> Advance {
         let mut inner = self.inner.borrow_mut();
         if !inner.playing {
-            return;
+            return Advance::default();
         }
-        let now = Instant::now();
-        let last = inner.last;
-        inner.last = now;
-        inner.elapsed += now.saturating_duration_since(last);
+        inner.elapsed += delta;
+        let mut changed = false;
         while inner.elapsed >= inner.next {
             let Some(frame) = inner.decoder.next() else {
                 inner.playing = false;
                 emit_widget_event(&self.sink, self.state, "ended", Vec::new());
                 break;
             };
+            let width = frame.width;
+            let height = frame.height;
             let next = frame.duration;
             let due = inner.next;
             inner.elapsed -= due;
             inner.next = next;
-            // NOTE: the previous frame slices are not alive here: revision()
-            // and frame() both finish advance() before touching the planes.
-            unsafe {
-                let planes = &mut *self.planes.get();
-                planes.width = frame.width;
-                planes.height = frame.height;
-                planes.data = frame.data;
-            }
-            self.revision.set(self.revision.get().next());
+            let revision = self.snapshot.borrow().revision.next();
+            *self.snapshot.borrow_mut() = snapshot(revision, frame.data);
+            self.width.set(width);
+            self.height.set(height);
+            changed = true;
+        }
+        Advance {
+            changed,
+            animating: inner.playing,
         }
     }
 }
 
-impl ExternalTexture for Player {
-    fn revision(&self) -> Revision {
-        self.advance();
-        self.revision.get()
-    }
-
-    fn frame(&self) -> TextureFrame<'_> {
-        self.advance();
-        let planes = unsafe { &*self.planes.get() };
-        match &planes.data {
-            FrameData::Rgba(pixels) => TextureFrame::Rgba(pixels),
-            FrameData::Yuv420 { y, u, v, strides } => TextureFrame::Yuv420 {
-                y,
-                u,
-                v,
-                strides: *strides,
-            },
-        }
-    }
+fn snapshot(revision: Revision, data: FrameData) -> Rc<TextureSnapshot> {
+    let frame = match data {
+        FrameData::Rgba(pixels) => TextureFrame::Rgba(Rc::from(pixels)),
+        FrameData::Yuv420 { y, u, v, strides } => TextureFrame::Yuv420 {
+            y: Rc::from(y),
+            u: Rc::from(u),
+            v: Rc::from(v),
+            strides,
+        },
+    };
+    Rc::new(TextureSnapshot { revision, frame })
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    use std::time::Duration;
 
     use brul_script::Value;
 
@@ -166,8 +147,15 @@ mod tests {
         )
     }
 
+    fn rgba(snapshot: &TextureSnapshot) -> &[u8] {
+        let TextureFrame::Rgba(pixels) = &snapshot.frame else {
+            panic!("expected rgba frame");
+        };
+        pixels
+    }
+
     #[test]
-    fn a_player_advances_its_frame_and_revision() {
+    fn a_player_advances_one_frame_per_elapsed_duration() {
         let decoder = Frames::once(vec![frame(10), frame(20)]).unwrap();
         let player = Player::new(
             StateId::source("test", "one"),
@@ -175,14 +163,28 @@ mod tests {
             frame(10),
             None,
         );
-        let revision = player.revision();
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(player.revision() > revision);
+
+        let first = player.snapshot();
+        assert_eq!(first.revision, Revision::START.next());
+        for _ in 0..4 {
+            let snapshot = player.snapshot();
+            assert_eq!(snapshot.revision, first.revision);
+            assert_eq!(rgba(&snapshot)[0], 10);
+        }
+        let pending = player.advance(Duration::from_millis(1));
+        assert!(!pending.changed);
+        assert!(pending.animating);
+        assert_eq!(player.snapshot().revision, first.revision);
+
+        assert!(player.advance(Duration::from_millis(20)).changed);
+        let second = player.snapshot();
+        assert_eq!(second.revision, first.revision.next().next());
+        assert_eq!(rgba(&second)[0], 20);
         assert!(!player.is_playing());
-        let TextureFrame::Rgba(pixels) = player.frame() else {
-            panic!("expected rgba frame");
-        };
-        assert_eq!(pixels[0], 20);
+        let finished = player.advance(Duration::from_millis(20));
+        assert!(!finished.changed);
+        assert!(!finished.animating);
+        assert_eq!(player.snapshot().revision, second.revision);
     }
 
     #[test]
@@ -196,9 +198,13 @@ mod tests {
             frame(10),
             Some(sink),
         );
-        std::thread::sleep(Duration::from_millis(20));
-        assert_eq!(player.revision(), player.revision());
+
+        assert!(player.advance(Duration::from_millis(20)).changed);
+        assert_eq!(player.snapshot().revision, player.snapshot().revision);
         assert!(!player.is_playing());
+        assert_eq!(*events.lock().unwrap(), vec!["ended".to_owned()]);
+
+        assert!(!player.advance(Duration::from_millis(20)).changed);
         assert_eq!(*events.lock().unwrap(), vec!["ended".to_owned()]);
     }
 }

@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::time::Duration;
 
 use resvg::usvg;
 
@@ -27,24 +28,72 @@ impl Revision {
     }
 }
 
-#[derive(Clone, Copy)]
-pub enum TextureFrame<'a> {
-    Rgba(&'a [u8]),
+#[derive(Clone, Debug)]
+pub enum TextureFrame {
+    Rgba(Rc<[u8]>),
     Yuv420 {
-        y: &'a [u8],
-        u: &'a [u8],
-        v: &'a [u8],
+        y: Rc<[u8]>,
+        u: Rc<[u8]>,
+        v: Rc<[u8]>,
         strides: [usize; 3],
     },
 }
 
+impl TextureFrame {
+    pub(crate) fn as_rgba(&self) -> Option<&[u8]> {
+        match self {
+            Self::Rgba(pixels) => Some(pixels),
+            Self::Yuv420 { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct TextureSnapshot {
+    pub revision: Revision,
+    pub frame: TextureFrame,
+}
+
+impl TextureSnapshot {
+    pub fn rgba(revision: Revision, pixels: Vec<u8>) -> Self {
+        Self {
+            revision,
+            frame: TextureFrame::Rgba(Rc::from(pixels)),
+        }
+    }
+
+    pub fn yuv420(
+        revision: Revision,
+        y: Vec<u8>,
+        u: Vec<u8>,
+        v: Vec<u8>,
+        strides: [usize; 3],
+    ) -> Self {
+        Self {
+            revision,
+            frame: TextureFrame::Yuv420 {
+                y: Rc::from(y),
+                u: Rc::from(u),
+                v: Rc::from(v),
+                strides,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Advance {
+    pub changed: bool,
+    pub animating: bool,
+}
+
 pub trait ExternalTexture {
-    fn revision(&self) -> Revision;
-    fn frame(&self) -> TextureFrame<'_>;
+    fn snapshot(&self) -> Rc<TextureSnapshot>;
+    fn advance(&self, delta: Duration) -> Advance;
 }
 
 enum Source {
-    Rgba(Vec<u8>),
+    Rgba(Rc<TextureSnapshot>),
     External(Rc<dyn ExternalTexture>),
 }
 
@@ -63,7 +112,10 @@ impl Texture {
         Ok(Self {
             width,
             height,
-            source: Source::Rgba(image.into_raw()),
+            source: Source::Rgba(Rc::new(TextureSnapshot::rgba(
+                Revision::START,
+                image.into_raw(),
+            ))),
             tint: None,
         })
     }
@@ -72,7 +124,10 @@ impl Texture {
         Self {
             width: 1,
             height: 1,
-            source: Source::Rgba(vec![0, 0, 0, 0]),
+            source: Source::Rgba(Rc::new(TextureSnapshot::rgba(
+                Revision::START,
+                vec![0, 0, 0, 0],
+            ))),
             tint: None,
         }
     }
@@ -92,7 +147,10 @@ impl Texture {
         Ok(Self {
             width,
             height,
-            source: Source::Rgba(pixels.to_vec()),
+            source: Source::Rgba(Rc::new(TextureSnapshot::rgba(
+                Revision::START,
+                pixels.to_vec(),
+            ))),
             tint: None,
         })
     }
@@ -124,7 +182,7 @@ impl Texture {
 
     pub fn rgba(&self) -> Option<&[u8]> {
         match &self.source {
-            Source::Rgba(pixels) => Some(pixels),
+            Source::Rgba(snapshot) => snapshot.frame.as_rgba(),
             Source::External(_) => None,
         }
     }
@@ -136,17 +194,25 @@ impl Texture {
         }
     }
 
-    pub fn revision(&self) -> Revision {
+    pub fn snapshot(&self) -> Rc<TextureSnapshot> {
         match &self.source {
-            Source::Rgba(_) => Revision::START,
-            Source::External(source) => source.revision(),
+            Source::Rgba(snapshot) => Rc::clone(snapshot),
+            Source::External(source) => source.snapshot(),
         }
     }
 
-    pub fn frame(&self) -> TextureFrame<'_> {
+    pub fn revision(&self) -> Revision {
+        self.snapshot().revision
+    }
+
+    pub fn frame(&self) -> TextureFrame {
+        self.snapshot().frame.clone()
+    }
+
+    pub fn advance(&self, delta: Duration) -> Advance {
         match &self.source {
-            Source::Rgba(pixels) => TextureFrame::Rgba(pixels),
-            Source::External(source) => source.frame(),
+            Source::Rgba(_) => Advance::default(),
+            Source::External(source) => source.advance(delta),
         }
     }
 
@@ -220,24 +286,34 @@ mod tests {
     use std::cell::Cell;
     use std::error::Error as _;
     use std::rc::Rc;
+    use std::time::Duration;
 
-    use super::{ExternalTexture, Revision, Texture, TextureError, TextureFrame};
+    use super::{
+        Advance, ExternalTexture, Revision, Texture, TextureError, TextureFrame, TextureSnapshot,
+    };
 
     struct Source {
         revision: Cell<Revision>,
+        advances: Cell<usize>,
     }
 
     impl ExternalTexture for Source {
-        fn revision(&self) -> Revision {
-            self.revision.get()
+        fn snapshot(&self) -> Rc<TextureSnapshot> {
+            Rc::new(TextureSnapshot::yuv420(
+                self.revision.get(),
+                vec![16, 16, 16, 16],
+                vec![128],
+                vec![128],
+                [2, 1, 1],
+            ))
         }
 
-        fn frame(&self) -> TextureFrame<'_> {
-            TextureFrame::Yuv420 {
-                y: &[16, 16, 16, 16],
-                u: &[128],
-                v: &[128],
-                strides: [2, 1, 1],
+        fn advance(&self, _delta: Duration) -> Advance {
+            self.advances.set(self.advances.get() + 1);
+            self.revision.set(self.revision.get().next());
+            Advance {
+                changed: true,
+                animating: false,
             }
         }
     }
@@ -263,6 +339,7 @@ mod tests {
     fn an_external_texture_reports_its_revision_and_frame() {
         let source = Rc::new(Source {
             revision: Cell::new(Revision::START),
+            advances: Cell::new(0),
         });
         let texture = Texture::external(2, 2, Rc::clone(&source) as Rc<dyn ExternalTexture>)
             .expect("external texture");
@@ -275,5 +352,27 @@ mod tests {
 
         source.revision.set(Revision::START.next());
         assert_eq!(texture.revision(), Revision::START.next());
+    }
+
+    #[test]
+    fn reading_a_snapshot_does_not_advance_the_source() {
+        let source = Rc::new(Source {
+            revision: Cell::new(Revision::START),
+            advances: Cell::new(0),
+        });
+        let texture = Texture::external(2, 2, Rc::clone(&source) as Rc<dyn ExternalTexture>)
+            .expect("external texture");
+
+        let first = texture.snapshot();
+        for _ in 0..4 {
+            let snapshot = texture.snapshot();
+            assert_eq!(snapshot.revision, first.revision);
+            assert!(matches!(snapshot.frame, TextureFrame::Yuv420 { .. }));
+        }
+        assert_eq!(source.advances.get(), 0);
+
+        assert!(texture.advance(Duration::from_millis(1)).changed);
+        assert_eq!(source.advances.get(), 1);
+        assert_eq!(texture.revision(), first.revision.next());
     }
 }

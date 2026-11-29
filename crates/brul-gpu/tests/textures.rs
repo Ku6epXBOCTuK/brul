@@ -1,10 +1,11 @@
 use std::rc::Rc;
+use std::time::Duration;
 
 use brul_gpu::{TEXTURE_INSTANCE_SIZE, texture_instance_bytes, texture_instances};
 use brul_gui::{
-    ClipRect, Color, Dimension, Dirty, DrawCommand, ExternalTexture, Image, LayoutStyle, Revision,
-    Size, StyleSet, TextEngine, Texture, TextureFrame, Vector, Widget, WidgetKind, WidgetStyle,
-    WidgetTree, draw_commands,
+    Advance, ClipRect, Color, Dimension, Dirty, DrawCommand, ExternalTexture, Image, LayoutStyle,
+    Revision, Size, StyleSet, TextEngine, Texture, TextureSnapshot, Vector, Widget, WidgetKind,
+    WidgetStyle, WidgetTree, draw_commands,
 };
 
 fn layout(widget: Widget) -> (TextEngine, brul_gui::WidgetSnapshot) {
@@ -252,29 +253,30 @@ fn instance_bytes_have_one_entry_per_instance() {
 struct ExternalRgba;
 
 impl ExternalTexture for ExternalRgba {
-    fn revision(&self) -> Revision {
-        Revision::START
+    fn snapshot(&self) -> Rc<TextureSnapshot> {
+        Rc::new(TextureSnapshot::rgba(Revision::START, vec![255; 16]))
     }
 
-    fn frame(&self) -> TextureFrame<'_> {
-        TextureFrame::Rgba(&[255; 16])
+    fn advance(&self, _delta: Duration) -> Advance {
+        Advance::default()
     }
 }
 
 struct ExternalYuv;
 
 impl ExternalTexture for ExternalYuv {
-    fn revision(&self) -> Revision {
-        Revision::START
+    fn snapshot(&self) -> Rc<TextureSnapshot> {
+        Rc::new(TextureSnapshot::yuv420(
+            Revision::START,
+            vec![81; 4],
+            vec![128],
+            vec![128],
+            [2, 1, 1],
+        ))
     }
 
-    fn frame(&self) -> TextureFrame<'_> {
-        TextureFrame::Yuv420 {
-            y: &[81; 4],
-            u: &[128],
-            v: &[128],
-            strides: [2, 1, 1],
-        }
+    fn advance(&self, _delta: Duration) -> Advance {
+        Advance::default()
     }
 }
 

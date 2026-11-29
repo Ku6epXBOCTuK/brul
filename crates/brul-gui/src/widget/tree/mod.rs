@@ -114,6 +114,7 @@ pub struct WidgetTree {
     full_dirty: bool,
     layout_dirty: bool,
     active_transitions: usize,
+    external_animating: bool,
     layouter: Layouter<Slot>,
 }
 
