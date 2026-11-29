@@ -251,20 +251,39 @@ pub(super) fn wheel_scrolls_the_root_when_root_scrolling_is_enabled() {
     assert!(snapshot.node(child_id).expect("child").y < 0);
 }
 
+fn declared_events(source: &str) -> (EventSet, RawEventSet) {
+    let file: syn::File = syn::parse_str(source).expect("policy source");
+    let function = file
+        .items
+        .iter()
+        .find_map(|item| match item {
+            syn::Item::Fn(function) if brul_capability::is_attach(function) => Some(function),
+            _ => None,
+        })
+        .expect("attachment");
+    let attribute = brul_capability::attach_attribute(function).expect("attach attribute");
+    let arguments = brul_capability::attach_attr(attribute).expect("attach arguments");
+    let semantic = arguments.events.semantic.into_iter().collect::<Vec<_>>();
+    let raw = arguments.events.raw.into_iter().collect::<Vec<_>>();
+    (
+        EventSet::from_kinds(&semantic),
+        RawEventSet::from_kinds(&raw),
+    )
+}
+
 #[test]
-pub(super) fn builtin_hook_masks_match_the_codegen_catalog() {
+pub(super) fn builtin_hook_masks_match_the_attach_attributes() {
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
-    for hooks in [
-        editor(&component),
-        keyboard(&component),
-        pointer(&component),
-        scroll(&component),
+    for (source, hooks) in [
+        (include_str!("../editor.rs"), editor(&component)),
+        (include_str!("../keyboard.rs"), keyboard(&component)),
+        (include_str!("../pointer.rs"), pointer(&component)),
+        (include_str!("../scroll.rs"), scroll(&component)),
     ] {
-        let events = policy_events(hooks.state.path());
-        assert_eq!(hooks.events, EventSet::from_iter(events.semantic));
-        assert_eq!(hooks.raw_events, RawEventSet::from_iter(events.raw));
+        let (events, raw_events) = declared_events(source);
+        assert_eq!(hooks.events, events);
+        assert_eq!(hooks.raw_events, raw_events);
     }
-    assert_eq!(POLICY_NAMES.len(), 4);
 }
 
 #[test]

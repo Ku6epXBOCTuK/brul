@@ -1,9 +1,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use brul_codegen::{POLICY_NAMES, policy_events};
-
 use crate::policy::{
+    __BRUL_ATTACH_EDITOR, __BRUL_ATTACH_KEYBOARD, __BRUL_ATTACH_POINTER, __BRUL_ATTACH_SCROLL,
     __brul_attach_editor_apply, __brul_attach_editor_cleanup, __brul_attach_editor_raw_event,
     __brul_attach_keyboard_apply, __brul_attach_keyboard_cleanup, __brul_attach_keyboard_raw_event,
     __brul_attach_pointer_apply, __brul_attach_pointer_cleanup, __brul_attach_pointer_raw_event,
@@ -162,7 +161,6 @@ fn observer(component: &ComponentHandle) -> Hooks {
 }
 
 fn keyboard(component: &ComponentHandle) -> Hooks {
-    let events = policy_events("keyboard");
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "keyboard"),
@@ -172,13 +170,12 @@ fn keyboard(component: &ComponentHandle) -> Hooks {
         event: ignore_event,
         raw_event: __brul_attach_keyboard_raw_event,
         cleanup: __brul_attach_keyboard_cleanup,
-        events: EventSet::from_iter(events.semantic),
-        raw_events: RawEventSet::from_iter(events.raw),
+        events: __BRUL_ATTACH_KEYBOARD.events,
+        raw_events: __BRUL_ATTACH_KEYBOARD.raw_events,
     }
 }
 
 fn editor(component: &ComponentHandle) -> Hooks {
-    let events = policy_events("editor");
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "editor"),
@@ -188,13 +185,12 @@ fn editor(component: &ComponentHandle) -> Hooks {
         event: ignore_event,
         raw_event: __brul_attach_editor_raw_event,
         cleanup: __brul_attach_editor_cleanup,
-        events: EventSet::from_iter(events.semantic),
-        raw_events: RawEventSet::from_iter(events.raw),
+        events: __BRUL_ATTACH_EDITOR.events,
+        raw_events: __BRUL_ATTACH_EDITOR.raw_events,
     }
 }
 
 fn pointer(component: &ComponentHandle) -> Hooks {
-    let events = policy_events("pointer");
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "pointer"),
@@ -204,13 +200,12 @@ fn pointer(component: &ComponentHandle) -> Hooks {
         event: ignore_event,
         raw_event: __brul_attach_pointer_raw_event,
         cleanup: __brul_attach_pointer_cleanup,
-        events: EventSet::from_iter(events.semantic),
-        raw_events: RawEventSet::from_iter(events.raw),
+        events: __BRUL_ATTACH_POINTER.events,
+        raw_events: __BRUL_ATTACH_POINTER.raw_events,
     }
 }
 
 fn scroll(component: &ComponentHandle) -> Hooks {
-    let events = policy_events("scroll");
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "scroll"),
@@ -220,8 +215,8 @@ fn scroll(component: &ComponentHandle) -> Hooks {
         event: ignore_event,
         raw_event: __brul_attach_scroll_raw_event,
         cleanup: __brul_attach_scroll_cleanup,
-        events: EventSet::from_iter(events.semantic),
-        raw_events: RawEventSet::from_iter(events.raw),
+        events: __BRUL_ATTACH_SCROLL.events,
+        raw_events: __BRUL_ATTACH_SCROLL.raw_events,
     }
 }
 

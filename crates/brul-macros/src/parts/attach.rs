@@ -50,6 +50,25 @@ pub(super) fn expand_attach(
     let event = shims.event;
     let raw_event = shims.raw_event;
     let cleanup = shims.cleanup;
+    let spec = brul_capability::attach_spec_ident(name);
+    let semantic = arguments
+        .events
+        .semantic
+        .iter()
+        .map(|kind| {
+            let field = syn::Ident::new(kind.field(), proc_macro2::Span::call_site());
+            quote! { ::brul::EventKind::#field }
+        })
+        .collect::<Vec<_>>();
+    let raw = arguments
+        .events
+        .raw
+        .iter()
+        .map(|kind| {
+            let field = syn::Ident::new(kind.field(), proc_macro2::Span::call_site());
+            quote! { ::brul::RawKind::#field }
+        })
+        .collect::<Vec<_>>();
     let indices = 0..names.len();
     let reads = indices
         .clone()
@@ -138,6 +157,15 @@ pub(super) fn expand_attach(
             }
             ctx.remove_state();
         }
+
+        pub const #spec: ::brul::Attachment = ::brul::Attachment {
+            events: ::brul::EventSet::from_kinds(&[#(#semantic),*]),
+            raw_events: ::brul::RawEventSet::from_kinds(&[#(#raw),*]),
+            apply: #apply,
+            event: #event,
+            raw_event: #raw_event,
+            cleanup: #cleanup,
+        };
     })
 }
 

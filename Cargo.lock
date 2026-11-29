@@ -265,6 +265,7 @@ dependencies = [
 name = "brul"
 version = "0.1.0"
 dependencies = [
+ "brul-capability",
  "brul-codegen",
  "brul-display-test",
  "brul-gpu",

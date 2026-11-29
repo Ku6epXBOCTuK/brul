@@ -317,6 +317,18 @@ pub fn attach_shims(function: &Ident) -> AttachShims {
     }
 }
 
+fn spec_name(name: &str) -> String {
+    format!("__BRUL_ATTACH_{}", snake(name).to_uppercase())
+}
+
+pub fn attach_spec_ident(function: &Ident) -> Ident {
+    Ident::new(&spec_name(&function.to_string()), function.span())
+}
+
+pub fn attach_policy_spec(name: &str) -> String {
+    spec_name(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,6 +471,16 @@ mod tests {
             attribute.events.raw,
             [RawKind::Ime, RawKind::Press].into_iter().collect()
         );
+    }
+
+    #[test]
+    fn derives_one_spec_name_for_a_function_and_a_policy() {
+        let function = syn::parse_str::<ItemFn>("fn text_input_box() {}").expect("function");
+        assert_eq!(
+            attach_spec_ident(&function.sig.ident).to_string(),
+            attach_policy_spec("text_input_box")
+        );
+        assert_eq!(attach_policy_spec("editor"), "__BRUL_ATTACH_EDITOR");
     }
 
     #[test]

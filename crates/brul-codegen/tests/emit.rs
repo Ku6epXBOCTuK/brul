@@ -32,7 +32,11 @@ fn discovers_capabilities_for_explicit_generation() {
     assert!(capabilities.specs.contains_key("WebView"));
     assert!(capabilities.specs.contains_key("Canvas"));
     let module = generate_with(&input, &capabilities).expect("generated module");
-    assert!(module.flat().contains("__brul_attach_custom_editor_apply"));
+    assert!(
+        module
+            .flat()
+            .contains("crate::__BRUL_ATTACH_CUSTOM_EDITOR.apply")
+    );
 }
 
 #[test]
@@ -42,7 +46,11 @@ fn discovers_capabilities_for_an_entry_inside_src() {
     let capabilities = Capabilities::discover(&dir).expect("capabilities");
     assert!(capabilities.specs.contains_key("custom_editor"));
     let module = generate_module(&input, &dir).expect("generated module");
-    assert!(module.flat().contains("__brul_attach_custom_editor_apply"));
+    assert!(
+        module
+            .flat()
+            .contains("crate::__BRUL_ATTACH_CUSTOM_EDITOR.apply")
+    );
 }
 
 macro_rules! errors {

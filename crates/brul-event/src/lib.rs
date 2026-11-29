@@ -168,8 +168,18 @@ macro_rules! event_family {
                 self.0 & (1u64 << (kind.dispatch_kind() as u8)) != 0
             }
 
-            pub fn insert(&mut self, kind: $kind) {
+            pub const fn insert(&mut self, kind: $kind) {
                 self.0 |= 1u64 << (kind.dispatch_kind() as u8);
+            }
+
+            pub const fn from_kinds(kinds: &[$kind]) -> Self {
+                let mut result = Self::empty();
+                let mut index = 0;
+                while index < kinds.len() {
+                    result.insert(kinds[index]);
+                    index += 1;
+                }
+                result
             }
 
             pub fn iter(self) -> impl Iterator<Item = $kind> {

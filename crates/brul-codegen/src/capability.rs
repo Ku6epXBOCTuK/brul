@@ -1,9 +1,7 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
-use brul_capability::AttachEvents;
 use brul_case::pascal;
 use brul_command::Kind;
-use brul_event::RawKind;
 use brul_syntax::ast::{ExprKind, Position};
 use brul_syntax::error::Error;
 use brul_syntax::types::Type;
@@ -31,12 +29,8 @@ pub struct CapabilityParam {
 
 #[derive(Clone, Debug)]
 pub struct HooksSpec {
-    pub apply: String,
-    pub event: String,
-    pub raw_event: String,
-    pub cleanup: String,
     pub params: Vec<CapabilityParam>,
-    pub events: AttachEvents,
+    pub descriptor: String,
 }
 
 #[derive(Clone, Debug)]
@@ -52,28 +46,6 @@ pub struct CapabilitySpec {
 pub type CapabilityTable = HashMap<String, CapabilitySpec>;
 
 pub const POLICY_NAMES: [&str; 4] = ["editor", "keyboard", "pointer", "scroll"];
-
-pub fn policy_events(name: &str) -> AttachEvents {
-    let raw = match name {
-        "editor" => vec![RawKind::Key, RawKind::Ime, RawKind::Paste],
-        "keyboard" => vec![RawKind::Key],
-        "pointer" => vec![
-            RawKind::Press,
-            RawKind::Release,
-            RawKind::PointerMove,
-            RawKind::PointerEnter,
-            RawKind::PointerLeave,
-            RawKind::PointerCancel,
-            RawKind::Drag,
-        ],
-        "scroll" => vec![RawKind::Wheel],
-        _ => unreachable!("unknown builtin policy"),
-    };
-    AttachEvents {
-        semantic: BTreeSet::new(),
-        raw: raw.into_iter().collect(),
-    }
-}
 
 pub(crate) fn builtins() -> CapabilityTable {
     let video = CapabilitySpec {
@@ -144,19 +116,18 @@ pub(crate) fn builtins() -> CapabilityTable {
         (canvas.name.clone(), canvas),
     ]);
     for name in POLICY_NAMES {
-        let shims = format!("::brul::policy::__brul_attach_{name}");
+        let descriptor = format!(
+            "::brul::policy::{}",
+            brul_capability::attach_policy_spec(name)
+        );
         let spec = CapabilitySpec {
             name: name.to_owned(),
             view: None,
             props: Vec::new(),
             events: Vec::new(),
             hooks: Some(HooksSpec {
-                apply: format!("{shims}_apply"),
-                event: format!("{shims}_event"),
-                raw_event: format!("{shims}_raw_event"),
-                cleanup: format!("{shims}_cleanup"),
                 params: Vec::new(),
-                events: policy_events(name),
+                descriptor,
             }),
             builtin: true,
         };
@@ -280,19 +251,15 @@ fn parse_hooks(function: &ItemFn) -> Result<CapabilitySpec, Error> {
             name: pattern.ident.to_string(),
         });
     }
-    let shims = brul_capability::attach_shims(&function.sig.ident);
+    let spec = brul_capability::attach_spec_ident(&function.sig.ident);
     Ok(CapabilitySpec {
         name,
         view: None,
         props: Vec::new(),
         events: Vec::new(),
         hooks: Some(HooksSpec {
-            apply: format!("crate::{}", shims.apply),
-            event: format!("crate::{}", shims.event),
-            raw_event: format!("crate::{}", shims.raw_event),
-            cleanup: format!("crate::{}", shims.cleanup),
             params,
-            events: arguments.events,
+            descriptor: format!("crate::{spec}"),
         }),
         builtin: false,
     })
@@ -329,8 +296,11 @@ mod tests {
             assert!(spec.view.is_none());
             let hooks = spec.hooks.as_ref().expect("hooks");
             assert_eq!(
-                hooks.apply,
-                format!("::brul::policy::__brul_attach_{name}_apply")
+                hooks.descriptor,
+                format!(
+                    "::brul::policy::{}",
+                    brul_capability::attach_policy_spec(name)
+                )
             );
             assert!(hooks.params.is_empty());
         }
@@ -359,7 +329,7 @@ mod tests {
         assert!(
             spec.hooks
                 .as_ref()
-                .is_some_and(|hooks| hooks.apply.starts_with("crate::"))
+                .is_some_and(|hooks| hooks.descriptor.starts_with("crate::__BRUL_ATTACH_"))
         );
     }
 

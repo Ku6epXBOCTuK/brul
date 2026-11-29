@@ -119,6 +119,16 @@ impl IntoDispatch for bool {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct Attachment {
+    pub events: EventSet,
+    pub raw_events: RawEventSet,
+    pub apply: Apply,
+    pub event: EventHook,
+    pub raw_event: RawEventHook,
+    pub cleanup: CleanupHook,
+}
+
 #[derive(Clone)]
 pub struct Hooks {
     pub target: EventTarget,

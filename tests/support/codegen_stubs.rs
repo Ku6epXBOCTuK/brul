@@ -46,7 +46,7 @@ pub fn gauge(
 }
 
 macro_rules! attachment {
-    ($apply:ident, $event:ident, $raw_event:ident, $cleanup:ident $(,)?) => {
+    ($spec:ident, $apply:ident, $event:ident, $raw_event:ident, $cleanup:ident $(,)?) => {
         pub fn $apply(
             _ctx: &brul::CapabilityContext,
             _params: &[brul::Dyn],
@@ -66,28 +66,41 @@ macro_rules! attachment {
         }
 
         pub fn $cleanup(_ctx: &brul::CapabilityContext) {}
+
+        pub const $spec: brul::Attachment = brul::Attachment {
+            events: brul::EventSet::empty(),
+            raw_events: brul::RawEventSet::empty(),
+            apply: $apply,
+            event: $event,
+            raw_event: $raw_event,
+            cleanup: $cleanup,
+        };
     };
 }
 
 attachment!(
+    __BRUL_ATTACH_CUSTOM_EDITOR,
     __brul_attach_custom_editor_apply,
     __brul_attach_custom_editor_event,
     __brul_attach_custom_editor_raw_event,
     __brul_attach_custom_editor_cleanup,
 );
 attachment!(
+    __BRUL_ATTACH_KEYS,
     __brul_attach_keys_apply,
     __brul_attach_keys_event,
     __brul_attach_keys_raw_event,
     __brul_attach_keys_cleanup,
 );
 attachment!(
+    __BRUL_ATTACH_WAVEFORM,
     __brul_attach_waveform_apply,
     __brul_attach_waveform_event,
     __brul_attach_waveform_raw_event,
     __brul_attach_waveform_cleanup,
 );
 attachment!(
+    __BRUL_ATTACH_KEYBOARD,
     __brul_attach_keyboard_apply,
     __brul_attach_keyboard_event,
     __brul_attach_keyboard_raw_event,

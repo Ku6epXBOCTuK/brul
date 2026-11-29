@@ -29,6 +29,7 @@ brul-codegen = { workspace = true }
 brul-lang-gen = { workspace = true }
 
 [dev-dependencies]
+brul-capability = { workspace = true }
 brul-display-test = { workspace = true }
 criterion = { workspace = true, features = ["cargo_bench_support"] }
 syn = { workspace = true }

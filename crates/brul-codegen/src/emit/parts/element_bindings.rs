@@ -1,5 +1,4 @@
 use brul_case::constant;
-use brul_event::{EventKind, RawKind};
 use brul_syntax::ast::{Expr, Position};
 use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Element};
@@ -202,8 +201,7 @@ pub(super) fn hooks_binding(out: &mut Out<'_>, spec: HooksSpec<'_>) -> Result<()
             ),
         ));
     }
-    let events = &hooks.events.semantic;
-    let raw_events = &hooks.events.raw;
+    let descriptor = &hooks.descriptor;
     out.start(format_args!(
         "let _ = build.capability(brul::Capability::hooks(brul::Hooks {{\n"
     ));
@@ -212,31 +210,12 @@ pub(super) fn hooks_binding(out: &mut Out<'_>, spec: HooksSpec<'_>) -> Result<()
         out.line(format_args!("state: {},", id.literal()));
         out.line(format_args!("component: std::rc::Rc::clone(component),"));
         out.line(format_args!("params: vec![{}],", expressions.join(", ")));
-        out.line(format_args!("apply: {},", hooks.apply));
-        out.line(format_args!("event: {},", hooks.event));
-        out.line(format_args!("raw_event: {},", hooks.raw_event));
-        out.line(format_args!("cleanup: {},", hooks.cleanup));
-        let kinds = EventKind::ALL
-            .iter()
-            .copied()
-            .filter(|kind| {
-                kind.dispatch_kind() == *kind
-                    && (events.contains(kind) || events.contains(&kind.dispatch_kind()))
-            })
-            .map(|kind| format!("brul::EventKind::{}", kind.field()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        out.line(format_args!("events: brul::EventSet::from([{kinds}]),"));
-        let raw_kinds = RawKind::ALL
-            .iter()
-            .copied()
-            .filter(|kind| kind.dispatch_kind() == *kind && raw_events.contains(kind))
-            .map(|kind| format!("brul::RawKind::{}", kind.field()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        out.line(format_args!(
-            "raw_events: brul::RawEventSet::from([{raw_kinds}]),"
-        ));
+        out.line(format_args!("apply: {descriptor}.apply,"));
+        out.line(format_args!("event: {descriptor}.event,"));
+        out.line(format_args!("raw_event: {descriptor}.raw_event,"));
+        out.line(format_args!("cleanup: {descriptor}.cleanup,"));
+        out.line(format_args!("events: {descriptor}.events,"));
+        out.line(format_args!("raw_events: {descriptor}.raw_events,"));
         Ok::<(), Error>(())
     })?;
     out.line(format_args!("}}));"));
