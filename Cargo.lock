@@ -469,7 +469,7 @@ dependencies = [
  "brul-lang-gen",
  "brul-style",
  "brul-style-gen",
- "brul-widget-gen",
+ "brul-widget-schema",
  "material-colors",
  "pest",
  "pest_derive",
@@ -500,13 +500,6 @@ dependencies = [
  "raw-window-handle",
  "thiserror 2.0.21",
  "wry",
-]
-
-[[package]]
-name = "brul-widget-gen"
-version = "0.1.0"
-dependencies = [
- "brul-widget-schema",
 ]
 
 [[package]]

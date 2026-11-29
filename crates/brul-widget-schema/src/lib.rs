@@ -1,4 +1,68 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Widget {
+    Container,
+    Text,
+    TextInput,
+    Image,
+    Layer,
+    Video,
+    WebView,
+    Canvas,
+}
+
+impl Widget {
+    pub const ALL: &'static [Self] = &[
+        Self::Container,
+        Self::Text,
+        Self::TextInput,
+        Self::Image,
+        Self::Layer,
+        Self::Video,
+        Self::WebView,
+        Self::Canvas,
+    ];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "Container" => Self::Container,
+            "Text" => Self::Text,
+            "TextInput" => Self::TextInput,
+            "Image" => Self::Image,
+            "Layer" => Self::Layer,
+            "Video" => Self::Video,
+            "WebView" => Self::WebView,
+            "Canvas" => Self::Canvas,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Container => "Container",
+            Self::Text => "Text",
+            Self::TextInput => "TextInput",
+            Self::Image => "Image",
+            Self::Layer => "Layer",
+            Self::Video => "Video",
+            Self::WebView => "WebView",
+            Self::Canvas => "Canvas",
+        }
+    }
+
+    pub fn is_leaf(self) -> bool {
+        match self {
+            Self::Container | Self::Layer => false,
+            Self::Text
+            | Self::TextInput
+            | Self::Image
+            | Self::Video
+            | Self::WebView
+            | Self::Canvas => true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ElementKind {
     Leaf,
     Container,

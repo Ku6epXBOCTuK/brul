@@ -8,6 +8,7 @@ workspace = true
 
 [dependencies]
 brul-style = { workspace = true }
+brul-widget-schema = { workspace = true }
 pest = { workspace = true }
 pest_derive = { workspace = true }
 thiserror = { workspace = true }
@@ -18,4 +19,3 @@ material-colors = { workspace = true }
 [build-dependencies]
 brul-lang-gen = { workspace = true }
 brul-style-gen = { workspace = true }
-brul-widget-gen = { workspace = true }

@@ -2,7 +2,7 @@ mod ast;
 mod parser;
 mod rule;
 
-include!(concat!(env!("OUT_DIR"), "/widget.rs"));
+pub use brul_widget_schema::Widget;
 
 pub use ast::{
     AnchorName, Arg, Block, BlockItem, Branch, Declaration, DeclarationKind, EachBlock, Element,
