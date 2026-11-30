@@ -1,3 +1,4 @@
+use brul_event::EventKind;
 use brul_syntax::types::Type;
 use brul_widget_schema::{Event, Prop};
 
@@ -83,6 +84,7 @@ impl BuiltinProp for Prop {
 
 pub(crate) trait BuiltinEvent {
     fn params(self) -> Vec<Type>;
+    fn kind(self) -> Option<EventKind>;
 }
 
 impl BuiltinEvent for Event {
@@ -102,5 +104,25 @@ impl BuiltinEvent for Event {
             | Self::Dismiss
             | Self::Ended => Vec::new(),
         }
+    }
+
+    fn kind(self) -> Option<EventKind> {
+        Some(match self {
+            Self::Click => EventKind::Click,
+            Self::Key => EventKind::Key,
+            Self::Input => EventKind::Input,
+            Self::Submit => EventKind::Submit,
+            Self::Dismiss => EventKind::Dismiss,
+            Self::Focus => EventKind::Focus,
+            Self::Blur => EventKind::Blur,
+            Self::Press
+            | Self::Release
+            | Self::Enter
+            | Self::Leave
+            | Self::Drag
+            | Self::Ended
+            | Self::Error
+            | Self::Message => return None,
+        })
     }
 }

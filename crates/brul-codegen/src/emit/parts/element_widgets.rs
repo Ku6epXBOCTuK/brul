@@ -1,6 +1,6 @@
 use brul_syntax::ast::{Expr, ExprKind};
 use brul_syntax::error::Error;
-use brul_syntax::markup::{Arg, BlockItem, Element, Slot};
+use brul_syntax::markup::{BlockItem, Element, Slot};
 use brul_syntax::types::Type;
 
 use crate::capability::CapabilitySpec;
@@ -11,9 +11,11 @@ use super::Frame;
 use super::Out;
 use super::anchor;
 use super::classes;
+use super::element_bindings::{class_value, collect_props};
+use super::events::ElementEvents;
 use super::expression;
 use super::rust_string;
-use super::{child, component, events};
+use super::{child, component};
 
 use super::element::{attachment_bindings, classes, debug_named};
 
@@ -107,70 +109,34 @@ pub(super) fn image_widget(
     Ok(Some(expression.clone()))
 }
 
+pub(super) struct ViewSpec<'a> {
+    pub(super) view: &'a str,
+    pub(super) spec: &'a CapabilitySpec,
+    pub(super) events: &'a ElementEvents,
+}
+
 pub(super) fn registered_widget(
     out: &mut Out<'_>,
     element: &Element,
-    spec: &CapabilitySpec,
+    view_spec: ViewSpec<'_>,
     emit: &mut Emit<'_>,
     frame: Frame<'_>,
     counter: &mut usize,
 ) -> Result<(), Error> {
+    let ViewSpec { view, spec, events } = view_spec;
     if !element.block.items.is_empty() {
         return Err(error_at(
             element.position,
-            format!("widget '{}' does not accept children", spec.name),
+            format!("widget '{}' does not accept children", spec.name()),
         ));
     }
-    let mut owned: Vec<(&str, Type, &Expr)> = Vec::new();
-    let mut handlers: Vec<(&str, &str, Vec<Type>)> = Vec::new();
-    let mut class = None;
-    for arg in &element.args {
-        match arg {
-            Arg::Class(_) | Arg::Anchor(_) | Arg::Name(_) | Arg::Attach { .. } => {}
-            Arg::Handler { event, handler } => {
-                if handlers.iter().any(|(name, _, _)| *name == event.as_str()) {
-                    return Err(error_at(
-                        element.position,
-                        format!("event '{event}' is handled twice"),
-                    ));
-                }
-                let Some(definition) = spec.events.iter().find(|item| item.name == *event) else {
-                    return Err(error_at(
-                        element.position,
-                        format!("widget '{}' has no event '{event}'", spec.name),
-                    ));
-                };
-                let params: Vec<Type> = definition.params.clone();
-                events::define(handler, emit.context.program, &params, element.position)?;
-                handlers.push((event, handler, params));
-            }
-            Arg::Named { name, value } if name == "class" => class = Some(value),
-            Arg::Named { name, value } => {
-                if owned
-                    .iter()
-                    .any(|(existing, _, _)| *existing == name.as_str())
-                {
-                    return Err(error_at(
-                        value.position,
-                        format!("property '{name}' is set twice"),
-                    ));
-                }
-                let Some(prop) = spec.props.iter().find(|item| item.name == *name) else {
-                    return Err(error_at(
-                        value.position,
-                        format!("widget '{}' has no property '{name}'", spec.name),
-                    ));
-                };
-                owned.push((name.as_str(), prop.ty.clone(), value));
-            }
-        }
-    }
-    let props: Vec<(&str, &Type, &Expr)> = owned
+    let props = collect_props(spec, element)?;
+    let owned: Vec<(&str, &Type, &Expr)> = props
         .iter()
-        .map(|(name, ty, value)| (*name, ty, *value))
+        .map(|prop| (prop.name, &prop.ty, prop.value))
         .collect();
     let defaults: Vec<Expr> = spec
-        .props
+        .props()
         .iter()
         .filter_map(|prop| {
             prop.default
@@ -179,12 +145,13 @@ pub(super) fn registered_widget(
         })
         .collect();
     let default_args: Vec<(&str, &Type, &Expr)> = spec
-        .props
+        .props()
         .iter()
         .filter(|prop| prop.default.is_some())
         .zip(defaults.iter())
         .map(|(prop, value)| (prop.name.as_str(), &prop.ty, value))
         .collect();
+    let class = class_value(element);
     let path = child(&element.name, "view");
     let id = emit
         .context
@@ -206,11 +173,11 @@ pub(super) fn registered_widget(
         out.line(format_args!("let built = build.capability(brul::Capability::view({}, std::rc::Rc::clone(component), brul::Instance {{", id.literal()));
         out.indented(|out| -> Result<(), Error> {
             out.line(format_args!("theme,"));
-            out.line(format_args!("view: {},", spec.view.as_deref().expect("view capability")));
+            out.line(format_args!("view: {view},"));
             out.line(format_args!("script: None,"));
-            out.line(format_args!("name: {:?},", spec.name));
+            out.line(format_args!("name: {:?},", spec.name()));
             out.line(format_args!("names: names(),"));
-            component::arguments(out, "props", &props, emit.context, &emit.scope_defs, frame.scope)?;
+            component::arguments(out, "props", &owned, emit.context, &emit.scope_defs, frame.scope)?;
             if default_args.is_empty() {
                 out.line(format_args!("defaults: &[],"));
             } else {
@@ -225,15 +192,17 @@ pub(super) fn registered_widget(
             }
             out.line(format_args!("events: &["));
             out.indented(|out| {
-                for (event, handler, params) in &handlers {
-                    let params = params
+                for handler in &events.component_handlers {
+                    let params = handler
+                        .params
                         .iter()
                         .map(|ty| format!("brul::{}", ty.rust_path()))
                         .collect::<Vec<_>>()
                         .join(", ");
-                    let call = super::script::event_call(emit.context.script_name, handler);
+                    let call = super::script::event_call(emit.context.script_name, &handler.function);
                     out.line(format_args!(
-                        "brul::ComponentEvent {{ name: {event:?}, call: {call}, params: &[{params}], component: std::rc::Rc::clone(component) }},"
+                        "brul::ComponentEvent {{ name: {:?}, call: {call}, params: &[{params}], component: std::rc::Rc::clone(component) }},"
+                        , handler.name
                     ));
                 }
             });

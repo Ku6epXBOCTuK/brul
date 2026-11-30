@@ -29,20 +29,55 @@ pub struct CapabilityParam {
     pub name: String,
 }
 
-#[derive(Clone, Debug)]
-pub struct HooksSpec {
-    pub params: Vec<CapabilityParam>,
-    pub descriptor: String,
-}
+const POLICY_PREFIX: &str = "::brul::policy::";
 
 #[derive(Clone, Debug)]
-pub struct CapabilitySpec {
-    pub name: String,
-    pub view: Option<String>,
-    pub props: Vec<CapabilityProp>,
-    pub events: Vec<CapabilityEvent>,
-    pub hooks: Option<HooksSpec>,
-    pub builtin: bool,
+pub enum CapabilitySpec {
+    View {
+        name: String,
+        view: String,
+        props: Vec<CapabilityProp>,
+        events: Vec<CapabilityEvent>,
+    },
+    Hooks {
+        name: String,
+        params: Vec<CapabilityParam>,
+        descriptor: String,
+    },
+    Primitive {
+        name: String,
+        widget: Widget,
+        props: Vec<CapabilityProp>,
+        events: Vec<CapabilityEvent>,
+    },
+}
+
+impl CapabilitySpec {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::View { name, .. } | Self::Hooks { name, .. } | Self::Primitive { name, .. } => {
+                name
+            }
+        }
+    }
+
+    pub fn props(&self) -> &[CapabilityProp] {
+        match self {
+            Self::View { props, .. } | Self::Primitive { props, .. } => props,
+            Self::Hooks { .. } => &[],
+        }
+    }
+
+    pub fn events(&self) -> &[CapabilityEvent] {
+        match self {
+            Self::View { events, .. } | Self::Primitive { events, .. } => events,
+            Self::Hooks { .. } => &[],
+        }
+    }
+
+    fn is_builtin_hook(&self) -> bool {
+        matches!(self, Self::Hooks { descriptor, .. } if descriptor.starts_with(POLICY_PREFIX))
+    }
 }
 
 pub type CapabilityTable = HashMap<String, CapabilitySpec>;
@@ -52,9 +87,6 @@ pub const POLICY_NAMES: [&str; 4] = ["editor", "keyboard", "pointer", "scroll"];
 pub(crate) fn builtins() -> CapabilityTable {
     let mut table = CapabilityTable::new();
     for &widget in Widget::ALL {
-        let Some(view) = view(widget) else {
-            continue;
-        };
         let props = widget
             .props()
             .iter()
@@ -72,33 +104,33 @@ pub(crate) fn builtins() -> CapabilityTable {
                 params: event.params(),
             })
             .collect();
-        let spec = CapabilitySpec {
-            name: widget.name().to_owned(),
-            view: Some(view.to_owned()),
-            props,
-            events,
-            hooks: None,
-            builtin: true,
+        let name = widget.name().to_owned();
+        let spec = match view(widget) {
+            Some(view) => CapabilitySpec::View {
+                name,
+                view: view.to_owned(),
+                props,
+                events,
+            },
+            None => CapabilitySpec::Primitive {
+                name,
+                widget,
+                props,
+                events,
+            },
         };
-        table.insert(spec.name.clone(), spec);
+        table.insert(spec.name().to_owned(), spec);
     }
     for name in POLICY_NAMES {
-        let descriptor = format!(
-            "::brul::policy::{}",
-            brul_capability::attach_policy_spec(name)
-        );
-        let spec = CapabilitySpec {
+        let spec = CapabilitySpec::Hooks {
             name: name.to_owned(),
-            view: None,
-            props: Vec::new(),
-            events: Vec::new(),
-            hooks: Some(HooksSpec {
-                params: Vec::new(),
-                descriptor,
-            }),
-            builtin: true,
+            params: Vec::new(),
+            descriptor: format!(
+                "{POLICY_PREFIX}{}",
+                brul_capability::attach_policy_spec(name)
+            ),
         };
-        table.insert(spec.name.clone(), spec);
+        table.insert(spec.name().to_owned(), spec);
     }
     table
 }
@@ -125,21 +157,13 @@ pub(crate) fn collect_into(
     } else {
         parse_hooks(function)?
     };
-    if let Some(existing) = capabilities.get(&spec.name) {
-        let replaceable = existing.builtin
-            && existing.view.is_none()
-            && existing.hooks.is_some()
-            && !spec.builtin
-            && spec.view.is_none()
-            && spec.hooks.is_some();
-        if !replaceable {
-            return Err(at(format!(
-                "capability '{}' is registered twice",
-                spec.name
-            )));
-        }
+    let name = spec.name().to_owned();
+    if let Some(existing) = capabilities.get(&name)
+        && !(existing.is_builtin_hook() && matches!(spec, CapabilitySpec::Hooks { .. }))
+    {
+        return Err(at(format!("capability '{name}' is registered twice")));
     }
-    capabilities.insert(spec.name.clone(), spec);
+    capabilities.insert(name, spec);
     Ok(())
 }
 
@@ -189,16 +213,14 @@ fn parse_view(function: &ItemFn) -> Result<CapabilitySpec, Error> {
             })
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    Ok(CapabilitySpec {
+    Ok(CapabilitySpec::View {
         name,
-        view: Some(format!(
+        view: format!(
             "crate::{}",
             brul_capability::widget_shim(&function.sig.ident)
-        )),
+        ),
         props,
         events,
-        hooks: None,
-        builtin: false,
     })
 }
 
@@ -232,16 +254,10 @@ fn parse_hooks(function: &ItemFn) -> Result<CapabilitySpec, Error> {
         });
     }
     let spec = brul_capability::attach_spec_ident(&function.sig.ident);
-    Ok(CapabilitySpec {
+    Ok(CapabilitySpec::Hooks {
         name,
-        view: None,
-        props: Vec::new(),
-        events: Vec::new(),
-        hooks: Some(HooksSpec {
-            params,
-            descriptor: format!("crate::{spec}"),
-        }),
-        builtin: false,
+        params,
+        descriptor: format!("crate::{spec}"),
     })
 }
 
@@ -264,52 +280,58 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_views_come_from_the_catalog() {
+    fn every_builtin_widget_has_a_spec_from_the_catalog() {
         let specs = builtins();
-        for widget in [Widget::Video, Widget::WebView, Widget::Canvas] {
-            let spec = specs.get(widget.name()).expect("builtin view");
-            assert_eq!(spec.props.len(), widget.props().len());
-            assert_eq!(spec.events.len(), widget.events().len());
-            for (built, expected) in spec.props.iter().zip(widget.props()) {
+        for widget in Widget::ALL {
+            let spec = specs.get(widget.name()).expect("builtin widget");
+            assert_eq!(spec.name(), widget.name());
+            assert_eq!(spec.props().len(), widget.props().len());
+            assert_eq!(spec.events().len(), widget.events().len());
+            for (built, expected) in spec.props().iter().zip(widget.props()) {
                 assert_eq!(built.name, expected.name());
+                assert_eq!(built.ty, expected.ty());
             }
-            for (built, expected) in spec.events.iter().zip(widget.events()) {
+            for (built, expected) in spec.events().iter().zip(widget.events()) {
                 assert_eq!(built.name, expected.name());
+                assert_eq!(built.params, expected.params());
             }
+            assert_eq!(
+                matches!(spec, CapabilitySpec::View { .. }),
+                view(*widget).is_some()
+            );
         }
+    }
+
+    #[test]
+    fn builtin_policies_are_hook_only_in_canonical_order() {
+        let specs = builtins();
+        for name in POLICY_NAMES {
+            let CapabilitySpec::Hooks {
+                descriptor, params, ..
+            } = specs.get(name).expect("builtin policy")
+            else {
+                panic!("builtin policy must be a hook");
+            };
+            assert_eq!(
+                descriptor,
+                &format!(
+                    "{POLICY_PREFIX}{}",
+                    brul_capability::attach_policy_spec(name)
+                )
+            );
+            assert!(params.is_empty());
+        }
+        for name in ["Video", "WebView", "Canvas"] {
+            assert!(matches!(specs[name], CapabilitySpec::View { .. }));
+        }
+        let CapabilitySpec::View { props, .. } = &specs["Canvas"] else {
+            panic!("Canvas must be a view");
+        };
+        assert_eq!(props[0].default, Some(ExprKind::Bool(false)));
     }
 
     fn attach(source: &str) -> ItemFn {
         syn::parse_str(source).expect("attach function")
-    }
-
-    #[test]
-    fn builtin_policies_are_hooks_only_in_canonical_order() {
-        let specs = builtins();
-        for name in POLICY_NAMES {
-            let spec = specs.get(name).expect("builtin policy");
-            assert!(spec.builtin);
-            assert!(spec.view.is_none());
-            let hooks = spec.hooks.as_ref().expect("hooks");
-            assert_eq!(
-                hooks.descriptor,
-                format!(
-                    "::brul::policy::{}",
-                    brul_capability::attach_policy_spec(name)
-                )
-            );
-            assert!(hooks.params.is_empty());
-        }
-        assert!(specs["Video"].builtin);
-        assert!(specs["Video"].view.is_some());
-        assert!(specs["WebView"].builtin);
-        assert!(specs["WebView"].view.is_some());
-        assert!(specs["Canvas"].builtin);
-        assert!(specs["Canvas"].view.is_some());
-        assert_eq!(
-            specs["Canvas"].props[0].default,
-            Some(ExprKind::Bool(false))
-        );
     }
 
     #[test]
@@ -320,13 +342,10 @@ mod tests {
              pub fn custom(ctx: &CapabilityContext) -> Result<Editor, ViewError> { Ok(Editor) }",
         );
         collect_into(&mut specs, &function).expect("override");
-        let spec = &specs["editor"];
-        assert!(!spec.builtin);
-        assert!(
-            spec.hooks
-                .as_ref()
-                .is_some_and(|hooks| hooks.descriptor.starts_with("crate::__BRUL_ATTACH_"))
-        );
+        let CapabilitySpec::Hooks { descriptor, .. } = &specs["editor"] else {
+            panic!("user attachment must be a hook");
+        };
+        assert!(descriptor.starts_with("crate::__BRUL_ATTACH_"));
     }
 
     #[test]

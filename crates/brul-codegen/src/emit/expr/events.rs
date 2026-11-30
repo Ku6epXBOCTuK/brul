@@ -1,13 +1,13 @@
 use brul_event::EventKind;
-use brul_syntax::ast::ExprKind;
-use brul_syntax::ast::Position;
+use brul_syntax::ast::{ExprKind, Position};
 use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Element, PropType};
 use brul_syntax::script::Program;
-use brul_widget_schema::Prop;
+use brul_widget_schema::{Event as CatalogEvent, Prop as CatalogProp};
 
+use crate::capability::CapabilitySpec;
 use crate::error_at;
-use crate::schema::{BuiltinProp, Flag};
+use crate::schema::{BuiltinEvent, BuiltinProp, Flag};
 use crate::window::HandlerArg;
 
 pub(crate) struct HandlerSpec {
@@ -15,23 +15,33 @@ pub(crate) struct HandlerSpec {
     pub function: String,
 }
 
-pub(super) struct Events {
-    pub drag: bool,
-    pub focusable: bool,
-    pub multiline: bool,
-    pub modal: bool,
-    pub handlers: Vec<HandlerSpec>,
+pub(super) struct ComponentHandlerSpec {
+    pub name: String,
+    pub function: String,
+    pub params: Vec<PropType>,
 }
 
-pub(super) fn widget(element: &Element, program: Option<&Program>) -> Result<Events, Error> {
+pub(super) struct ElementEvents {
+    pub drag: bool,
+    pub flags: Vec<Flag>,
+    pub handlers: Vec<HandlerSpec>,
+    pub component_handlers: Vec<ComponentHandlerSpec>,
+}
+
+pub(super) fn element(
+    spec: &CapabilitySpec,
+    element: &Element,
+    program: Option<&Program>,
+) -> Result<ElementEvents, Error> {
+    let primitive = matches!(spec, CapabilitySpec::Primitive { .. });
     let mut drag = false;
-    let mut focusable = false;
-    let mut multiline = false;
-    let mut modal = false;
+    let mut flags: Vec<Flag> = Vec::new();
     let mut handlers: Vec<HandlerSpec> = Vec::new();
+    let mut component_handlers: Vec<ComponentHandlerSpec> = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
     for arg in &element.args {
         if let Arg::Named { name, value } = arg
-            && let Some(prop) = Prop::from_name(name)
+            && let Some(prop) = CatalogProp::from_name(name)
             && let Some(flag) = prop.flag()
         {
             let ExprKind::Bool(enabled) = value.kind else {
@@ -40,16 +50,45 @@ pub(super) fn widget(element: &Element, program: Option<&Program>) -> Result<Eve
                     format!("parameter '{}' must be a boolean literal", prop.name()),
                 ));
             };
-            match flag {
-                Flag::Focusable => focusable = enabled,
-                Flag::Multiline => multiline = enabled,
-                Flag::Modal => modal = enabled,
+            if enabled {
+                if !flags.contains(&flag) {
+                    flags.push(flag);
+                }
+            } else {
+                flags.retain(|item| *item != flag);
             }
             continue;
         }
         let Arg::Handler { event, handler } = arg else {
             continue;
         };
+        let Some(definition) = spec.events().iter().find(|item| item.name == *event) else {
+            if event == "close" {
+                return Err(error_at(
+                    element.position,
+                    "close events are only supported on the window",
+                ));
+            }
+            if CatalogEvent::from_name(event).is_none()
+                && !matches!(spec, CapabilitySpec::View { .. })
+            {
+                return Err(error_at(
+                    element.position,
+                    format!("event '{event}' is not supported yet"),
+                ));
+            }
+            return Err(error_at(
+                element.position,
+                format!("widget '{}' has no event '{event}'", spec.name()),
+            ));
+        };
+        if seen.contains(&event.as_str()) {
+            return Err(error_at(
+                element.position,
+                format!("event '{event}' is handled twice"),
+            ));
+        }
+        seen.push(event);
         if event == "drag" {
             if handler != "dragWindow" {
                 return Err(error_at(
@@ -60,42 +99,49 @@ pub(super) fn widget(element: &Element, program: Option<&Program>) -> Result<Eve
             drag = true;
             continue;
         }
-        let Ok(event) = event.parse::<EventKind>() else {
-            return Err(error_at(
-                element.position,
-                format!("event '{event}' is not supported yet"),
-            ));
+        let params = definition.params.clone();
+        define(handler, program, &params, element.position)?;
+        let kind = if primitive {
+            CatalogEvent::from_name(event).and_then(BuiltinEvent::kind)
+        } else {
+            None
         };
-        if event.dispatch_kind() != event {
+        let Some(kind) = kind else {
+            component_handlers.push(ComponentHandlerSpec {
+                name: event.clone(),
+                function: handler.clone(),
+                params,
+            });
+            continue;
+        };
+        if kind.dispatch_kind() != kind {
             return Err(error_at(
                 element.position,
                 format!("event '{event}' is not supported yet"),
             ));
         }
-        if event == EventKind::Close {
+        if kind == EventKind::Close {
             return Err(error_at(
                 element.position,
                 "close events are only supported on the window",
             ));
         }
-        if handlers.iter().any(|item| item.event == event) {
+        if handlers.iter().any(|item| item.event == kind) {
             return Err(error_at(
                 element.position,
-                format!("event '{}' is handled twice", event.name()),
+                format!("event '{event}' is handled twice"),
             ));
         }
-        define(handler, program, params(event), element.position)?;
         handlers.push(HandlerSpec {
-            event,
+            event: kind,
             function: handler.clone(),
         });
     }
-    Ok(Events {
+    Ok(ElementEvents {
         drag,
-        focusable,
-        multiline,
-        modal,
+        flags,
         handlers,
+        component_handlers,
     })
 }
 

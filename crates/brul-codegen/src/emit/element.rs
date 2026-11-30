@@ -3,8 +3,11 @@ use brul_syntax::ast::{Expr, ExprKind};
 use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Block, BlockItem, Element, Widget};
 use brul_syntax::style::EffectRule;
+use brul_syntax::types::Type;
 
+use crate::capability::CapabilitySpec;
 use crate::error_at;
+use crate::schema::Flag;
 use crate::styles;
 
 use super::Emit;
@@ -15,7 +18,7 @@ use super::classes;
 pub(super) use super::element_bindings::{HooksSpec, attachment_bindings, hooks_binding};
 use super::element_bindings::{content_binding, effect_binding, handler_bindings, parameters};
 use super::element_widgets::{
-    image_widget, input_widget, registered_widget, slot_item, text_widget,
+    ViewSpec, image_widget, input_widget, registered_widget, slot_item, text_widget,
 };
 use super::{component, events, structure};
 
@@ -52,11 +55,36 @@ pub(super) fn widget(
             "anchor cannot be combined with x or y",
         ));
     }
-    if let Some(spec) = emit.context.capabilities.specs.get(&element.name).cloned()
-        && spec.view.is_some()
-    {
-        return registered_widget(out, element, &spec, emit, frame, counter);
-    }
+    let Some(spec) = emit.context.capabilities.specs.get(&element.name).cloned() else {
+        return Err(error_at(
+            element.position,
+            format!("widget '{}' is not generated yet", element.name),
+        ));
+    };
+    let events = events::element(&spec, element, emit.context.program)?;
+    let primitive = match &spec {
+        CapabilitySpec::View { view, .. } => {
+            return registered_widget(
+                out,
+                element,
+                ViewSpec {
+                    view,
+                    spec: &spec,
+                    events: &events,
+                },
+                emit,
+                frame,
+                counter,
+            );
+        }
+        CapabilitySpec::Hooks { .. } => {
+            return Err(error_at(
+                element.position,
+                format!("capability '{}' is an attachment", spec.name()),
+            ));
+        }
+        CapabilitySpec::Primitive { widget, .. } => Primitive::new(*widget),
+    };
     let element_classes = classes(element);
     let classes = element_classes
         .iter()
@@ -71,9 +99,14 @@ pub(super) fn widget(
         classes: &classes,
         effect,
     };
-    let events = events::widget(element, emit.context.program)?;
+    let ctx = ElementContext {
+        element,
+        style: &style,
+        events: &events,
+        primitive,
+    };
     let needs = effect.is_some()
-        || content_needed(element, emit)
+        || content_needed(element, emit, primitive)
         || !events.handlers.is_empty()
         || element
             .args
@@ -81,7 +114,7 @@ pub(super) fn widget(
             .any(|arg| matches!(arg, Arg::Named { .. } | Arg::Attach { .. }));
     if !needs {
         out.indent();
-        element_expression(out, element, &style, &events, emit, frame, counter)?;
+        element_expression(out, &ctx, emit, frame, counter)?;
         return Ok(());
     }
     let name = format!("widget{}", *counter);
@@ -89,14 +122,14 @@ pub(super) fn widget(
     out.line(format_args!("{{"));
     out.indented(|out| -> Result<(), Error> {
         out.start(format_args!("let {name} = "));
-        let content = element_expression(out, element, &style, &events, emit, frame, counter)?;
+        let content = element_expression(out, &ctx, emit, frame, counter)?;
         out.push(format_args!(";"));
         out.end();
         content_binding(out, content, &name, emit, frame)?;
         if let Some(rule) = effect {
             effect_binding(out, rule, &name, emit, frame)?;
         }
-        parameters(out, element, &name, emit, frame)?;
+        parameters(out, element, &name, emit, frame, &spec)?;
         handler_bindings(out, &events.handlers, &name, emit.context.script_name);
         attachment_bindings(
             out,
@@ -118,21 +151,32 @@ struct ElementStyle<'a> {
     effect: Option<&'a EffectRule>,
 }
 
+struct ElementContext<'a> {
+    element: &'a Element,
+    style: &'a ElementStyle<'a>,
+    events: &'a events::ElementEvents,
+    primitive: Primitive,
+}
+
 fn element_expression(
     out: &mut Out<'_>,
-    element: &Element,
-    style: &ElementStyle<'_>,
-    events: &events::Events,
+    ctx: &ElementContext<'_>,
     emit: &mut Emit<'_>,
     frame: Frame<'_>,
     counter: &mut usize,
 ) -> Result<Option<Content>, Error> {
+    let ElementContext {
+        element,
+        style,
+        events,
+        primitive,
+    } = ctx;
     let classes = style.classes;
     let styled = !classes.is_empty();
     if styled {
         out.push(format_args!("{}styled(", emit.context.resource_prefix));
     }
-    let content = kind(out, element, emit, frame, counter)?;
+    let content = kind(out, element, *primitive, emit, frame, counter)?;
     if styled {
         let list = classes
             .iter()
@@ -144,14 +188,15 @@ fn element_expression(
     if events.drag {
         out.push(format_args!(".draggable(true)"));
     }
-    if events.focusable {
-        out.push(format_args!(".focusable(true)"));
-    }
-    if events.multiline {
-        out.push(format_args!(".wrap(true)"));
-    }
-    if events.modal {
-        out.push(format_args!(".modal(true)"));
+    for flag in [Flag::Focusable, Flag::Multiline, Flag::Modal] {
+        if events.flags.contains(&flag) {
+            let call = match flag {
+                Flag::Focusable => ".focusable(true)",
+                Flag::Multiline => ".wrap(true)",
+                Flag::Modal => ".modal(true)",
+            };
+            out.push(format_args!("{call}"));
+        }
     }
     if let Some(rule) = style.effect {
         out.push(format_args!(
@@ -167,17 +212,14 @@ fn element_expression(
     Ok(content)
 }
 
-fn content_needed(element: &Element, emit: &Emit<'_>) -> bool {
+fn content_needed(element: &Element, emit: &Emit<'_>, primitive: Primitive) -> bool {
     let [BlockItem::Expr(expression)] = element.block.items.as_slice() else {
         return false;
     };
-    match element.widget {
-        Some(Widget::Text | Widget::TextInput) => !matches!(expression.kind, ExprKind::String(_)),
-        Some(Widget::Image) => super::resource(expression, emit.context.resources).is_none(),
-        Some(
-            Widget::Container | Widget::Layer | Widget::Video | Widget::WebView | Widget::Canvas,
-        )
-        | None => false,
+    match primitive {
+        Primitive::Text | Primitive::TextInput => !matches!(expression.kind, ExprKind::String(_)),
+        Primitive::Image => super::resource(expression, emit.context.resources).is_none(),
+        Primitive::Container | Primitive::Layer => false,
     }
 }
 
@@ -198,41 +240,60 @@ pub(super) enum Content {
     Image(Expr),
 }
 
+impl Content {
+    pub(super) fn target(self) -> (&'static str, Expr, Type) {
+        match self {
+            Self::Text(expression) => ("Text", expression, Type::String),
+            Self::Input(expression) => ("Input", expression, Type::String),
+            Self::Image(expression) => ("Image", expression, Type::Image),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Primitive {
+    Container,
+    Layer,
+    Text,
+    TextInput,
+    Image,
+}
+
+impl Primitive {
+    fn new(widget: Widget) -> Self {
+        match widget {
+            Widget::Container => Self::Container,
+            Widget::Layer => Self::Layer,
+            Widget::Text => Self::Text,
+            Widget::TextInput => Self::TextInput,
+            Widget::Image => Self::Image,
+            Widget::Video | Widget::WebView | Widget::Canvas => {
+                unreachable!("view widgets are dispatched before primitives")
+            }
+        }
+    }
+}
+
 fn kind(
     out: &mut Out<'_>,
     element: &Element,
+    primitive: Primitive,
     emit: &mut Emit<'_>,
     frame: Frame<'_>,
     counter: &mut usize,
 ) -> Result<Option<Content>, Error> {
-    match element.widget {
-        Some(Widget::Container) => {
+    match primitive {
+        Primitive::Container => {
             container(out, element, Group::Container, emit, frame, counter)?;
             Ok(None)
         }
-        Some(Widget::Layer) => {
+        Primitive::Layer => {
             container(out, element, Group::Layer, emit, frame, counter)?;
             Ok(None)
         }
-        Some(Widget::Text) => Ok(text_widget(out, element)?.map(Content::Text)),
-        Some(Widget::TextInput) => Ok(input_widget(out, element)?.map(Content::Input)),
-        Some(Widget::Image) => Ok(image_widget(out, element, emit)?.map(Content::Image)),
-        Some(Widget::Video) => Err(error_at(
-            element.position,
-            "video element is not generated by this view".to_owned(),
-        )),
-        Some(Widget::WebView) => Err(error_at(
-            element.position,
-            "webview element is not generated by this view".to_owned(),
-        )),
-        Some(Widget::Canvas) => Err(error_at(
-            element.position,
-            "canvas element is not generated by this view".to_owned(),
-        )),
-        None => Err(error_at(
-            element.position,
-            format!("widget '{}' is not generated yet", element.name),
-        )),
+        Primitive::Text => Ok(text_widget(out, element)?.map(Content::Text)),
+        Primitive::TextInput => Ok(input_widget(out, element)?.map(Content::Input)),
+        Primitive::Image => Ok(image_widget(out, element, emit)?.map(Content::Image)),
     }
 }
 

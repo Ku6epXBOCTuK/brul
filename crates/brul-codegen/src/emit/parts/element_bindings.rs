@@ -3,8 +3,10 @@ use brul_syntax::ast::{Expr, Position};
 use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Element};
 use brul_syntax::style::EffectRule;
+use brul_syntax::types::Type;
 use brul_widget_schema::Prop;
 
+use crate::capability::CapabilitySpec;
 use crate::error_at;
 use crate::schema::{BindingTargetKind, BuiltinProp};
 use crate::window::AttachParam;
@@ -31,11 +33,7 @@ pub(super) fn content_binding(
     let Some(content) = content else {
         return Ok(());
     };
-    let (target, expression, ty) = match content {
-        Content::Text(expression) => ("Text", expression, brul_syntax::types::Type::String),
-        Content::Input(expression) => ("Input", expression, brul_syntax::types::Type::String),
-        Content::Image(expression) => ("Image", expression, brul_syntax::types::Type::Image),
-    };
+    let (target, expression, ty) = content.target();
     let closure = if ty == brul_syntax::types::Type::Image {
         expression::closure(
             &expression,
@@ -167,17 +165,22 @@ pub(super) fn hooks_binding(out: &mut Out<'_>, spec: HooksSpec<'_>) -> Result<()
         scopes,
         scope,
     } = spec;
-    let Some(spec) = context.capabilities.specs.get(name).cloned() else {
+    let Some(spec) = context.capabilities.specs.get(name) else {
         return Err(error_at(position, format!("unknown attachment '{name}'")));
     };
-    let Some(hooks) = spec.hooks else {
+    let CapabilitySpec::Hooks {
+        params: expected_params,
+        descriptor,
+        ..
+    } = spec
+    else {
         return Err(error_at(
             position,
             format!("capability '{name}' has no hooks"),
         ));
     };
-    let mut expressions = Vec::with_capacity(hooks.params.len());
-    for expected in &hooks.params {
+    let mut expressions = Vec::with_capacity(expected_params.len());
+    for expected in expected_params {
         let Some(given) = params
             .iter()
             .find(|given| given.name == expected.name.as_str())
@@ -194,16 +197,15 @@ pub(super) fn hooks_binding(out: &mut Out<'_>, spec: HooksSpec<'_>) -> Result<()
             scope,
         )?);
     }
-    if params.len() != hooks.params.len() {
+    if params.len() != expected_params.len() {
         return Err(error_at(
             position,
             format!(
                 "attachment '{name}' takes {} parameters",
-                hooks.params.len()
+                expected_params.len()
             ),
         ));
     }
-    let descriptor = &hooks.descriptor;
     out.start(format_args!(
         "let _ = build.capability(brul::Capability::hooks(brul::Hooks {{\n"
     ));
@@ -224,42 +226,90 @@ pub(super) fn hooks_binding(out: &mut Out<'_>, spec: HooksSpec<'_>) -> Result<()
     Ok(())
 }
 
+pub(super) struct PropArg<'a> {
+    pub name: &'a str,
+    pub ty: Type,
+    pub value: &'a Expr,
+}
+
+pub(super) fn class_value(element: &Element) -> Option<&Expr> {
+    element.args.iter().find_map(|arg| match arg {
+        Arg::Named { name, value } if name == "class" => Some(value),
+        _ => None,
+    })
+}
+
+pub(super) fn collect_props<'a>(
+    spec: &CapabilitySpec,
+    element: &'a Element,
+) -> Result<Vec<PropArg<'a>>, Error> {
+    let mut props = Vec::new();
+    for arg in &element.args {
+        let Arg::Named { name, value } = arg else {
+            continue;
+        };
+        if name == "class" {
+            continue;
+        }
+        if props
+            .iter()
+            .any(|prop: &PropArg<'_>| prop.name == name.as_str())
+        {
+            return Err(error_at(
+                value.position,
+                format!("property '{name}' is set twice"),
+            ));
+        }
+        let Some(definition) = spec.props().iter().find(|item| item.name == *name) else {
+            if brul_widget_schema::Prop::from_name(name).is_none()
+                && !matches!(spec, CapabilitySpec::View { .. })
+            {
+                return Err(error_at(
+                    value.position,
+                    format!("parameter '{name}' is not supported yet"),
+                ));
+            }
+            return Err(error_at(
+                value.position,
+                format!("widget '{}' has no property '{name}'", spec.name()),
+            ));
+        };
+        props.push(PropArg {
+            name: name.as_str(),
+            ty: definition.ty.clone(),
+            value,
+        });
+    }
+    Ok(props)
+}
+
 pub(super) fn parameters(
     out: &mut Out<'_>,
     element: &Element,
     name: &str,
     emit: &mut Emit<'_>,
     frame: Frame<'_>,
+    spec: &CapabilitySpec,
 ) -> Result<(), Error> {
     let mut x = None;
     let mut y = None;
-    let mut class = None;
-    for arg in &element.args {
-        let Arg::Named {
-            name: parameter,
-            value,
-        } = arg
-        else {
+    let mut class = class_value(element);
+    for prop in collect_props(spec, element)? {
+        let Some(catalog) = Prop::from_name(prop.name) else {
             continue;
         };
-        let Some(prop) = Prop::from_name(parameter) else {
-            return Err(error_at(
-                value.position,
-                format!("parameter '{parameter}' is not supported yet"),
-            ));
-        };
-        let Some(target) = prop.binding() else {
+        let Some(target) = catalog.binding() else {
             continue;
         };
         match target {
             BindingTargetKind::Class => {
-                class = Some(value);
+                class = Some(prop.value);
                 continue;
             }
             BindingTargetKind::Offset => {
-                match prop {
-                    Prop::X => x = Some(value),
-                    Prop::Y => y = Some(value),
+                match catalog {
+                    Prop::X => x = Some(prop.value),
+                    Prop::Y => y = Some(prop.value),
                     _ => continue,
                 }
                 continue;
@@ -270,11 +320,11 @@ pub(super) fn parameters(
             | BindingTargetKind::Visible => {}
         }
         let closure = expression::typed_closure(
-            value,
+            prop.value,
             &emit.expr_context(),
             &emit.scope_defs,
             frame.scope,
-            &brul_syntax::types::Type::Bool,
+            &prop.ty,
         )?;
         out.line(format_args!(
             "bindings.push(brul::Binding::new(component, {name}.id(), {}({closure})));",

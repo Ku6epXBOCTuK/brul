@@ -93,9 +93,11 @@ fn known(binding: &Binding, widgets: &CapabilityTable, components: &[String]) ->
         }
         Target::Event(name) => {
             Event::from_name(name).is_some()
-                || widgets
-                    .values()
-                    .any(|spec| spec.events.iter().any(|event| event.name == name.as_str()))
+                || widgets.values().any(|spec| {
+                    spec.events()
+                        .iter()
+                        .any(|event| event.name == name.as_str())
+                })
         }
     }
 }

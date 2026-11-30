@@ -65,7 +65,7 @@ fn element_widget_names<'a>(
     names: &mut Names<'a>,
 ) {
     if let Some(spec) = widgets.get(&element.name) {
-        for prop in &spec.props {
+        for prop in spec.props() {
             names.intern(&prop.name);
         }
     }
