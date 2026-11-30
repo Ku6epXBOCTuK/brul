@@ -2,29 +2,13 @@ use std::collections::HashSet;
 
 use brul_style_schema::{
     FIELDS, FieldSpec, FieldType, LayoutField, PROPERTIES, PatchField, PatchTarget, PropertySpec,
-    ShadowPart, StyleField, StyleOwner, Target, TextField, Type,
+    ShadowPart, StyleField, StyleOwner, Target, Type,
 };
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
 
 use crate::tokens::{field_type, kind};
 use crate::util::{ident, side_variant};
-
-fn owner(spec: &PropertySpec) -> StyleOwner {
-    match spec.target {
-        Target::Layout(_) => StyleOwner::Layout,
-        Target::Style(_) => StyleOwner::Widget,
-        Target::Text(TextField::VerticalAlign) => StyleOwner::Widget,
-        Target::Text(_) => StyleOwner::Text,
-    }
-}
-
-fn field(spec: &PropertySpec) -> &'static FieldSpec {
-    FIELDS
-        .iter()
-        .find(|candidate| candidate.owner == owner(spec) && candidate.name == spec.field)
-        .unwrap_or_else(|| panic!("field {} is missing for property {}", spec.field, spec.name))
-}
 
 fn patch(spec: &PropertySpec, field: &FieldSpec) -> &'static PatchField {
     let shadow = |part| {
@@ -151,7 +135,7 @@ fn expression(spec: &PropertySpec, field: &FieldSpec, patch: &PatchField) -> Tok
 }
 
 fn base_target(spec: &PropertySpec, field: &FieldSpec, patch: &PatchField) -> TokenStream {
-    let base = match owner(spec) {
+    let base = match spec.field.owner {
         StyleOwner::Layout => quote!(layout),
         StyleOwner::Widget => quote!(style),
         StyleOwner::Text => quote!(text),
@@ -198,7 +182,8 @@ fn assignment(
 fn scaled(spec: &PropertySpec, patch: &PatchField) -> Option<(&'static FieldSpec, f32)> {
     FIELDS
         .iter()
-        .filter(|candidate| candidate.owner == owner(spec))
+        .copied()
+        .filter(|candidate| candidate.owner == spec.field.owner)
         .find_map(|candidate| {
             candidate
                 .patches
@@ -215,6 +200,7 @@ fn scaled(spec: &PropertySpec, patch: &PatchField) -> Option<(&'static FieldSpec
 fn transition_field(name: &str) -> &'static FieldSpec {
     FIELDS
         .iter()
+        .copied()
         .find(|candidate| {
             candidate.owner == StyleOwner::Transition
                 && candidate.patches.iter().any(|patch| patch.name == name)
@@ -231,7 +217,7 @@ pub(crate) fn snapshot() -> TokenStream {
 
     for spec in PROPERTIES {
         let kind = kind(spec.key);
-        let field = field(spec);
+        let field = spec.field;
         let property_patch = patch(spec, field);
         let value = expression(spec, field, property_patch);
 
@@ -262,7 +248,7 @@ pub(crate) fn snapshot() -> TokenStream {
         };
         apply.push(quote!(#kind => { #(#statements)* }));
 
-        let patch_statement = match owner(spec) {
+        let patch_statement = match spec.field.owner {
             StyleOwner::Layout => quote!(),
             base => {
                 let name = ident(property_patch.name);

@@ -7,7 +7,11 @@ use quote::{format_ident, quote};
 use crate::tokens::{apply_line, merge_line};
 
 pub(crate) fn fields(owner: StyleOwner) -> Vec<&'static FieldSpec> {
-    FIELDS.iter().filter(|spec| spec.owner == owner).collect()
+    FIELDS
+        .iter()
+        .copied()
+        .filter(|spec| spec.owner == owner)
+        .collect()
 }
 
 pub(crate) fn patches(owner: StyleOwner) -> Vec<&'static PatchField> {
@@ -121,7 +125,7 @@ pub(crate) fn is_copy(ty: FieldType) -> bool {
 }
 
 pub(crate) fn owned_patch(patch: &PatchField) -> bool {
-    FIELDS.iter().any(|spec| {
+    FIELDS.iter().copied().any(|spec| {
         spec.ty == FieldType::OptionString
             && spec
                 .patches

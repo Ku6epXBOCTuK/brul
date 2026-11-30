@@ -244,3 +244,15 @@ pub fn inset_y(style: &LayoutStyle) -> u32 {
         .saturating_add(style.padding.top)
         .saturating_add(style.padding.bottom)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::LayoutStyle;
+
+    #[test]
+    fn gap_defaults_inherit_the_shared_gap() {
+        let style = LayoutStyle::default();
+        assert_eq!(style.row_gap(), style.gap);
+        assert_eq!(style.column_gap(), style.gap);
+    }
+}

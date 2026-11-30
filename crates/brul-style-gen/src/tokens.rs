@@ -70,22 +70,60 @@ pub(crate) fn field_type(ty: FieldType) -> TokenStream {
     }
 }
 
-pub(crate) fn default_expr(spec: &FieldSpec) -> TokenStream {
-    match spec.default {
-        FieldDefault::Default => quote!(Default::default()),
-        FieldDefault::Zero => match spec.ty {
-            FieldType::F32 => quote!(0.0),
-            _ => quote!(0),
-        },
-        FieldDefault::One => quote!(1.0),
-        FieldDefault::True => quote!(true),
-        FieldDefault::None => quote!(None),
-        FieldDefault::Text => quote!(Color::rgb(15, 23, 42)),
-        FieldDefault::FontSize => quote!(14.0),
-        FieldDefault::LineHeight => quote!(14.0 * 1.2),
-        FieldDefault::Weight => quote!(400),
-        FieldDefault::TransparentSides => quote!(BorderColors::all(Color::TRANSPARENT)),
+pub(crate) fn default_repr(
+    field: &FieldSpec,
+    target: Option<Target>,
+) -> (TokenStream, &'static str) {
+    use FieldDefault::*;
+    use FieldType::*;
+    match (field.default, field.ty, target) {
+        (
+            Default,
+            Shadow,
+            Some(Target::Style(StyleField::ShadowX | StyleField::ShadowY | StyleField::ShadowBlur)),
+        ) => (quote!(Default::default()), "0"),
+        (Default, Shadow, Some(Target::Style(StyleField::ShadowColor))) => {
+            (quote!(Default::default()), "transparent")
+        }
+        (Default, Dimension, _) => (quote!(Default::default()), "auto"),
+        (Default, SidesU32, _) => (quote!(Default::default()), "0"),
+        (Default, Display, _) => (quote!(Default::default()), "flex"),
+        (Default, Direction, _) => (quote!(Default::default()), "row"),
+        (Default, Justify | Align, _) => (quote!(Default::default()), "start"),
+        (Default, TrackList | AreaTemplate, _) => (quote!(Default::default()), "none"),
+        (Default, GridLine, _) => (quote!(Default::default()), "auto"),
+        (Default, GridAutoFlow, _) => (quote!(Default::default()), "row"),
+        (Default, String, _) => (quote!(Default::default()), "auto"),
+        (Default, AnchorSide, _) => (quote!(Default::default()), "bottom"),
+        (Default, AnchorAlign, _) => (quote!(Default::default()), "center"),
+        (Default, Paint, _) => (quote!(Default::default()), "transparent"),
+        (Default, Bool, _) => (quote!(Default::default()), "false"),
+        (Default, VerticalAlign, _) => (quote!(Default::default()), "top"),
+        (Default, Cursor, _) => (quote!(Default::default()), "default"),
+        (Default, TextAlign, _) => (quote!(Default::default()), "left"),
+        (Default, Shadow, _) => (quote!(Default::default()), "none"),
+        (Default, _, _) => (quote!(Default::default()), "none"),
+        (Zero, F32, _) => (quote!(0.0), "0"),
+        (Zero, _, _) => (quote!(0), "0"),
+        (One, _, _) => (quote!(1.0), "1.0"),
+        (True, _, _) => (quote!(true), "true"),
+        (None, _, _) => (quote!(None), "none"),
+        (InheritGap, _, _) => (quote!(0), "gap"),
+        (ThemeText, _, _) => (quote!(Color::rgb(15, 23, 42)), "theme"),
+        (WindowFont, _, _) => (quote!(None), "window"),
+        (FontSize, _, _) => (quote!(14.0), "14"),
+        (LineHeight, _, _) => (quote!(14.0 * 1.2), "14 * 1.2"),
+        (Weight, _, _) => (quote!(400), "400"),
+        (TransparentSides, _, _) => (quote!(BorderColors::all(Color::TRANSPARENT)), "transparent"),
     }
+}
+
+pub(crate) fn default_expr(field: &FieldSpec) -> TokenStream {
+    default_repr(field, None).0
+}
+
+pub(crate) fn default_label(field: &FieldSpec, target: Target) -> &'static str {
+    default_repr(field, Some(target)).1
 }
 
 pub(crate) fn patch_field_type(spec: &FieldSpec, patch: &PatchField) -> TokenStream {
@@ -304,5 +342,29 @@ pub(crate) fn parser(parser: ShorthandParser) -> proc_macro2::Ident {
         ShorthandParser::Border => format_ident!("border_values"),
         ShorthandParser::BorderColor => format_ident!("color_values"),
         ShorthandParser::Shadow => format_ident!("shadow_values"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use brul_style_schema::PROPERTIES;
+
+    use super::default_label;
+
+    #[test]
+    fn documented_effective_defaults_match_runtime_behavior() {
+        let label = |name| {
+            let property = PROPERTIES
+                .iter()
+                .find(|property| property.name == name)
+                .unwrap();
+            default_label(property.field, property.target)
+        };
+        assert_eq!(label("row-gap"), "gap");
+        assert_eq!(label("column-gap"), "gap");
+        assert_eq!(label("color"), "theme");
+        assert_eq!(label("font-family"), "window");
+        assert_eq!(label("box-shadow-offset-x"), "0");
+        assert_eq!(label("box-shadow-color"), "transparent");
     }
 }

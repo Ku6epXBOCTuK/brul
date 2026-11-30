@@ -150,12 +150,11 @@ pub enum PropertyKey {
 pub struct PropertySpec {
     pub key: PropertyKey,
     pub name: &'static str,
-    pub field: &'static str,
+    pub field: &'static FieldSpec,
     pub ty: Type,
     pub in_state: StatePolicy,
     pub target: Target,
     pub animatable: bool,
-    pub default: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,7 +219,9 @@ pub enum FieldDefault {
     One,
     True,
     None,
-    Text,
+    InheritGap,
+    ThemeText,
+    WindowFont,
     FontSize,
     LineHeight,
     Weight,
