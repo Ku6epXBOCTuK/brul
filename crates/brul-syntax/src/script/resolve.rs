@@ -135,7 +135,8 @@ fn check_if<'a>(
 
 fn check_expression(expression: &Expr, names: &Names<'_>) -> Result<(), Error> {
     match &expression.kind {
-        ExprKind::Number(_) | ExprKind::String(_) | ExprKind::Bool(_) | ExprKind::Null => Ok(()),
+        ExprKind::Number(_) | ExprKind::String(_) => Ok(()),
+        kind if crate::types::keyword_type(kind).is_some() => Ok(()),
         ExprKind::Ident(name) => check_variable(name, expression.position, names),
         ExprKind::Call { target, args } => check_call(target, args, names),
         _ => {
@@ -187,9 +188,7 @@ fn literal_type(expression: &Expr) -> Option<Type> {
     match &expression.kind {
         ExprKind::Number(_) => Some(Type::Number),
         ExprKind::String(_) => Some(Type::String),
-        ExprKind::Bool(_) => Some(Type::Bool),
-        ExprKind::Null => Some(Type::Null),
-        _ => None,
+        kind => crate::types::keyword_type(kind),
     }
 }
 

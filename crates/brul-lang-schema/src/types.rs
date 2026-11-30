@@ -1,4 +1,11 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeywordSpec {
+    pub token: &'static str,
+    pub expr: &'static str,
+    pub code: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TypeSpec {
     pub variant: &'static str,
     pub name: &'static str,
@@ -18,6 +25,7 @@ pub struct TypeSpec {
     pub prop_expression: &'static str,
     pub value_names: &'static [&'static str],
     pub literal: &'static str,
+    pub keywords: &'static [KeywordSpec],
     pub note: &'static str,
 }
 
@@ -40,6 +48,7 @@ const BASE: TypeSpec = TypeSpec {
     prop_expression: "Image",
     value_names: &[],
     literal: "-",
+    keywords: &[],
     note: "",
 };
 
@@ -60,6 +69,18 @@ pub const TYPES: &[TypeSpec] = &[
         prop_expression: "Flag",
         value_names: &["Bool"],
         literal: "`true`, `false`",
+        keywords: &[
+            KeywordSpec {
+                token: "true",
+                expr: "crate::ast::ExprKind::Bool(true)",
+                code: "true",
+            },
+            KeywordSpec {
+                token: "false",
+                expr: "crate::ast::ExprKind::Bool(false)",
+                code: "false",
+            },
+        ],
         note: "boolean flag",
         ..BASE
     },
@@ -108,6 +129,11 @@ pub const TYPES: &[TypeSpec] = &[
         dyn_wrap: "{code}",
         value_names: &["Image", "Null"],
         literal: "`empty`",
+        keywords: &[KeywordSpec {
+            token: "empty",
+            expr: "crate::ast::ExprKind::Empty",
+            code: "brul::Dyn::null()",
+        }],
         note: "empty image; a path creates an application",
         ..BASE
     },
@@ -125,6 +151,11 @@ pub const TYPES: &[TypeSpec] = &[
         default: "()",
         value_names: &["Null"],
         literal: "`null`",
+        keywords: &[KeywordSpec {
+            token: "null",
+            expr: "crate::ast::ExprKind::Null",
+            code: "()",
+        }],
         note: "no value",
         ..BASE
     },
@@ -228,5 +259,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn every_keyword_has_a_unique_token_and_mapping() {
+        let tokens: Vec<_> = TYPES
+            .iter()
+            .flat_map(|spec| spec.keywords)
+            .map(|keyword| keyword.token)
+            .collect();
+        for keyword in TYPES.iter().flat_map(|spec| spec.keywords) {
+            assert!(!keyword.expr.is_empty(), "{} needs an expr", keyword.token);
+            assert!(!keyword.code.is_empty(), "{} needs code", keyword.token);
+        }
+        let mut unique = tokens.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), tokens.len());
     }
 }

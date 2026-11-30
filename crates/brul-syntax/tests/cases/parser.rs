@@ -1,5 +1,6 @@
 use brul_syntax::ast::{AssignOp, BinaryOp, Expr, ExprKind, Position, TemplatePart, UnaryOp};
 use brul_syntax::parser::parse_expression;
+use brul_syntax::types::{KEYWORDS, keyword_type};
 
 fn expr(kind: ExprKind) -> Expr {
     Expr::new(kind, Position::default())
@@ -109,7 +110,16 @@ fn literals_and_identifiers_parse() {
         expr(ExprKind::Bool(false))
     );
     assert_eq!(parse_expression("null").unwrap(), expr(ExprKind::Null));
+    assert_eq!(parse_expression("empty").unwrap(), expr(ExprKind::Empty));
     assert_eq!(parse_expression("camelCase").unwrap(), ident("camelCase"));
+}
+
+#[test]
+fn schema_keywords_parse_to_their_types() {
+    for token in KEYWORDS {
+        let expression = parse_expression(token).unwrap_or_else(|error| panic!("{token}: {error}"));
+        assert!(keyword_type(&expression.kind).is_some(), "{token}");
+    }
 }
 
 #[test]

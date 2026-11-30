@@ -91,6 +91,7 @@ pub enum ExprKind {
     String(String),
     Bool(bool),
     Null,
+    Empty,
     Ident(String),
     Field {
         target: Box<Expr>,
@@ -143,6 +144,7 @@ impl ExprKind {
             | Self::String(_)
             | Self::Bool(_)
             | Self::Null
+            | Self::Empty
             | Self::Unary { .. }
             | Self::Binary { .. }
             | Self::Ternary { .. } => "expression",
@@ -234,6 +236,7 @@ mod tests {
             (ExprKind::String(String::new()), "expression"),
             (ExprKind::Bool(true), "expression"),
             (ExprKind::Null, "expression"),
+            (ExprKind::Empty, "expression"),
             (
                 ExprKind::Unary {
                     op: UnaryOp::Not,

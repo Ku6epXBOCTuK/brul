@@ -80,6 +80,7 @@ fn emits_value_literals_and_reads() {
     assert_eq!(operated("\"hi\""), "brul::Dyn::text(\"hi\".to_owned())");
     assert_eq!(operated("true"), "brul::Dyn::flag(true)");
     assert_eq!(operated("null"), "brul::Dyn::null()");
+    assert_eq!(operated("empty"), "brul::Dyn::null()");
     assert_eq!(
         operated("a.b"),
         "(brul::Dyn::from(component.read_id(brul::VariableId::from_index(0))?)).field(\"b\")?"

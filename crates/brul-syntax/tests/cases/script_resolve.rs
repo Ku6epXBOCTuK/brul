@@ -148,6 +148,17 @@ fn a_declaration_without_an_initializer_resolves() {
 }
 
 #[test]
+fn empty_literal_resolves_only_as_an_image() {
+    accepts("let icon: Image = empty;", &[]);
+    let error = failure("setTheme(empty);", &[]);
+    assert!(
+        error.message().contains("expects String, found Image"),
+        "{}",
+        error.message()
+    );
+}
+
+#[test]
 fn every_expression_kind_visits_its_children() {
     for source in [
         "let x: Number = missing.field;",

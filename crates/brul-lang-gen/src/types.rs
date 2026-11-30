@@ -109,6 +109,39 @@ pub fn types() -> TokenStream {
         let value = spec.is_value;
         quote! { #pattern => #value, }
     });
+    let keywords: Vec<_> = TYPES.iter().flat_map(|spec| spec.keywords).collect();
+    let keyword_tokens = keywords.iter().map(|keyword| keyword.token);
+    let keyword_arms = keywords.iter().map(|keyword| {
+        let token = keyword.token;
+        let expr: syn::Expr = parse_str(keyword.expr).expect("keyword expr parses");
+        quote! { #token => Some(#expr), }
+    });
+    let keyword_patterns: Vec<_> = keywords
+        .iter()
+        .map(|keyword| {
+            let pattern: syn::Pat =
+                syn::parse::Parser::parse_str(syn::Pat::parse_single, keyword.expr)
+                    .expect("keyword pattern parses");
+            quote! { #pattern }
+        })
+        .collect();
+    let keyword_types: Vec<_> = TYPES
+        .iter()
+        .flat_map(|spec| {
+            let variant = variant(spec);
+            spec.keywords.iter().map(move |_| quote! { Type::#variant })
+        })
+        .collect();
+    let keyword_codes: Vec<_> = keywords.iter().map(|keyword| keyword.code).collect();
+    let keyword_type_arms = keyword_patterns
+        .iter()
+        .zip(&keyword_types)
+        .map(|(pattern, ty)| quote! { #pattern => Some(#ty), });
+    let keyword_code_arms = keyword_patterns
+        .iter()
+        .zip(&keyword_codes)
+        .map(|(pattern, code)| quote! { #pattern => Some(#code), });
+
     let void_arms = TYPES.iter().map(|spec| {
         let pattern = pattern(spec);
         let value = spec.variant == "Void";
@@ -149,6 +182,29 @@ pub fn types() -> TokenStream {
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub enum Type {
             #(#variants)*
+        }
+
+        pub const KEYWORDS: &[&str] = &[#(#keyword_tokens),*];
+
+        pub fn keyword(name: &str) -> Option<crate::ast::ExprKind> {
+            match name {
+                #(#keyword_arms)*
+                _ => None,
+            }
+        }
+
+        pub fn keyword_type(kind: &crate::ast::ExprKind) -> Option<Type> {
+            match kind {
+                #(#keyword_type_arms)*
+                _ => None,
+            }
+        }
+
+        pub fn keyword_code(kind: &crate::ast::ExprKind) -> Option<&'static str> {
+            match kind {
+                #(#keyword_code_arms)*
+                _ => None,
+            }
         }
 
         impl Type {

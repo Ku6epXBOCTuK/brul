@@ -17,7 +17,7 @@ pub(super) fn operation_in(expression: &Expr, context: &ExprContext<'_>) -> Resu
         ExprKind::Number(value) => format!("brul::Dyn::num({value:?})"),
         ExprKind::String(text) => format!("brul::Dyn::text({})", rust_string(text)),
         ExprKind::Bool(value) => format!("brul::Dyn::flag({value})"),
-        ExprKind::Null => "brul::Dyn::null()".to_owned(),
+        ExprKind::Null | ExprKind::Empty => "brul::Dyn::null()".to_owned(),
         ExprKind::Ident(name) => {
             if let Some(read) = context.scopes.read(name) {
                 read

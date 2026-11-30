@@ -56,12 +56,7 @@ impl<'s, 'a> Parser<'s, 'a> {
             }
             TokenKind::Ident(name) => {
                 self.bump();
-                let kind = match name.as_str() {
-                    "true" => ExprKind::Bool(true),
-                    "false" => ExprKind::Bool(false),
-                    "null" => ExprKind::Null,
-                    _ => ExprKind::Ident(name),
-                };
+                let kind = crate::types::keyword(&name).unwrap_or(ExprKind::Ident(name));
                 Ok(self.located(kind, span))
             }
             TokenKind::Punct(Punct::LBracket) => self.array(),

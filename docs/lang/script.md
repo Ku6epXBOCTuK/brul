@@ -187,8 +187,7 @@ Configuration data is read with a string index and no conversion:
 The host function signatures in the example are `loadBrowsers(): Array<Object>`,
 `loadRemembered(): Object`, and `openWith(path: String, flags: String): Void`.
 
-Examples with annotations are marked `ignore`. The parser will check them when
-it supports type annotations.
+Examples that need host declarations or markup are marked `ignore`.
 
 ```script,ignore
 let browsers: Array<Object> = loadBrowsers();
@@ -255,4 +254,10 @@ status reads on the Rust side. The result arrives in the `services` property.
 
 ```script
 exit();
+```
+
+### 6. Empty image literal
+
+```script
+let icon: Image = empty;
 ```

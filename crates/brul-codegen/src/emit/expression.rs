@@ -125,8 +125,6 @@ pub(super) fn typed(
     Ok(match &expression.kind {
         ExprKind::Number(value) => Some((format!("{value:?}_f64"), Type::Number)),
         ExprKind::String(text) => Some((format!("{}.to_owned()", rust_string(text)), Type::String)),
-        ExprKind::Bool(value) => Some((value.to_string(), Type::Bool)),
-        ExprKind::Null => Some(("()".to_owned(), Type::Null)),
         ExprKind::Ident(name) => {
             if let Some(value) = context.scopes.read_typed(name) {
                 Some(value)
@@ -286,7 +284,15 @@ pub(super) fn typed(
                 signature.return_type.clone(),
             ))
         }
-        _ => None,
+        kind => {
+            let Some(ty) = brul_syntax::types::keyword_type(kind) else {
+                return Ok(None);
+            };
+            let Some(code) = brul_syntax::types::keyword_code(kind) else {
+                return Ok(None);
+            };
+            Some((code.to_owned(), ty))
+        }
     })
 }
 
