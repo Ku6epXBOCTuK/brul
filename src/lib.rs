@@ -7,6 +7,7 @@ pub mod canvas;
 #[cfg(test)]
 mod display_tests;
 mod each;
+mod error;
 mod event;
 mod handle;
 pub mod policy;
@@ -50,6 +51,7 @@ pub use brul_webview as webview;
 pub use brul_window::perf;
 pub use brul_window::{Backend, UnknownBackend, WindowConfig, WindowKey, WindowPosition};
 pub use each::RowMatcher;
+pub use error::RunError;
 pub use handle::Handle;
 pub use run::{
     Example, ExampleExit, ExampleHost, PlatformRunOptions, WindowDef, run_generated,

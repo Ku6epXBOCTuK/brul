@@ -71,10 +71,10 @@ impl<T: Theme> Ui<T> {
         Ok(())
     }
 
-    pub fn dispatch(&mut self, events: &[DispatchEvent]) -> Vec<WindowCommand> {
+    pub fn dispatch(&mut self, events: &[DispatchEvent]) -> Result<Vec<WindowCommand>, RunError> {
         for event in events {
             match event {
-                DispatchEvent::Raw(raw) => self.dispatch_raw_event(raw),
+                DispatchEvent::Raw(raw) => self.dispatch_raw_event(raw)?,
                 DispatchEvent::Semantic(semantic) => match &semantic.event {
                     Event::Timer { owner, function } => {
                         let component = self
@@ -85,28 +85,28 @@ impl<T: Theme> Ui<T> {
                         if let Some(component) = component {
                             let call = component.borrow().event_call(function);
                             if let Some(call) = call {
-                                let _ = call(&mut component.borrow_mut(), &[]);
+                                call(&mut component.borrow_mut(), &[])?;
                             }
                         }
                     }
-                    Event::Close { .. } => self.close(),
-                    _ => self.dispatch_event(semantic),
+                    Event::Close { .. } => self.close()?,
+                    _ => self.dispatch_event(semantic)?,
                 },
             }
-            self.pump_events();
+            self.pump_events()?;
         }
-        self.take_commands()
+        Ok(self.take_commands())
     }
 
-    pub fn dispatch_raw(&mut self, events: &[RawUiEvent]) -> Vec<WindowCommand> {
+    pub fn dispatch_raw(&mut self, events: &[RawUiEvent]) -> Result<Vec<WindowCommand>, RunError> {
         for event in events {
-            self.dispatch_raw_event(event);
-            self.pump_events();
+            self.dispatch_raw_event(event)?;
+            self.pump_events()?;
         }
-        self.take_commands()
+        Ok(self.take_commands())
     }
 
-    fn dispatch_raw_event(&self, event: &RawUiEvent) {
+    fn dispatch_raw_event(&self, event: &RawUiEvent) -> Result<(), RunError> {
         let path = DispatchPath::new(&self.tree.borrow(), event.target);
         let kind = event.event.kind().dispatch_kind();
         self.dispatch_capabilities(
@@ -115,23 +115,24 @@ impl<T: Theme> Ui<T> {
             |hooks| hooks.raw_events.contains(kind),
             |hooks, context, event| (hooks.raw_event)(context, event),
         );
+        Ok(())
     }
 
-    fn pump_events(&mut self) {
+    fn pump_events(&mut self) -> Result<(), RunError> {
         for _ in 0..EVENT_DEPTH {
             let Some(pending) = self.queue.take() else {
-                return;
+                return Ok(());
             };
             match pending {
                 runtime::Pending::Component(event) => {
-                    call(&event.component, event.call, event.arguments);
+                    call(&event.component, event.call, event.arguments)?;
                 }
-                runtime::Pending::Ui(event) => self.dispatch_event(&event),
-                runtime::Pending::Raw(event) => self.dispatch_raw_event(&event),
+                runtime::Pending::Ui(event) => self.dispatch_event(&event)?,
+                runtime::Pending::Raw(event) => self.dispatch_raw_event(&event)?,
             }
             brul_reactive::flush();
         }
-        tracing::error!(depth = EVENT_DEPTH, "event chain is too deep");
+        Err(RunError::EventDepth)
     }
 
     fn dispatch_capabilities<E>(
@@ -168,7 +169,7 @@ impl<T: Theme> Ui<T> {
         result
     }
 
-    fn dispatch_event(&self, event: &UiEvent) {
+    fn dispatch_event(&self, event: &UiEvent) -> Result<(), RunError> {
         let path = DispatchPath::new(&self.tree.borrow(), event.target);
         let kind = event.event.kind().dispatch_kind();
         let dispatch = self.dispatch_capabilities(
@@ -178,23 +179,25 @@ impl<T: Theme> Ui<T> {
             |hooks, context, event| (hooks.event)(context, event),
         );
         if dispatch.stops_scripts() {
-            return;
+            return Ok(());
         }
         for target in &path.handlers {
             if let Some(handler) = self.handler_index.get(&(*target, kind)) {
-                call(&handler.component, handler.call, arguments(event));
+                call(&handler.component, handler.call, arguments(event))?;
             }
         }
+        Ok(())
     }
 
-    fn close(&mut self) {
+    fn close(&mut self) -> Result<(), RunError> {
         match self
             .handler_index
             .get(&(EventTarget::Window, EventKind::Close))
         {
-            Some(handler) => call(&handler.component, handler.call, Vec::new()),
+            Some(handler) => call(&handler.component, handler.call, Vec::new())?,
             None => self.commands.borrow_mut().push(WindowCommand::Close),
         }
+        Ok(())
     }
 
     pub(crate) fn widget_component(&self, state: StateId) -> Option<ComponentHandle> {
@@ -206,16 +209,16 @@ impl<T: Theme> Ui<T> {
         state: StateId,
         event: &str,
         arguments: Vec<Value>,
-    ) -> bool {
+    ) -> Result<bool, RunError> {
         let Some(component) = self.widget_component(state) else {
-            return false;
+            return Ok(false);
         };
         let Some(function) = component.borrow().event_call(&FunctionName::from(event)) else {
-            return false;
+            return Ok(false);
         };
         let arguments = arguments.into_iter().map(Dyn::from).collect();
-        call(&component, function, arguments);
-        true
+        call(&component, function, arguments)?;
+        Ok(true)
     }
 
     fn take_commands(&mut self) -> Vec<WindowCommand> {
@@ -225,11 +228,11 @@ impl<T: Theme> Ui<T> {
         commands
     }
 
-    pub fn settle(&mut self) {
-        self.pump_events();
+    pub fn settle(&mut self) -> Result<(), RunError> {
+        self.pump_events()?;
         let requests = std::mem::take(&mut *self.requests.borrow_mut());
         if requests.is_empty() {
-            return;
+            return Ok(());
         }
         let mut pending = Pending::new(
             std::mem::take(&mut self.owners),
@@ -241,13 +244,14 @@ impl<T: Theme> Ui<T> {
         let mut changed = false;
         let theme = self.theme.map(Theme::name);
         for parent in requests {
-            changed |= pending.rebuild(parent, &self.tree, theme);
+            changed |= pending.rebuild(parent, &self.tree, theme)?;
         }
         let Pending { owners, staged, .. } = pending;
         self.owners = owners;
         if changed {
             self.rebind(staged);
         }
+        Ok(())
     }
 }
 

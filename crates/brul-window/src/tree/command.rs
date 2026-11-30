@@ -1,9 +1,12 @@
 use crate::surface::Surface;
-use crate::window::{TimerCommand, WindowCommand};
+use crate::window::{TimerCommand, WindowCommand, WindowError};
 
 use super::{Step, Timer, TreeApp};
 
-impl TreeApp {
+impl<E> TreeApp<E>
+where
+    E: From<WindowError> + std::fmt::Display + 'static,
+{
     pub(super) fn run_commands(
         &mut self,
         surface: &dyn Surface,
@@ -11,7 +14,6 @@ impl TreeApp {
     ) -> Step {
         for command in commands {
             match command {
-                WindowCommand::Exit => return Step::Exit,
                 WindowCommand::Close => return Step::Close,
                 WindowCommand::Open(key) => return Step::Open(*key),
                 WindowCommand::Drag => surface.drag(),

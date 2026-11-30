@@ -61,7 +61,7 @@ mod wry_backend {
     }
 
     fn op<T>(operation: &'static str, result: WryResult<T>) -> Result<T, PlatformError> {
-        result.map_err(|source| PlatformError::op(operation, source))
+        result.map_err(|error| PlatformError::webview(operation, error))
     }
 
     impl PlatformViewBackend for WryBackend {
@@ -109,7 +109,7 @@ mod wry_backend {
                 if let Err(source) = webview.focus_parent()
                     && failure.is_none()
                 {
-                    failure = Some(PlatformError::op("blur", source));
+                    failure = Some(PlatformError::webview("blur", source));
                 }
             }
             failure.map_or(Ok(()), Err)

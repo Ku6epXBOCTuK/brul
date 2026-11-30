@@ -21,6 +21,7 @@ brul-syntax = { workspace = true }
 brul-video = { workspace = true }
 brul-webview = { workspace = true }
 brul-window = { workspace = true }
+thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 

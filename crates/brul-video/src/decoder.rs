@@ -3,6 +3,7 @@ use std::io::BufReader;
 use std::path::Path;
 use std::time::Duration;
 
+use brul_codegen::runtime::ViewError;
 use image::AnimationDecoder;
 use thiserror::Error;
 
@@ -14,6 +15,16 @@ pub enum DecodeError {
     Image(#[from] image::ImageError),
     #[error("video source has no frames")]
     Empty,
+}
+
+impl From<DecodeError> for ViewError {
+    fn from(error: DecodeError) -> Self {
+        match error {
+            DecodeError::Io(error) => Self::DecodeIo(error),
+            DecodeError::Image(error) => Self::DecodeImage(error.to_string()),
+            DecodeError::Empty => Self::DecodeEmpty,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

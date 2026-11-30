@@ -109,29 +109,31 @@ fn window_error_keeps_the_stage_names_apart() {
         WindowError::InvalidPosition.to_string(),
         WindowError::NoSurfaceConfig.to_string(),
         WindowError::NoContent.to_string(),
-        WindowError::event_loop(std::io::Error::other("boom")).to_string(),
-        WindowError::window(std::io::Error::other("boom")).to_string(),
-        WindowError::gpu(std::io::Error::other("boom")).to_string(),
+        WindowError::from(winit::error::EventLoopError::ExitFailure(7)).to_string(),
+        WindowError::from(winit::error::CreateWindowError::PopupNotSupported).to_string(),
+        WindowError::from(raw_window_handle::HandleError::NotSupported).to_string(),
+        WindowError::Surface("boom".to_owned()).to_string(),
         WindowError::Platform(PlatformError::op("test", std::io::Error::other("boom"))).to_string(),
-        WindowError::app(std::io::Error::other("boom")).to_string(),
     ];
     let mut unique = messages.to_vec();
     unique.sort();
     unique.dedup();
 
     assert_eq!(unique.len(), messages.len());
-    assert_eq!(messages[5], "event loop: boom");
-    assert_eq!(messages[6], "window creation: boom");
-    assert_eq!(messages[7], "gpu: boom");
-    assert_eq!(messages[8], "platform view test: boom");
-    assert_eq!(messages[9], "boom");
+    assert_eq!(messages[5], "event loop: Exit Failure: 7");
+    assert_eq!(
+        messages[6],
+        "window creation: WindowType::Popup is not supported"
+    );
+    assert_eq!(messages[8], "software surface: boom");
+    assert_eq!(messages[9], "platform view test: boom");
 }
 
 #[test]
 fn a_failed_stage_keeps_its_cause() {
-    let error = WindowError::gpu(std::io::Error::other("boom"));
+    let error = WindowError::Platform(PlatformError::op("gpu", std::io::Error::other("boom")));
 
-    assert_eq!(error.to_string(), "gpu: boom");
+    assert_eq!(error.to_string(), "platform view gpu: boom");
     assert!(std::error::Error::source(&error).is_some());
 }
 

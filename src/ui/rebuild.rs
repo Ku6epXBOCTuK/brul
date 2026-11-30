@@ -10,7 +10,7 @@ use super::{ElementOwner, Registry};
 use crate::each::reconcile_each;
 use crate::{
     Build, BuildParts, Built, Clipboard, ComponentHandle, EventQueue, EventSink, Hooks, RowInfo,
-    Services, SharedStates, Structure,
+    RunError, Services, SharedStates, Structure, ViewError,
 };
 
 #[derive(Default)]
@@ -66,25 +66,19 @@ impl Pending {
         parent: WidgetId,
         tree: &Rc<RefCell<WidgetTree>>,
         theme: Option<&str>,
-    ) -> bool {
+    ) -> Result<bool, RunError> {
         let Some(structure) = self.by_parent.get(&parent).cloned() else {
-            return false;
+            return Ok(false);
         };
         if !tree.borrow().contains(parent) {
-            return false;
+            return Ok(false);
         }
         let old_rows = self
             .owners
             .structure_mut(parent)
             .map(|owner| std::mem::take(&mut owner.rows))
             .unwrap_or_default();
-        let Some(Rebuilt {
-            built,
-            rows,
-            structures,
-            capabilities,
-            components,
-        }) = rebuild_structure(
+        let rebuild_struct = rebuild_structure(
             &structure,
             theme,
             &old_rows,
@@ -92,15 +86,26 @@ impl Pending {
             self.event_sink.clone(),
             self.clipboard.clone(),
             self.queue.clone(),
-        )
-        else {
-            if structure.each
-                && let Some(owner) = self.owners.structure_mut(parent)
-            {
-                owner.rows = old_rows;
+        );
+
+        let rebuilt = match rebuild_struct {
+            Ok(rebuilt) => rebuilt,
+            Err(error) => {
+                if structure.each
+                    && let Some(owner) = self.owners.structure_mut(parent)
+                {
+                    owner.rows = old_rows;
+                }
+                return Err(error.into());
             }
-            return false;
         };
+        let Rebuilt {
+            built,
+            rows,
+            structures,
+            capabilities,
+            components,
+        } = rebuilt;
         let Built {
             widget,
             bindings,
@@ -126,7 +131,7 @@ impl Pending {
             .components
             .extend(components.into_iter().map(|component| (parent, component)));
         self.staged.rebuilt.push(parent);
-        true
+        Ok(true)
     }
 }
 
@@ -138,7 +143,7 @@ fn rebuild_structure(
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
     queue: EventQueue,
-) -> Option<Rebuilt> {
+) -> Result<Rebuilt, ViewError> {
     let component = Rc::clone(&structure.component);
     let previous = component.borrow().scope().clone();
     component.borrow_mut().set_scope(structure.scope.clone());
@@ -159,14 +164,8 @@ fn rebuild_structure(
         capabilities,
     } = build.finish();
     component.borrow_mut().set_scope(previous);
-    let (built, rows) = match rebuilt {
-        Ok(result) => result,
-        Err(message) => {
-            tracing::error!(%message, "view rebuild failed");
-            return None;
-        }
-    };
-    Some(Rebuilt {
+    let (built, rows) = rebuilt?;
+    Ok(Rebuilt {
         built,
         rows,
         structures,

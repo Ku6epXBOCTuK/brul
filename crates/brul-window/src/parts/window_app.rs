@@ -82,10 +82,8 @@ pub(crate) fn create_window(
         Some(placement) => attributes.with_position(placement),
         None => attributes,
     };
-    event_loop
-        .create_window(attributes)
-        .map(Arc::from)
-        .map_err(WindowError::window)
+    let window = event_loop.create_window(attributes)?;
+    Ok(Arc::from(window))
 }
 
 fn placement(event_loop: &dyn ActiveEventLoop, config: &WindowConfig) -> Option<Position> {

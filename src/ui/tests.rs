@@ -311,7 +311,7 @@ fn structure_rebuilds_when_its_value_changes() {
         .assign("shown", Value::Bool(true))
         .unwrap();
     brul_reactive::flush();
-    ui.settle();
+    ui.settle().expect("settle");
     assert_eq!(child_count(&ui, parent), 1);
 }
 

@@ -1,8 +1,11 @@
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use brul_window::{Waker, WindowKey};
 
-use crate::{StateId, Value};
+use crate::{RunError, StateId, Value};
+
+type Reply = SyncSender<Option<RunError>>;
 
 pub enum Message {
     Set(String, Value),
@@ -12,6 +15,10 @@ pub enum Message {
         state: StateId,
         event: String,
         arguments: Vec<Value>,
+    },
+    Tracked {
+        message: Box<Message>,
+        reply: Reply,
     },
 }
 
@@ -39,6 +46,42 @@ impl std::fmt::Debug for Message {
                 .field("event", event)
                 .field("arguments", arguments)
                 .finish(),
+            Self::Tracked { message, .. } => {
+                formatter.debug_tuple("Tracked").field(message).finish()
+            }
+        }
+    }
+}
+
+pub struct Receipt {
+    reply: Receiver<Option<RunError>>,
+    cached: Option<Option<RunError>>,
+}
+
+fn finish(received: Result<Option<RunError>, mpsc::RecvError>) -> Result<(), RunError> {
+    match received {
+        Ok(None) => Ok(()),
+        Ok(Some(error)) => Err(error),
+        Err(_) => Err(RunError::WorkerGone),
+    }
+}
+
+impl Receipt {
+    pub fn wait(mut self) -> Result<(), RunError> {
+        match self.cached.take() {
+            Some(result) => finish(Ok(result)),
+            None => finish(self.reply.recv()),
+        }
+    }
+
+    pub fn try_result(&mut self) -> Option<Result<(), RunError>> {
+        if let Some(result) = self.cached.take() {
+            return Some(finish(Ok(result)));
+        }
+        match self.reply.try_recv() {
+            Ok(result) => Some(finish(Ok(result))),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(RunError::WorkerGone)),
         }
     }
 }
@@ -92,6 +135,26 @@ impl Handle {
         self.push(Message::Call(function.to_owned(), arguments));
     }
 
+    pub fn try_set(&self, name: &str, value: impl Into<Value>) -> Receipt {
+        self.tracked(Message::Set(name.to_owned(), value.into()))
+    }
+
+    pub fn try_call(&self, function: &str, arguments: Vec<Value>) -> Receipt {
+        self.tracked(Message::Call(function.to_owned(), arguments))
+    }
+
+    fn tracked(&self, message: Message) -> Receipt {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.push(Message::Tracked {
+            message: Box::new(message),
+            reply,
+        });
+        Receipt {
+            reply: receiver,
+            cached: None,
+        }
+    }
+
     pub fn widget(&self, state: StateId, event: impl Into<String>, arguments: Vec<Value>) {
         self.push(Message::Widget {
             state,
@@ -127,12 +190,38 @@ mod tests {
 
     use brul_window::WindowKey;
 
-    use super::{Message, ScopedMessage, take};
+    use super::{Message, Receipt, RunError, ScopedMessage, mpsc, take};
 
     #[test]
     fn a_message_crosses_threads() {
         fn assert_send<T: Send>() {}
         assert_send::<ScopedMessage>();
+    }
+
+    #[test]
+    fn a_receipt_waits_for_one_result() {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        let mut receipt = Receipt {
+            reply: receiver,
+            cached: None,
+        };
+        assert!(receipt.try_result().is_none());
+        reply.send(None).expect("reply");
+        assert!(receipt.wait().is_ok());
+    }
+
+    #[test]
+    fn a_receipt_keeps_the_error_type() {
+        let (reply, receiver) = mpsc::sync_channel(1);
+        let mut receipt = Receipt {
+            reply: receiver,
+            cached: None,
+        };
+        reply.send(Some(RunError::EventDepth)).expect("reply");
+        assert!(matches!(
+            receipt.try_result(),
+            Some(Err(RunError::EventDepth))
+        ));
     }
 
     #[test]

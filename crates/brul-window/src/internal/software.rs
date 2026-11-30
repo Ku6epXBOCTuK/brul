@@ -86,9 +86,8 @@ pub(crate) struct SoftbufferPresenter {
 #[cfg(not(windows))]
 impl SoftbufferPresenter {
     fn new(window: &Arc<dyn Window>) -> Result<Self, WindowError> {
-        let context = Context::new(Arc::clone(window)).map_err(WindowError::window)?;
-        let surface =
-            BufferSurface::new(&context, Arc::clone(window)).map_err(WindowError::window)?;
+        let context = Context::new(Arc::clone(window))?;
+        let surface = BufferSurface::new(&context, Arc::clone(window))?;
         Ok(Self {
             _context: context,
             surface,

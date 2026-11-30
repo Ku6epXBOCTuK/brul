@@ -40,7 +40,7 @@ pub(super) fn an_unknown_key_is_an_error() {
         Err(error) => error,
     };
     assert!(
-        matches!(error, WindowError::Undeclared(WindowKey(7))),
+        matches!(error, crate::RunError::UnknownWindow(WindowKey(7))),
         "{error}"
     );
 }
@@ -69,7 +69,12 @@ pub(super) fn a_theme_request_reaches_every_open_window() {
         .borrow_mut()
         .call("setTheme", &[Value::String("light".into())])
         .expect("theme request");
-    assert!(runtime.dispatch(WindowKey(0), &[]).is_empty());
+    assert!(
+        runtime
+            .dispatch(WindowKey(0), &[])
+            .expect("dispatch")
+            .is_empty()
+    );
     for ui in runtime.uis.values() {
         assert_eq!(ui.theme(), Some(TestTheme::Light));
     }

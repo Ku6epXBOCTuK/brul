@@ -23,7 +23,9 @@ pub(super) fn a_handle_message_reaches_the_component() {
         .with(|slot| slot.borrow_mut().take())
         .expect("widget");
 
-    runtime.apply(vec![scoped(Message::Set("name".to_owned(), "live".into()))]);
+    runtime
+        .apply(vec![scoped(Message::Set("name".to_owned(), "live".into()))])
+        .expect("apply");
 
     let tree = &mut runtime.uis[&WindowKey(0)].tree.borrow_mut();
     assert!(!tree.set_text(id, "live".to_owned()));
@@ -57,10 +59,46 @@ pub(super) fn a_handle_call_runs_the_script_function() {
         .with(|slot| slot.borrow_mut().take())
         .expect("widget");
 
-    runtime.apply(vec![scoped(Message::Call("mark".to_owned(), Vec::new()))]);
+    runtime
+        .apply(vec![scoped(Message::Call("mark".to_owned(), Vec::new()))])
+        .expect("apply");
 
     let tree = &mut runtime.uis[&WindowKey(0)].tree.borrow_mut();
     assert!(!tree.set_text(id, "called".to_owned()));
+}
+
+#[test]
+pub(super) fn a_tracked_failure_reaches_the_producer_thread() {
+    let component = generated_component(NAMES, None, &[]).expect("component");
+    let mut runtime = Runtime::new(
+        vec![WindowDef {
+            name: "Only",
+            config: WindowConfig::default(),
+            view: seeded_view,
+        }],
+        component,
+        Rc::new(RefCell::new(Vec::new())),
+        ThemeChannel::new(None),
+        Vec::new(),
+        None,
+    );
+    let (reply, receiver) = std::sync::mpsc::sync_channel(1);
+    runtime
+        .apply(vec![ScopedMessage {
+            window: WindowKey(0),
+            message: Message::Tracked {
+                message: Box::new(Message::Set("missing".to_owned(), Value::Null)),
+                reply,
+            },
+        }])
+        .expect("apply");
+
+    let producer = std::thread::spawn(move || receiver.recv().expect("reply"));
+    let error = producer.join().expect("producer").expect("error");
+    assert!(matches!(
+        error,
+        RunError::Script(crate::Error::Undefined(name)) if name == "missing"
+    ));
 }
 
 pub(super) fn record_widget_event(
@@ -141,11 +179,13 @@ fn a_widget_event_reaches_the_state_owner() {
         .create(WindowKey(0), ColorScheme::Dark)
         .expect("window");
 
-    runtime.apply(vec![scoped(Message::Widget {
-        state: WIDGET_STATE,
-        event: "changed".to_owned(),
-        arguments: Vec::new(),
-    })]);
+    runtime
+        .apply(vec![scoped(Message::Widget {
+            state: WIDGET_STATE,
+            event: "changed".to_owned(),
+            arguments: Vec::new(),
+        })])
+        .expect("apply");
 
     assert_eq!(
         WIDGET_CALLS.with(|calls| calls.borrow().clone()),
@@ -171,10 +211,12 @@ fn a_handle_call_passes_arguments() {
         None,
     );
 
-    runtime.apply(vec![scoped(Message::Call(
-        "mark".to_owned(),
-        vec![Value::from("argument")],
-    ))]);
+    runtime
+        .apply(vec![scoped(Message::Call(
+            "mark".to_owned(),
+            vec![Value::from("argument")],
+        ))])
+        .expect("apply");
 
     assert_eq!(
         runtime.component.borrow().read("name"),
@@ -258,10 +300,12 @@ fn a_handle_call_targets_its_window() {
         .create(WindowKey(1), ColorScheme::Dark)
         .expect("other window");
 
-    runtime.apply(vec![ScopedMessage {
-        window: WindowKey(1),
-        message: Message::Call("hide".to_owned(), Vec::new()),
-    }]);
+    runtime
+        .apply(vec![ScopedMessage {
+            window: WindowKey(1),
+            message: Message::Call("hide".to_owned(), Vec::new()),
+        }])
+        .expect("apply");
 
     assert_eq!(
         *recorded.borrow(),
@@ -285,7 +329,9 @@ fn a_handle_set_carries_a_list() {
     );
     let rows = Value::Array(vec![Value::from(1.0), Value::from(2.0)].into());
 
-    runtime.apply(vec![scoped(Message::Set("name".to_owned(), rows.clone()))]);
+    runtime
+        .apply(vec![scoped(Message::Set("name".to_owned(), rows.clone()))])
+        .expect("apply");
 
     assert_eq!(runtime.component.borrow().read("name"), Ok(rows));
 }

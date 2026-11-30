@@ -22,14 +22,16 @@ pub(super) fn pointer_click_bubbles_from_leaf_to_root() {
         raw(text_id, RawEvent::press(5, 5, modifiers)),
         raw(child_id, RawEvent::press(5, 5, modifiers)),
         raw(root_id, RawEvent::press(5, 5, modifiers)),
-    ]);
+    ])
+    .expect("dispatch");
     assert!(seen().is_empty());
 
     ui.dispatch_raw(&[
         raw(text_id, RawEvent::release(5, 5, modifiers)),
         raw(child_id, RawEvent::release(5, 5, modifiers)),
         raw(root_id, RawEvent::release(5, 5, modifiers)),
-    ]);
+    ])
+    .expect("dispatch");
     assert_eq!(seen(), ["click", "click", "click"]);
     let tree = ui.tree.borrow();
     for id in [text_id, child_id, root_id] {
@@ -64,7 +66,8 @@ pub(super) fn pointer_press_moves_focus_and_blurs_the_previous_widget() {
     ui.dispatch_raw(&[raw(
         second_id,
         RawEvent::press(5, 25, KeyModifiers::default()),
-    )]);
+    )])
+    .expect("dispatch");
     assert_eq!(ui.tree.borrow().focused_id(), Some(second_id));
     assert_eq!(seen(), ["blur", "focus"]);
 
@@ -72,7 +75,8 @@ pub(super) fn pointer_press_moves_focus_and_blurs_the_previous_widget() {
     ui.dispatch_raw(&[raw(
         root_id,
         RawEvent::press(95, 95, KeyModifiers::default()),
-    )]);
+    )])
+    .expect("dispatch");
     assert_eq!(ui.tree.borrow().focused_id(), None);
     assert_eq!(seen(), ["blur"]);
 }
@@ -93,12 +97,14 @@ pub(super) fn pointer_press_and_drag_place_and_extend_the_caret() {
     );
 
     let modifiers = KeyModifiers::default();
-    ui.dispatch_raw(&[raw(id, RawEvent::press(60, 5, modifiers))]);
+    ui.dispatch_raw(&[raw(id, RawEvent::press(60, 5, modifiers))])
+        .expect("dispatch");
     let buffer = ui.tree.borrow().edit_buffer(id).expect("input");
     assert_eq!(buffer.caret().offset, 2);
     assert_eq!(buffer.selection().start.offset, 2);
 
-    ui.dispatch_raw(&[raw(id, RawEvent::pointer_move(0, 5, modifiers))]);
+    ui.dispatch_raw(&[raw(id, RawEvent::pointer_move(0, 5, modifiers))])
+        .expect("dispatch");
     let buffer = ui.tree.borrow().edit_buffer(id).expect("input");
     let selection = buffer.selection();
     assert_eq!((selection.start.offset, selection.end.offset), (0, 2));
@@ -118,10 +124,12 @@ pub(super) fn pointer_cancel_clears_pressed_without_clicking() {
         },
     );
 
-    ui.dispatch_raw(&[raw(id, RawEvent::press(5, 5, KeyModifiers::default()))]);
+    ui.dispatch_raw(&[raw(id, RawEvent::press(5, 5, KeyModifiers::default()))])
+        .expect("dispatch");
     assert!(ui.tree.borrow().pressed(id));
 
-    ui.dispatch_raw(&[raw(id, RawEvent::pointer_cancel())]);
+    ui.dispatch_raw(&[raw(id, RawEvent::pointer_cancel())])
+        .expect("dispatch");
     assert!(!ui.tree.borrow().pressed(id));
     assert!(seen().is_empty());
 }
@@ -140,9 +148,11 @@ pub(super) fn pointer_enter_and_leave_update_hover() {
         },
     );
 
-    ui.dispatch_raw(&[raw(id, RawEvent::pointer_enter())]);
+    ui.dispatch_raw(&[raw(id, RawEvent::pointer_enter())])
+        .expect("dispatch");
     assert!(ui.tree.borrow().hovered(id));
-    ui.dispatch_raw(&[raw(id, RawEvent::pointer_leave())]);
+    ui.dispatch_raw(&[raw(id, RawEvent::pointer_leave())])
+        .expect("dispatch");
     assert!(!ui.tree.borrow().hovered(id));
 }
 
@@ -173,7 +183,8 @@ pub(super) fn wheel_scrolls_the_nearest_scrollable_ancestor() {
         },
     );
 
-    ui.dispatch_raw(&[raw(first_id, RawEvent::wheel(40))]);
+    ui.dispatch_raw(&[raw(first_id, RawEvent::wheel(40))])
+        .expect("dispatch");
 
     {
         let mut tree = ui.tree.borrow_mut();
@@ -209,7 +220,8 @@ pub(super) fn wheel_inside_a_modal_does_not_scroll_the_content_below() {
         },
     );
 
-    ui.dispatch_raw(&[raw(card_id, RawEvent::wheel(40))]);
+    ui.dispatch_raw(&[raw(card_id, RawEvent::wheel(40))])
+        .expect("dispatch");
 
     let mut tree = ui.tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
@@ -232,7 +244,8 @@ pub(super) fn wheel_scrolls_the_root_when_root_scrolling_is_enabled() {
     );
     ui.tree.borrow_mut().set_root_scroll(true);
 
-    ui.dispatch_raw(&[raw(child_id, RawEvent::wheel(30))]);
+    ui.dispatch_raw(&[raw(child_id, RawEvent::wheel(30))])
+        .expect("dispatch");
 
     {
         let mut tree = ui.tree.borrow_mut();
@@ -305,7 +318,8 @@ pub(super) fn a_click_in_a_disabled_subtree_does_not_click() {
     ui.dispatch_raw(&[
         raw(root_id, RawEvent::press(5, 5, modifiers)),
         raw(root_id, RawEvent::release(5, 5, modifiers)),
-    ]);
+    ])
+    .expect("dispatch");
 
     assert_eq!(seen(), ["click"]);
 }
@@ -325,7 +339,8 @@ pub(super) fn an_inner_scroll_container_wins_over_the_root() {
     );
     ui.tree.borrow_mut().set_root_scroll(true);
 
-    ui.dispatch_raw(&[raw(first_id, RawEvent::wheel(40))]);
+    ui.dispatch_raw(&[raw(first_id, RawEvent::wheel(40))])
+        .expect("dispatch");
 
     ui.tree
         .borrow_mut()
@@ -358,7 +373,8 @@ pub(super) fn a_list_inside_a_modal_layer_still_scrolls() {
         },
     );
 
-    ui.dispatch_raw(&[raw(first_id, RawEvent::wheel(40))]);
+    ui.dispatch_raw(&[raw(first_id, RawEvent::wheel(40))])
+        .expect("dispatch");
 
     ui.tree
         .borrow_mut()
@@ -397,7 +413,8 @@ pub(super) fn wheel_reaches_content_through_a_plain_layer() {
         .hit(60, 60)
         .expect("hit")
         .map_or(EventTarget::Window, EventTarget::Widget);
-    ui.dispatch_raw(&[RawUiEvent::at(target, RawEvent::wheel(40))]);
+    ui.dispatch_raw(&[RawUiEvent::at(target, RawEvent::wheel(40))])
+        .expect("dispatch");
 
     ui.tree
         .borrow_mut()

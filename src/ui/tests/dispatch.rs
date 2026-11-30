@@ -56,7 +56,7 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
         Rc::new(RefCell::new(Vec::new())),
         false,
     );
-    ui.settle();
+    ui.settle().expect("settle");
     assert_eq!(component.borrow().read("seen"), Ok(Value::Bool(true)));
 }
 
@@ -71,7 +71,8 @@ pub(super) fn dispatch_calls_the_handler_of_the_widget() {
             set_ran,
         )]
     });
-    ui.dispatch(&[DispatchEvent::semantic(id, Event::click())]);
+    ui.dispatch(&[DispatchEvent::semantic(id, Event::click())])
+        .expect("dispatch");
     assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
 }
 
@@ -176,7 +177,7 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
         Rc::new(RefCell::new(Vec::new())),
         false,
     );
-    ui.settle();
+    ui.settle().expect("settle");
     let state = StateId::source("test", "seven").for_widget(id);
     let probe = ui
         .states
@@ -191,13 +192,14 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
         .value
         .set("second".to_owned());
     brul_reactive::flush();
-    ui.settle();
+    ui.settle().expect("settle");
     assert_eq!(
         probe.borrow().applied,
         ["first".to_owned(), "second".to_owned()]
     );
 
-    ui.dispatch(&[DispatchEvent::semantic(id, Event::click())]);
+    ui.dispatch(&[DispatchEvent::semantic(id, Event::click())])
+        .expect("dispatch");
     assert_eq!(component.borrow().read("ran"), Ok(Value::Bool(true)));
     assert_ne!(component.borrow().read("script"), Ok(Value::Bool(true)));
 
@@ -215,7 +217,8 @@ pub(super) fn dispatch_runs_the_first_of_two_handlers_of_a_widget() {
         ]
     });
 
-    ui.dispatch(&[DispatchEvent::semantic(id, Event::click())]);
+    ui.dispatch(&[DispatchEvent::semantic(id, Event::click())])
+        .expect("dispatch");
     assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
     assert_ne!(ui.component.borrow().read("off"), Ok(Value::Bool(true)));
 }
@@ -230,7 +233,8 @@ pub(super) fn dispatch_passes_the_key_code() {
         brul_gui::KeyPress::from("Enter"),
         brul_gui::KeyModifiers::default(),
     ))
-    .into()]);
+    .into()])
+        .expect("dispatch");
     let seen = ui.component.borrow().read("seen").expect("seen");
     assert_eq!(
         seen,
@@ -263,7 +267,8 @@ pub(super) fn dispatch_passes_a_key_to_the_widget_then_the_window() {
             brul_gui::KeyPress::from("Escape"),
             brul_gui::KeyModifiers::default(),
         ),
-    )]);
+    )])
+    .expect("dispatch");
     let seen = ui.component.borrow().read("seen").expect("seen");
     let Value::Object(object) = seen else {
         panic!("key event is not an object");
@@ -290,7 +295,8 @@ pub(super) fn dispatch_reaches_the_window_when_the_widget_is_gone() {
             brul_gui::KeyPress::from("Escape"),
             brul_gui::KeyModifiers::default(),
         ),
-    )]);
+    )])
+    .expect("dispatch");
 
     assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
 }
@@ -345,7 +351,8 @@ pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
             brul_gui::KeyModifiers::default(),
         ),
     )
-    .into()]);
+    .into()])
+        .expect("dispatch");
 
     let component = ui.component.borrow();
     assert_eq!(component.read("attach"), Ok(Value::Number(id.get() as f64)));
@@ -412,7 +419,8 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
             brul_gui::KeyModifiers::default(),
         ),
     )
-    .into()]);
+    .into()])
+        .expect("dispatch");
 
     let component = ui.component.borrow();
     assert_eq!(component.read("seen"), Ok(Value::Bool(true)));

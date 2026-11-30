@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::env::VarError;
-use std::error::Error;
 use std::process::{ExitCode, Termination};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -9,15 +8,15 @@ use std::sync::{Arc, Mutex};
 use brul_gui::{DispatchEvent, PlatformViewId};
 use brul_window::{
     Backend, ColorScheme, NoopPlatformBackendFactory, PlatformBackendFactory,
-    PlatformMessageHandler, PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowError,
-    WindowKey, WindowSpec, run_windows,
+    PlatformMessageHandler, PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowKey,
+    WindowSpec, run_windows,
 };
 
 use crate::handle::{Handle, Message, ScopedMessage, take};
 use crate::ui::{AssemblyParts, CommandHost, ThemeChannel};
 use crate::{
-    Build, BuildParts, Built, Component, ComponentHandle, EventQueue, EventSink, Host, Script,
-    Services, SharedStates, StateId, Theme, Ui, Value, ViewError, WindowConfig,
+    Build, BuildParts, Built, Component, ComponentHandle, EventQueue, EventSink, Host, RunError,
+    Script, Services, SharedStates, StateId, Theme, Ui, Value, ViewError, WindowConfig,
 };
 
 struct HandleSink(Handle);
@@ -54,7 +53,7 @@ pub fn run_generated<T: Theme>(
     theme: Option<T>,
     seeds: &[(&str, Value)],
     host: Option<Box<dyn Host>>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), RunError> {
     run_generated_with(windows, script, names, theme, seeds, host, |_| {})
 }
 
@@ -69,7 +68,7 @@ pub fn run_generated_with<T: Theme>(
     seeds: &[(&str, Value)],
     host: Option<Box<dyn Host>>,
     ready: impl FnOnce(Handle) + 'static,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), RunError> {
     run_generated_with_platform(
         windows,
         script,
@@ -166,7 +165,7 @@ impl<T: Theme> Example<T> {
         }
     }
 
-    fn try_run(self) -> Result<(), Box<dyn Error>> {
+    fn try_run(self) -> Result<(), RunError> {
         let backend = backend_override(std::env::var(EXAMPLE_BACKEND_ENV))?;
         let mut windows = self.windows;
         apply_backend(&mut windows, backend);
@@ -184,7 +183,7 @@ impl<T: Theme> Example<T> {
 
 pub struct ExampleExit {
     name: String,
-    result: Result<(), Box<dyn Error>>,
+    result: Result<(), RunError>,
 }
 
 impl Termination for ExampleExit {
@@ -199,7 +198,7 @@ impl Termination for ExampleExit {
     }
 }
 
-fn backend_override(value: Result<String, VarError>) -> Result<Option<Backend>, Box<dyn Error>> {
+fn backend_override(value: Result<String, VarError>) -> Result<Option<Backend>, RunError> {
     match value {
         Ok(value) => Ok(Some(value.parse::<Backend>()?)),
         Err(VarError::NotPresent) => Ok(None),
@@ -224,11 +223,11 @@ pub fn run_generated_with_platform<T: Theme>(
     seeds: &[(&str, Value)],
     host: Option<Box<dyn Host>>,
     options: PlatformRunOptions,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<(), RunError> {
     let PlatformRunOptions { factory, ready } = options;
     crate::logging::init();
     if windows.is_empty() {
-        return Err(std::io::Error::other("no window declarations").into());
+        return Err(RunError::NoWindows);
     }
     tracing::info!(
         windows = windows.len(),
@@ -277,18 +276,18 @@ pub fn run_generated_with_platform<T: Theme>(
         move || {
             let messages = take(&waking_queue);
             if !messages.is_empty() {
-                waking.borrow_mut().apply(messages);
+                waking.borrow_mut().apply(messages)?;
             }
+            Ok(())
         },
-    )?;
-    Ok(())
+    )
 }
 
 pub(crate) fn generated_component(
     names: &'static [&'static str],
     script: Option<Script>,
     seeds: &[(&str, Value)],
-) -> Result<ComponentHandle, Box<dyn std::error::Error>> {
+) -> Result<ComponentHandle, RunError> {
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
     component.borrow_mut().set_names(names);
     for (name, value) in seeds {
@@ -323,10 +322,10 @@ pub(crate) fn generated_built<T: Theme>(
     theme: Option<T>,
     seeds: &[(&str, Value)],
     script: Option<Script>,
-) -> Result<GeneratedBuilt, Box<dyn std::error::Error>> {
+) -> Result<GeneratedBuilt, RunError> {
     let component = generated_component(names, script, seeds)?;
     let mut build = Build::new(Services::default());
-    let built = view(theme, &mut build, &component).map_err(std::io::Error::other)?;
+    let built = view(theme, &mut build, &component)?;
     let BuildParts {
         queue, structures, ..
     } = build.finish();
@@ -354,7 +353,7 @@ impl<T: Theme> Runtime<T> {
         pending: Vec<WindowCommand>,
         sink: Option<Box<dyn CommandSink>>,
     ) -> Self {
-        let mut runtime = Self {
+        Self {
             defs,
             component,
             uis: HashMap::new(),
@@ -364,30 +363,28 @@ impl<T: Theme> Runtime<T> {
             sink,
             handle: None,
             platform: Arc::new(NoopPlatformBackendFactory),
-        };
-        runtime.apply_requests();
-        runtime
-    }
-
-    fn apply_requests(&mut self) {
-        for theme in self.theme.drain_requests() {
-            self.apply_theme(theme);
         }
     }
 
-    fn apply_theme(&mut self, theme: T) {
+    fn apply_requests(&mut self) -> Result<(), RunError> {
+        for theme in self.theme.drain_requests() {
+            self.apply_theme(theme)?;
+        }
+        Ok(())
+    }
+
+    fn apply_theme(&mut self, theme: T) -> Result<(), RunError> {
         tracing::info!(theme = theme.name(), "applying theme");
         self.theme.apply(theme);
         for ui in self.uis.values_mut() {
-            if let Err(error) = ui.set_theme(theme) {
-                tracing::error!(%error, "theme change failed");
-            }
+            ui.set_theme(theme)?;
         }
         self.component.borrow_mut().touch();
         brul_reactive::flush();
         for ui in self.uis.values_mut() {
-            ui.settle();
+            ui.settle()?;
         }
+        Ok(())
     }
 
     fn theme_for(&self, scheme: ColorScheme) -> Option<T> {
@@ -395,16 +392,16 @@ impl<T: Theme> Runtime<T> {
         self.theme.selection().resolve(system)
     }
 
-    fn create(&mut self, key: WindowKey, scheme: ColorScheme) -> Result<WindowSpec, WindowError> {
+    fn create(&mut self, key: WindowKey, scheme: ColorScheme) -> Result<WindowSpec, RunError> {
         let index = usize::try_from(key.0)
             .ok()
             .filter(|index| *index < self.defs.len())
-            .ok_or(WindowError::Undeclared(key))?;
+            .ok_or(RunError::UnknownWindow(key))?;
         let (config, view) = {
             let def = &self.defs[index];
             (def.config.clone(), def.view)
         };
-        self.apply_requests();
+        self.apply_requests()?;
         let theme = self.theme_for(scheme);
         let messages: PlatformMessageHandler = match self.handle.clone() {
             Some(handle) => Arc::new(move |id: PlatformViewId, body: String| {
@@ -424,12 +421,12 @@ impl<T: Theme> Runtime<T> {
                     if self.theme.follows_system() {
                         self.theme.set_system(previous);
                     }
-                    return Err(WindowError::app(error));
+                    return Err(error.into());
                 }
             }
             self.component.borrow_mut().touch();
             brul_reactive::flush();
-            ui.settle();
+            ui.settle()?;
             return Ok(WindowSpec {
                 config,
                 tree: Rc::clone(&ui.tree),
@@ -461,7 +458,7 @@ impl<T: Theme> Runtime<T> {
             },
             queue.clone(),
         );
-        let built = view(initial, &mut build, &self.component).map_err(WindowError::app)?;
+        let built = view(initial, &mut build, &self.component)?;
         let BuildParts {
             queue,
             structures,
@@ -493,11 +490,11 @@ impl<T: Theme> Runtime<T> {
                 if self.theme.follows_system() {
                     self.theme.set_system(initial);
                 }
-                return Err(WindowError::app(error));
+                return Err(error.into());
             }
         }
         let mut commands = std::mem::take(&mut self.pending);
-        commands.extend(ui.dispatch(&[]));
+        commands.extend(ui.dispatch(&[])?);
         let tree = Rc::clone(&ui.tree);
         self.uis.insert(key, ui);
         Ok(WindowSpec {
@@ -511,21 +508,24 @@ impl<T: Theme> Runtime<T> {
         })
     }
 
-    fn dispatch(&mut self, key: WindowKey, events: &[DispatchEvent]) -> Vec<WindowCommand> {
+    fn dispatch(
+        &mut self,
+        key: WindowKey,
+        events: &[DispatchEvent],
+    ) -> Result<Vec<WindowCommand>, RunError> {
         let Some(ui) = self.uis.get_mut(&key) else {
-            tracing::warn!(%key, "event for an unknown window");
-            return Vec::new();
+            return Err(RunError::UnknownWindow(key));
         };
         tracing::debug!(%key, events = events.len(), "dispatching events");
-        let mut commands = ui.dispatch(events);
+        let mut commands = ui.dispatch(events)?;
         brul_reactive::flush();
         for ui in self.uis.values_mut() {
-            ui.settle();
+            ui.settle()?;
         }
-        self.apply_requests();
+        self.apply_requests()?;
         commands.extend(std::mem::take(&mut *self.commands.borrow_mut()));
         tracing::debug!(%key, ?commands, "window commands");
-        commands
+        Ok(commands)
     }
 
     fn close(&mut self, key: WindowKey) {
@@ -533,59 +533,92 @@ impl<T: Theme> Runtime<T> {
         self.uis.remove(&key);
     }
 
-    fn apply(&mut self, messages: Vec<ScopedMessage>) {
+    fn apply(&mut self, messages: Vec<ScopedMessage>) -> Result<(), RunError> {
+        let mut failure = None;
         for scoped in messages {
             let window = scoped.window;
-            match scoped.message {
-                Message::Set(name, value) => {
-                    if let Err(error) = self.component.borrow_mut().assign(&name, value) {
-                        tracing::error!(%error, %name, "handle set failed");
-                    }
+            let (message, reply) = match scoped.message {
+                Message::Tracked { message, reply } => (*message, Some(reply)),
+                message => (message, None),
+            };
+            let error = self.apply_message(window, message);
+            match reply {
+                Some(reply) => {
+                    let _ = reply.send(error);
                 }
-                Message::Call(function, arguments) => {
-                    if let Err(error) = self
-                        .component
-                        .borrow_mut()
-                        .call_function(&function, arguments)
-                    {
-                        tracing::error!(%error, %function, "handle call failed");
-                    }
-                }
-                Message::Invoke(message) => {
-                    if let Err(error) = self.component.borrow_mut().call_typed(&*message) {
-                        tracing::error!(%error, "typed handle call failed");
-                    }
-                }
-                Message::Widget {
-                    state,
-                    event,
-                    arguments,
-                } => {
-                    let routed = self
-                        .uis
-                        .get(&window)
-                        .is_some_and(|ui| ui.call_widget_event(state, &event, arguments));
-                    if !routed {
-                        tracing::warn!(?state, %event, "widget event has no owner");
+                None => {
+                    if error.is_some() && failure.is_none() {
+                        failure = error;
                     }
                 }
             }
-            brul_reactive::flush();
-            for ui in self.uis.values_mut() {
-                ui.settle();
-            }
-            self.drain_commands(window);
+        }
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
     }
 
-    fn drain_commands(&mut self, window: WindowKey) {
-        self.apply_requests();
+    fn apply_message(&mut self, window: WindowKey, message: Message) -> Option<RunError> {
+        let result = self.perform_message(window, message);
+        brul_reactive::flush();
+        if let Err(error) = self.settle_all() {
+            return Some(error);
+        }
+        if let Err(error) = self.drain_commands(window) {
+            return Some(error);
+        }
+        result.err()
+    }
+
+    fn perform_message(&mut self, window: WindowKey, message: Message) -> Result<(), RunError> {
+        match message {
+            Message::Set(name, value) => {
+                self.component.borrow_mut().assign(&name, value)?;
+            }
+            Message::Call(function, arguments) => {
+                self.component
+                    .borrow_mut()
+                    .call_function(&function, arguments)?;
+            }
+            Message::Invoke(message) => {
+                self.component.borrow_mut().call_typed(&*message)?;
+            }
+            Message::Widget {
+                state,
+                event,
+                arguments,
+            } => {
+                let routed = self
+                    .uis
+                    .get(&window)
+                    .map(|ui| ui.call_widget_event(state, &event, arguments))
+                    .unwrap_or(Ok(false));
+                if !routed? {
+                    return Err(RunError::UnknownWidget(state));
+                }
+            }
+            Message::Tracked { message, .. } => self.perform_message(window, *message)?,
+        }
+        Ok(())
+    }
+
+    fn settle_all(&mut self) -> Result<(), RunError> {
+        for ui in self.uis.values_mut() {
+            ui.settle()?;
+        }
+        Ok(())
+    }
+
+    fn drain_commands(&mut self, window: WindowKey) -> Result<(), RunError> {
+        self.apply_requests()?;
         let commands = std::mem::take(&mut *self.commands.borrow_mut());
         if let Some(sink) = &self.sink {
             for command in commands {
                 sink.send(ScopedCommand { window, command });
             }
         }
+        Ok(())
     }
 }
 

@@ -8,7 +8,9 @@ use brul_gui::{KeyModifiers, KeyPress, RawEvent, RawUiEvent};
 use brul_window::WindowCommand;
 
 use crate::ui::AssemblyParts;
-use crate::{Build, BuildParts, Script, Services, Theme, Ui, WindowDef};
+use crate::{
+    Build, BuildParts, DispatchEvent, Error, RunError, Script, Services, Theme, Ui, WindowDef,
+};
 
 trait Generated {
     type Theme: Theme + FromStr;
@@ -17,6 +19,21 @@ trait Generated {
     fn windows() -> Vec<WindowDef<Self::Theme>>;
     fn names() -> &'static [&'static str];
     fn script() -> Option<Script>;
+}
+
+fn dispatch<T: Theme>(ui: &mut Ui<T>, events: &[DispatchEvent]) {
+    // NOTE: display fixtures use kit widgets whose script events have no handler.
+    match ui.dispatch(events) {
+        Ok(_) | Err(RunError::Script(Error::UnknownFunction(_))) => {}
+        Err(error) => panic!("dispatch: {error}"),
+    }
+}
+
+fn dispatch_raw<T: Theme>(ui: &mut Ui<T>, events: &[RawUiEvent]) {
+    match ui.dispatch_raw(events) {
+        Ok(_) | Err(RunError::Script(Error::UnknownFunction(_))) => {}
+        Err(error) => panic!("dispatch: {error}"),
+    }
 }
 
 fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_path: &str) {
@@ -54,8 +71,8 @@ fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_pa
         Rc::clone(&commands),
         true,
     );
-    ui.dispatch(&[]);
-    ui.settle();
+    ui.dispatch(&[]).expect("dispatch");
+    ui.settle().expect("settle");
 
     let mut display = Display::new(meta.size);
     ui.tree
@@ -76,8 +93,8 @@ fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_pa
                     .borrow_mut()
                     .pointer_raw_moved(*x, *y)
                     .expect("hover");
-                ui.dispatch(&events);
-                ui.settle();
+                dispatch(&mut ui, &events);
+                ui.settle().expect("settle");
             }
             Action::Press(x, y) => {
                 let events = ui
@@ -85,8 +102,8 @@ fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_pa
                     .borrow_mut()
                     .pointer_raw_down(*x, *y)
                     .expect("press");
-                ui.dispatch(&events);
-                ui.settle();
+                dispatch(&mut ui, &events);
+                ui.settle().expect("settle");
             }
             Action::Release(x, y) => {
                 let events = ui
@@ -94,21 +111,21 @@ fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_pa
                     .borrow_mut()
                     .pointer_raw_up(*x, *y)
                     .expect("release");
-                ui.dispatch(&events);
-                ui.settle();
+                dispatch(&mut ui, &events);
+                ui.settle().expect("settle");
             }
             Action::Leave => {
                 let events = ui.tree.borrow_mut().pointer_raw_leave();
-                ui.dispatch(&events);
-                ui.settle();
+                dispatch(&mut ui, &events);
+                ui.settle().expect("settle");
             }
             Action::Key(code) => {
                 let events = [RawUiEvent::window(RawEvent::key(
                     KeyPress::from(code.as_str()),
                     KeyModifiers::default(),
                 ))];
-                ui.dispatch_raw(&events);
-                ui.settle();
+                dispatch_raw(&mut ui, &events);
+                ui.settle().expect("settle");
             }
             Action::Advance(milliseconds) => {
                 ui.tree

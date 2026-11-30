@@ -13,8 +13,16 @@ pub enum ViewError {
         expected: &'static str,
         found: &'static str,
     },
-    #[error("{0}")]
-    Message(String),
+    #[error("cannot decode video source: {0}")]
+    DecodeIo(#[from] std::io::Error),
+    #[error("cannot decode video frame: {0}")]
+    DecodeImage(String),
+    #[error("video source has no frames")]
+    DecodeEmpty,
+    #[error("texture: {0}")]
+    Texture(#[from] brul_gui::TextureError),
+    #[error("unknown {target}: {value}")]
+    UnknownValue { target: &'static str, value: String },
 }
 
 impl ViewError {

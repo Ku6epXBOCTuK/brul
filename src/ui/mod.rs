@@ -18,7 +18,7 @@ use crate::Host;
 use crate::event::{arguments, call};
 use crate::{
     Built, ComponentHandle, Dispatch, Dyn, Event, EventKind, EventSink, FunctionName, Handler,
-    PropBinding, SharedStates, StateId, Structure, Theme, TimerRequest, Value, ViewError,
+    PropBinding, RunError, SharedStates, StateId, Structure, Theme, TimerRequest, Value, ViewError,
 };
 
 mod host;

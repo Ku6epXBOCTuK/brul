@@ -1,12 +1,15 @@
 use brul_gui::{Event, EventTarget, KeyCode, UiEvent};
 
-use crate::{ComponentHandle, Dyn, EventCall, Object};
+use crate::{ComponentHandle, Dyn, EventCall, Object, RunError};
 
-pub(crate) fn call(component: &ComponentHandle, function: EventCall, arguments: Vec<Dyn>) {
+pub(crate) fn call(
+    component: &ComponentHandle,
+    function: EventCall,
+    arguments: Vec<Dyn>,
+) -> Result<(), RunError> {
     tracing::debug!(arguments = arguments.len(), "calling script function");
-    if let Err(error) = function(&mut component.borrow_mut(), &arguments) {
-        tracing::error!(%error, "script function failed");
-    }
+    function(&mut component.borrow_mut(), &arguments)?;
+    Ok(())
 }
 
 pub(crate) fn arguments(event: &UiEvent) -> Vec<Dyn> {

@@ -288,7 +288,7 @@ fn assemble(widget: Widget, capabilities: Vec<Hooks>) -> Ui<TestTheme> {
         Rc::new(RefCell::new(Vec::new())),
         false,
     );
-    ui.settle();
+    ui.settle().expect("settle");
     SEEN.with(|seen| seen.borrow_mut().clear());
     ui
 }

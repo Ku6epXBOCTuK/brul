@@ -13,6 +13,7 @@ use winit::window::{
 
 use crate::input::{ImeEvent, Input, event_input, point, window_input};
 use crate::surface::Surface;
+use crate::window::WindowError;
 
 use super::{Step, TreeApp};
 
@@ -33,7 +34,10 @@ fn debug_events(tree: &brul_gui::WidgetTree, events: &[DispatchEvent]) -> String
         .join(", ")
 }
 
-impl TreeApp {
+impl<E> TreeApp<E>
+where
+    E: From<WindowError> + std::fmt::Display + 'static,
+{
     pub(crate) fn event(&mut self, window_id: WindowId, event: &WindowEvent) -> Step {
         let Some(window) = self
             .window
@@ -219,7 +223,7 @@ impl TreeApp {
     ) -> Step {
         match events {
             Ok(events) => self.dispatch_events(surface, events),
-            Err(error) => self.fail(error.into()),
+            Err(error) => self.fail(WindowError::Widgets(error).into()),
         }
     }
 
@@ -245,12 +249,12 @@ impl TreeApp {
             match (&event.event, view) {
                 (Event::Focus { .. }, Some(id)) => {
                     if let Err(error) = self.platform.focus(id) {
-                        return self.fail(error.into());
+                        return self.fail(WindowError::Platform(error).into());
                     }
                 }
                 (Event::Blur { .. }, Some(_)) => {
                     if let Err(error) = self.platform.blur() {
-                        return self.fail(error.into());
+                        return self.fail(WindowError::Platform(error).into());
                     }
                 }
                 _ => {}
@@ -287,7 +291,10 @@ impl TreeApp {
         );
         #[cfg(not(debug_assertions))]
         debug!(?events, "widget events");
-        let commands = (self.handler)(&events);
+        let commands = match (self.handler)(&events) {
+            Ok(commands) => commands,
+            Err(error) => return self.fail(error),
+        };
         debug!(?commands, "window commands");
         let step = self.run_commands(surface, &commands);
         brul_reactive::flush();

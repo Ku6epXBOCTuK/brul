@@ -18,7 +18,9 @@ use winit::event_loop::ControlFlow;
 use crate::input::Input;
 use crate::platform::{PlatformError, PlatformResult, PlatformViewBackend, PlatformViewBounds};
 use crate::surface::{Renderer, Surface, TestRenderer};
-use crate::window::{ColorScheme, TimerCommand, WindowCommand, WindowConfig, WindowKey};
+use crate::window::{
+    ColorScheme, TimerCommand, WindowCommand, WindowConfig, WindowError, WindowKey,
+};
 
 use super::{EventHandler, Step, Timer, TreeApp, wakeup_at};
 
@@ -175,7 +177,7 @@ fn the_initial_timers_are_started_at_launch() {
         commands(Vec::new()),
         Rc::new(Cell::new(None)),
         vec![
-            WindowCommand::Exit,
+            WindowCommand::Show,
             WindowCommand::Timer(TimerCommand::Start {
                 id: brul_ident::TimerId::new(1),
                 owner: TimerOwner::new(0),
@@ -188,10 +190,42 @@ fn the_initial_timers_are_started_at_launch() {
     );
 
     assert_eq!(app.timers.len(), 1);
-    assert_eq!(app.initial, vec![WindowCommand::Exit]);
+    assert_eq!(app.initial, vec![WindowCommand::Show]);
 }
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct AppError(&'static str);
+
+impl From<WindowError> for AppError {
+    fn from(_: WindowError) -> Self {
+        Self("window")
+    }
+}
+
+#[test]
+fn a_handler_failure_is_reported_with_the_app_error_type() {
+    let surface = FakeSurface::new(1.0);
+    let error = Rc::new(Cell::new(None));
+    let mut app = super::tree_app(
+        WindowConfig::default(),
+        Rc::new(RefCell::new(WidgetTree::new(Widget::text("")))),
+        None,
+        Box::new(|_| Err(AppError("handler"))),
+        Rc::clone(&error),
+        Vec::new(),
+        None,
+    );
+
+    let events = vec![DispatchEvent::from(RawUiEvent::window(RawEvent::drag(
+        0, 0,
+    )))];
+    assert_eq!(app.dispatch(&surface, Ok(events)), Step::Exit);
+    assert!(matches!(error.take(), Some(AppError("handler"))));
+}
+
 fn commands(commands: Vec<WindowCommand>) -> EventHandler {
-    Box::new(move |_| commands.clone())
+    Box::new(move |_| Ok(commands.clone()))
 }
 
 fn cursor_app(cursor: Cursor) -> (TreeApp, FakeSurface) {
@@ -337,19 +371,6 @@ fn a_close_request_waits_for_the_handler() {
         app.dispatch_events(&surface, vec![UiEvent::window(Event::close()).into()]),
         Step::Close
     );
-}
-
-#[test]
-fn the_exit_command_finishes_the_loop() {
-    let surface = FakeSurface::new(1.0);
-    let mut app = tree_app(commands(vec![WindowCommand::Exit]));
-    let widget = Widget::text("x").id();
-
-    let step = app.dispatch_events(
-        &surface,
-        vec![RawUiEvent::widget(widget, RawEvent::press(0, 0, KeyModifiers::default())).into()],
-    );
-    assert_eq!(step, Step::Exit);
 }
 
 #[test]

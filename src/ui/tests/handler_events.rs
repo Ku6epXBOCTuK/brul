@@ -145,6 +145,7 @@ pub(super) fn a_close_handler_keeps_the_window_open() {
 
     assert!(
         ui.dispatch(&[UiEvent::window(Event::close()).into()])
+            .expect("dispatch")
             .is_empty()
     );
     assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
@@ -156,7 +157,8 @@ pub(super) fn a_close_without_a_handler_closes_the_window() {
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
 
     assert_eq!(
-        ui.dispatch(&[UiEvent::window(Event::close()).into()]),
+        ui.dispatch(&[UiEvent::window(Event::close()).into()])
+            .expect("dispatch"),
         vec![WindowCommand::Close]
     );
 }

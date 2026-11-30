@@ -71,11 +71,9 @@ pub(crate) struct LayeredSurface {
 
 impl LayeredSurface {
     pub(crate) fn new(window: &Arc<dyn Window>) -> Result<Self, WindowError> {
-        let raw = window.window_handle().map_err(WindowError::window)?;
+        let raw = window.window_handle()?;
         let RawWindowHandle::Win32(handle) = raw.as_raw() else {
-            return Err(WindowError::app(std::io::Error::other(
-                "not a Win32 window",
-            )));
+            return Err(WindowError::Surface("not a Win32 window".to_owned()));
         };
         // NOTE: the Win32 handle stays valid for the lifetime of the winit window,
         // which outlives this presenter.
@@ -85,12 +83,12 @@ impl LayeredSurface {
         unsafe {
             let screen_dc = GetDC(Some(hwnd));
             if screen_dc.is_invalid() {
-                return Err(WindowError::window(WinError::from_thread()));
+                return Err(WindowError::Surface(WinError::from_thread().to_string()));
             }
             let mem_dc = CreateCompatibleDC(Some(screen_dc));
             if mem_dc.is_invalid() {
                 ReleaseDC(Some(hwnd), screen_dc);
-                return Err(WindowError::window(WinError::from_thread()));
+                return Err(WindowError::Surface(WinError::from_thread().to_string()));
             }
             apply_layered_style(hwnd);
             LAYERED.with(|registered| registered.borrow_mut().push(handle.hwnd.get()));

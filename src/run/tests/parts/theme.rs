@@ -30,7 +30,7 @@ pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
         .borrow_mut()
         .call("setTheme", &[Value::String("light".into())])
         .expect("theme command");
-    runtime.dispatch(WindowKey(0), &[]);
+    runtime.dispatch(WindowKey(0), &[]).expect("dispatch");
     assert_eq!(
         SEEN.with(|seen| seen.borrow().last().cloned()),
         Some("light".to_owned())
@@ -81,7 +81,7 @@ pub(super) fn an_unknown_theme_keeps_the_shown_theme_and_the_next_window() {
             .call("setTheme", &[Value::String("bogus".into())]),
         Err(crate::Error::UnknownTheme("bogus".to_owned()))
     );
-    runtime.dispatch(WindowKey(0), &[]);
+    runtime.dispatch(WindowKey(0), &[]).expect("dispatch");
     assert_eq!(
         SEEN.with(|seen| seen.borrow().last().cloned()),
         Some("dark".to_owned())

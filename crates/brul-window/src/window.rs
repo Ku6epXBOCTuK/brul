@@ -223,41 +223,36 @@ pub enum WindowError {
     #[error("{0} is not declared")]
     Undeclared(WindowKey),
     #[error("event loop: {0}")]
-    EventLoop(#[source] Box<dyn std::error::Error>),
+    EventLoop(#[from] winit::error::EventLoopError),
     #[error("window creation: {0}")]
-    Window(#[source] Box<dyn std::error::Error>),
-    #[error("gpu: {0}")]
-    Gpu(#[source] Box<dyn std::error::Error>),
+    Window(#[from] winit::error::CreateWindowError),
+    #[error("window handle: {0}")]
+    Handle(#[from] raw_window_handle::HandleError),
+    #[error("software surface: {0}")]
+    Surface(String),
+    #[error("gpu adapter: {0}")]
+    GpuAdapter(#[from] wgpu::RequestAdapterError),
+    #[error("gpu surface: {0}")]
+    GpuSurface(#[from] wgpu::CreateSurfaceError),
+    #[error("gpu device: {0}")]
+    GpuDevice(#[from] wgpu::RequestDeviceError),
     #[error(transparent)]
     Platform(#[from] PlatformError),
     #[error("widgets: {0}")]
     Widgets(#[from] brul_gui::WidgetError),
-    #[error("{0}")]
-    App(#[source] Box<dyn std::error::Error>),
 }
 
-impl WindowError {
-    pub fn app(error: impl std::error::Error + 'static) -> Self {
-        Self::App(Box::new(error))
-    }
-
-    pub(crate) fn event_loop(error: impl std::error::Error + 'static) -> Self {
-        Self::EventLoop(Box::new(error))
-    }
-
-    pub(crate) fn window(error: impl std::error::Error + 'static) -> Self {
-        Self::Window(Box::new(error))
-    }
-
-    pub(crate) fn gpu(error: impl std::error::Error + 'static) -> Self {
-        Self::Gpu(Box::new(error))
+#[cfg(not(windows))]
+impl From<softbuffer::SoftBufferError> for WindowError {
+    fn from(error: softbuffer::SoftBufferError) -> Self {
+        Self::Surface(error.to_string())
     }
 }
 
 pub fn run(config: WindowConfig) -> Result<(), WindowError> {
     crate::perf::start();
     config.validate()?;
-    let event_loop = EventLoop::new().map_err(WindowError::event_loop)?;
+    let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Wait);
 
     let error = Rc::new(Cell::new(None));
@@ -268,12 +263,12 @@ pub fn run(config: WindowConfig) -> Result<(), WindowError> {
         error: Rc::clone(&error),
         revealed: false,
     };
-    let result = event_loop.run_app(app);
+    event_loop.run_app(app)?;
 
     if let Some(error) = error.take() {
         return Err(error);
     }
-    result.map_err(WindowError::event_loop)
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -293,7 +288,6 @@ pub enum TimerCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowCommand {
-    Exit,
     Close,
     Open(WindowKey),
     Drag,
@@ -317,11 +311,11 @@ pub fn run_tree_themed(
     config: WindowConfig,
     initial: Vec<WindowCommand>,
     mut build: impl FnMut(ColorScheme) -> Rc<RefCell<WidgetTree>> + 'static,
-    handler: impl FnMut(&[DispatchEvent]) -> Vec<WindowCommand> + 'static,
+    mut handler: impl FnMut(&[DispatchEvent]) -> Vec<WindowCommand> + 'static,
 ) -> Result<(), WindowError> {
     crate::perf::start();
     config.validate()?;
-    let event_loop = EventLoop::new().map_err(WindowError::event_loop)?;
+    let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Wait);
 
     let error = Rc::new(Cell::new(None));
@@ -330,27 +324,30 @@ pub fn run_tree_themed(
         config,
         tree,
         Some(Box::new(build)),
-        Box::new(handler),
+        Box::new(move |events| Ok(handler(events))),
         Rc::clone(&error),
         initial,
         None,
     );
-    let result = event_loop.run_app(app);
+    event_loop.run_app(app)?;
 
     if let Some(error) = error.take() {
         return Err(error);
     }
-    result.map_err(WindowError::event_loop)
+    Ok(())
 }
 
-pub fn run_windows(
+pub fn run_windows<E>(
     initial: WindowKey,
-    create: impl FnMut(WindowKey, ColorScheme) -> Result<WindowSpec, WindowError> + 'static,
-    handler: impl FnMut(WindowKey, &[DispatchEvent]) -> Vec<WindowCommand> + 'static,
+    create: impl FnMut(WindowKey, ColorScheme) -> Result<WindowSpec, E> + 'static,
+    handler: impl FnMut(WindowKey, &[DispatchEvent]) -> Result<Vec<WindowCommand>, E> + 'static,
     closed: impl FnMut(WindowKey) + 'static,
     ready: impl FnOnce(Waker) + 'static,
-    wake: impl FnMut() + 'static,
-) -> Result<(), WindowError> {
+    wake: impl FnMut() -> Result<(), E> + 'static,
+) -> Result<(), E>
+where
+    E: From<WindowError> + std::fmt::Display + 'static,
+{
     crate::perf::start();
     crate::windows::run(initial, create, handler, closed, ready, wake)
 }

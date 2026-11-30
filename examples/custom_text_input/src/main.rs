@@ -22,7 +22,10 @@ impl std::str::FromStr for Mode {
             "mask" => Ok(Self::Mask),
             "reverse" => Ok(Self::Reverse),
             "digest" => Ok(Self::Digest),
-            other => Err(ViewError::Message(format!("unknown input mode '{other}'"))),
+            other => Err(ViewError::UnknownValue {
+                target: "input mode",
+                value: other.to_owned(),
+            }),
         }
     }
 }

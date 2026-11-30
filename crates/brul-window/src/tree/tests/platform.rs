@@ -238,7 +238,7 @@ fn a_focused_platform_view_swallows_keyboard_input() {
         record
             .borrow_mut()
             .extend(events.iter().map(|event| format!("{event:?}")));
-        Vec::new()
+        Ok(Vec::new())
     });
     seen.borrow_mut().clear();
 

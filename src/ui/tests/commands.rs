@@ -266,7 +266,8 @@ pub(super) fn every_from_a_handler_is_scheduled_without_an_app_host() {
     let component = component_with(&[]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
     assert_eq!(
-        ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(0), "schedule".into())).into()]),
+        ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(0), "schedule".into())).into()])
+            .expect("dispatch"),
         vec![WindowCommand::Timer(TimerCommand::Start {
             id: brul_ident::TimerId::new(0),
             owner: TimerOwner::new(0),
@@ -287,6 +288,7 @@ pub(super) fn dispatch_ignores_events_without_a_handler() {
             RawUiEvent::widget(id, brul_gui::RawEvent::drag(0, 0)).into(),
             DispatchEvent::semantic(other, Event::click()),
         ])
+        .expect("dispatch")
         .is_empty()
     );
     assert!(ui.component.borrow().read("ran").is_err());
@@ -296,8 +298,36 @@ pub(super) fn dispatch_ignores_events_without_a_handler() {
 pub(super) fn dispatch_returns_commands_it_cannot_handle() {
     let component = component_with(&[]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
-    ui.commands.borrow_mut().push(WindowCommand::Exit);
-    assert_eq!(ui.dispatch(&[]), vec![WindowCommand::Exit]);
+    ui.commands.borrow_mut().push(WindowCommand::Focus);
+    assert_eq!(
+        ui.dispatch(&[]).expect("dispatch"),
+        vec![WindowCommand::Focus]
+    );
+}
+
+#[test]
+pub(super) fn a_failing_handler_reaches_the_caller_as_a_typed_error() {
+    fn failing_click(_: &mut Component, _: &[Dyn]) -> Result<Dyn, Error> {
+        Err(Error::UnknownFunction("boom".to_owned()))
+    }
+
+    let component = component_with(&[]);
+    let (id, mut ui) = dispatching(&component, Widget::text(""), |_| {
+        vec![Handler::new(
+            &component,
+            None,
+            EventKind::Click,
+            failing_click,
+        )]
+    });
+
+    let error = ui
+        .dispatch(&[DispatchEvent::semantic(id, Event::click())])
+        .expect_err("handler failed");
+    assert!(matches!(
+        error,
+        crate::RunError::Script(Error::UnknownFunction(name)) if name == "boom"
+    ));
 }
 
 #[test]
@@ -309,7 +339,7 @@ pub(super) fn a_theme_request_is_not_a_window_command() {
         .borrow_mut()
         .call("setTheme", &[Value::String("dark".into())])
         .expect("theme request");
-    assert!(ui.dispatch(&[]).is_empty());
+    assert!(ui.dispatch(&[]).expect("dispatch").is_empty());
     assert_eq!(ui.theme, None);
 }
 

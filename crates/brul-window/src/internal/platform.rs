@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::sync::Arc;
 
 use brul_gui::{PlatformViewId, WidgetKind, WidgetSnapshot};
@@ -9,22 +10,38 @@ use crate::window::WindowError;
 
 #[derive(Debug, Error)]
 #[non_exhaustive]
+pub enum PlatformCause {
+    #[error("web view: {0}")]
+    WebView(String),
+    #[error("{0}")]
+    Other(String),
+}
+
+#[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum PlatformError {
-    #[error("platform view {operation}: {source}")]
+    #[error("platform view {operation}: {cause}")]
     Op {
         operation: &'static str,
         #[source]
-        source: Box<dyn std::error::Error>,
+        cause: PlatformCause,
     },
     #[error("platform view {0:?} is missing")]
     Missing(PlatformViewId),
 }
 
 impl PlatformError {
-    pub fn op(operation: &'static str, source: impl std::error::Error + 'static) -> Self {
+    pub fn op(operation: &'static str, cause: impl fmt::Display) -> Self {
         Self::Op {
             operation,
-            source: Box::new(source),
+            cause: PlatformCause::Other(cause.to_string()),
+        }
+    }
+
+    pub fn webview(operation: &'static str, cause: impl fmt::Display) -> Self {
+        Self::Op {
+            operation,
+            cause: PlatformCause::WebView(cause.to_string()),
         }
     }
 }

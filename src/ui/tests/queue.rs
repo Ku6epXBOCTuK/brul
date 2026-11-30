@@ -55,11 +55,11 @@ fn an_event_queued_by_one_ui_is_not_delivered_to_another() {
     );
     capability.emit_event(UiEvent::window(Event::click()));
 
-    ui_a.dispatch(&[key_event()]);
+    ui_a.dispatch(&[key_event()]).expect("dispatch");
     assert_ne!(component_a.borrow().read("ran"), Ok(Value::Bool(true)));
     assert_ne!(component_b.borrow().read("ran"), Ok(Value::Bool(true)));
 
-    ui_b.settle();
+    ui_b.settle().expect("settle");
     assert_ne!(component_a.borrow().read("ran"), Ok(Value::Bool(true)));
     assert_eq!(component_b.borrow().read("ran"), Ok(Value::Bool(true)));
 }

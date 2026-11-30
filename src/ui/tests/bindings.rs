@@ -18,7 +18,7 @@ pub(super) fn the_effect_of_a_removed_branch_dies_with_its_widget() {
         .assign("shown", Value::Bool(true))
         .unwrap();
     brul_reactive::flush();
-    ui.settle();
+    ui.settle().expect("settle");
     assert_eq!(brul_reactive::live_nodes(), assembled + 1);
 
     ui.component
@@ -26,7 +26,7 @@ pub(super) fn the_effect_of_a_removed_branch_dies_with_its_widget() {
         .assign("shown", Value::Bool(false))
         .unwrap();
     brul_reactive::flush();
-    ui.settle();
+    ui.settle().expect("settle");
     assert_eq!(brul_reactive::live_nodes(), assembled);
 }
 

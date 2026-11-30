@@ -103,15 +103,17 @@ fn a_key_closes_only_the_window_that_received_it() {
         .create(WindowKey(1), ColorScheme::Dark)
         .expect("settings");
 
-    let commands = runtime.dispatch(
-        WindowKey(1),
-        &[DispatchEvent::Semantic(brul_gui::UiEvent::window(
-            Event::key(
-                brul_gui::KeyPress::from("Escape"),
-                brul_gui::KeyModifiers::default(),
-            ),
-        ))],
-    );
+    let commands = runtime
+        .dispatch(
+            WindowKey(1),
+            &[DispatchEvent::Semantic(brul_gui::UiEvent::window(
+                Event::key(
+                    brul_gui::KeyPress::from("Escape"),
+                    brul_gui::KeyModifiers::default(),
+                ),
+            ))],
+        )
+        .expect("dispatch");
 
     assert_eq!(commands, vec![WindowCommand::Close]);
     assert!(runtime.uis.contains_key(&WindowKey(0)));

@@ -30,16 +30,14 @@ pub fn view(
 ) -> Result<Built, ViewError> {
     let source = component.borrow_mut().seed::<String>("source", POSITION)?;
     let playing = component.borrow_mut().seed::<bool>("playing", POSITION)?;
-    let (decoder, first) =
-        decoder(&source).map_err(|error| ViewError::Message(error.to_string()))?;
+    let (decoder, first) = decoder(&source)?;
     let sink = build.event_sink();
     let id = build.state_id();
     let player = build.state(id, component, || Player::new(id, decoder, first, sink));
     player.set_playing(playing);
     let width = player.width();
     let height = player.height();
-    let texture = Texture::external(width, height, player.clone())
-        .map_err(|error| ViewError::Message(error.to_string()))?;
+    let texture = Texture::external(width, height, player.clone())?;
     Ok(Built {
         widget: Widget::image(texture),
         bindings: Vec::new(),

@@ -32,7 +32,8 @@ use timer::earliest;
 
 pub(crate) use timer::{Timer, cancel, due, wakeup_at};
 
-type EventHandler = Box<dyn FnMut(&[DispatchEvent]) -> Vec<WindowCommand>>;
+type EventHandler<E = WindowError> =
+    Box<dyn FnMut(&[DispatchEvent]) -> Result<Vec<WindowCommand>, E>>;
 type TreeBuilder = Box<dyn FnMut(ColorScheme) -> Rc<RefCell<WidgetTree>>>;
 
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
@@ -45,11 +46,11 @@ pub(crate) enum Step {
     Exit,
 }
 
-pub(crate) struct TreeApp {
+pub(crate) struct TreeApp<E = WindowError> {
     config: WindowConfig,
     tree: Rc<RefCell<WidgetTree>>,
     build: Option<TreeBuilder>,
-    handler: EventHandler,
+    handler: EventHandler<E>,
     // NOTE: child platform windows must drop before their parent window
     platform: PlatformViews,
     platform_factory: Option<Arc<dyn PlatformBackendFactory>>,
@@ -57,7 +58,7 @@ pub(crate) struct TreeApp {
     window: Option<Arc<dyn Window>>,
     renderer: Option<Renderer>,
     engine: Option<TextEngine>,
-    error: Rc<Cell<Option<WindowError>>>,
+    error: Rc<Cell<Option<E>>>,
     pub(crate) timers: Vec<Timer>,
     cursor: (i32, i32),
     shown_cursor: Cursor,
@@ -75,7 +76,10 @@ pub(crate) struct TreeApp {
     frames: u32,
 }
 
-impl ApplicationHandler for TreeApp {
+impl<E> ApplicationHandler for TreeApp<E>
+where
+    E: From<WindowError> + std::fmt::Display + 'static,
+{
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         let step = self.open(event_loop, None);
         self.finish(event_loop, step);
@@ -98,15 +102,18 @@ impl ApplicationHandler for TreeApp {
     }
 }
 
-pub(crate) fn tree_app(
+pub(crate) fn tree_app<E>(
     config: WindowConfig,
     tree: Rc<RefCell<WidgetTree>>,
     build: Option<TreeBuilder>,
-    handler: EventHandler,
-    error: Rc<Cell<Option<WindowError>>>,
+    handler: EventHandler<E>,
+    error: Rc<Cell<Option<E>>>,
     initial: Vec<WindowCommand>,
     platform: Option<PlatformSpec>,
-) -> TreeApp {
+) -> TreeApp<E>
+where
+    E: From<WindowError> + std::fmt::Display + 'static,
+{
     let (platform_factory, platform_messages): (
         Option<Arc<dyn PlatformBackendFactory>>,
         PlatformMessageHandler,
@@ -148,7 +155,10 @@ pub(crate) fn tree_app(
     app
 }
 
-impl TreeApp {
+impl<E> TreeApp<E>
+where
+    E: From<WindowError> + std::fmt::Display + 'static,
+{
     pub(crate) fn open(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
@@ -160,25 +170,25 @@ impl TreeApp {
 
         let window = match create_window(event_loop, &self.config) {
             Ok(window) => window,
-            Err(error) => return self.fail(error),
+            Err(error) => return self.fail(error.into()),
         };
         if let Some(factory) = &self.platform_factory {
             let handle = match window.window_handle() {
                 Ok(handle) => handle,
-                Err(error) => return self.fail(WindowError::window(error)),
+                Err(error) => return self.fail(WindowError::Handle(error).into()),
             };
             let platform_window = PlatformWindow::new(handle);
             let backend =
                 match factory.create(&platform_window, Arc::clone(&self.platform_messages)) {
                     Ok(backend) => backend,
-                    Err(error) => return self.fail(error.into()),
+                    Err(error) => return self.fail(WindowError::Platform(error).into()),
                 };
             self.platform.set_backend(backend);
         }
         let renderer = match create_renderer(self.config.backend, &window, self.config.transparent)
         {
             Ok(renderer) => renderer,
-            Err(error) => return self.fail(error),
+            Err(error) => return self.fail(error.into()),
         };
         self.tree = match tree {
             Some(tree) => tree,
@@ -188,7 +198,7 @@ impl TreeApp {
                     build(scheme)
                 }
                 None => {
-                    return self.fail(WindowError::NoContent);
+                    return self.fail(WindowError::NoContent.into());
                 }
             },
         };
@@ -203,7 +213,7 @@ impl TreeApp {
                 .borrow_mut()
                 .layout(&mut engine, viewport, window.scale_factor() as f32);
         if let Err(error) = layout {
-            return self.fail(error.into());
+            return self.fail(WindowError::Widgets(error).into());
         }
 
         self.window = Some(Arc::clone(&window));
@@ -304,7 +314,7 @@ impl TreeApp {
         std::mem::take(&mut self.paste)
     }
 
-    fn fail(&mut self, error: WindowError) -> Step {
+    fn fail(&mut self, error: E) -> Step {
         error!(%error, "window failed");
         self.error.set(Some(error));
         Step::Exit

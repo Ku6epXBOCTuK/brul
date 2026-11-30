@@ -6,11 +6,14 @@ use brul_gui::{Dirty, Size, WidgetTree};
 use tracing::{debug, info, trace, warn};
 
 use crate::surface::{FrameInfo, Surface};
-use crate::window::ColorScheme;
+use crate::window::{ColorScheme, WindowError};
 
 use super::{Step, TreeApp};
 
-impl TreeApp {
+impl<E> TreeApp<E>
+where
+    E: From<WindowError> + std::fmt::Display + 'static,
+{
     pub(super) fn change_theme(&mut self, surface: &dyn Surface, scheme: ColorScheme) -> Step {
         let Some(build) = self.build.as_mut() else {
             return Step::Continue;
@@ -51,7 +54,7 @@ impl TreeApp {
             None => Ok(()),
         };
         if let Err(error) = layout {
-            return self.fail(error.into());
+            return self.fail(WindowError::Widgets(error).into());
         }
         self.presented = false;
         surface.redraw();
@@ -62,7 +65,7 @@ impl TreeApp {
         brul_reactive::flush();
         match self.render_frame(surface) {
             Ok(()) => Step::Continue,
-            Err(error) => self.fail(error),
+            Err(error) => self.fail(error.into()),
         }
     }
 

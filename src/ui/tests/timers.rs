@@ -20,7 +20,8 @@ pub(super) fn a_handler_event_runs_after_the_handler_returns() {
         queue,
     );
 
-    ui.dispatch(&[DispatchEvent::semantic(click, Event::click())]);
+    ui.dispatch(&[DispatchEvent::semantic(click, Event::click())])
+        .expect("dispatch");
 
     assert_eq!(
         ui.component.borrow().read("label"),
@@ -123,7 +124,8 @@ pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
         })]
     );
     let child = Rc::clone(&ui.components[1].component);
-    ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(1), "child_tick".into())).into()]);
+    ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(1), "child_tick".into())).into()])
+        .expect("dispatch");
     assert_eq!(child.borrow().read("ran"), Ok(Value::Bool(true)));
     assert_eq!(root.borrow().read("ran"), Ok(Value::Null));
 }
@@ -131,7 +133,8 @@ pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
 pub(super) fn dispatch_runs_a_timer() {
     let component = component_with(&["ran"]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
-    ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(0), "tick".into())).into()]);
+    ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(0), "tick".into())).into()])
+        .expect("dispatch");
     assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
 }
 
@@ -174,7 +177,8 @@ pub(super) fn a_timer_from_a_rebuilt_component_does_not_reach_the_new_one() {
     let stale = ui.components[0].owner;
     ui.set_theme(TestTheme::Dark).expect("theme changes");
     assert_ne!(ui.components[0].owner, stale);
-    ui.dispatch(&[UiEvent::window(Event::timer(stale, "tick".into())).into()]);
+    ui.dispatch(&[UiEvent::window(Event::timer(stale, "tick".into())).into()])
+        .expect("dispatch");
     assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Null));
 }
 
@@ -199,10 +203,10 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
         .assign("shown", Value::Bool(true))
         .expect("assign");
     brul_reactive::flush();
-    ui.settle();
+    ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 2);
     let owner = ui.components[1].owner;
-    let starts = ui.dispatch(&[]);
+    let starts = ui.dispatch(&[]).expect("dispatch");
     let id = match &starts[0] {
         WindowCommand::Timer(TimerCommand::Start { id, .. }) => *id,
         other => panic!("expected a timer start, got {other:?}"),
@@ -213,10 +217,10 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
         .assign("shown", Value::Bool(false))
         .expect("assign");
     brul_reactive::flush();
-    ui.settle();
+    ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 1);
     assert_eq!(
-        ui.dispatch(&[]),
+        ui.dispatch(&[]).expect("dispatch"),
         vec![WindowCommand::Timer(TimerCommand::Cancel { id, owner })]
     );
 }
@@ -244,9 +248,9 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
         )
         .expect("assign");
     brul_reactive::flush();
-    ui.settle();
+    ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 3);
-    let starts = ui.dispatch(&[]);
+    let starts = ui.dispatch(&[]).expect("dispatch");
     let timers: Vec<_> = starts
         .iter()
         .map(|command| match command {
@@ -264,7 +268,7 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
         )
         .expect("assign");
     brul_reactive::flush();
-    ui.settle();
+    ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 2);
     let (removed_id, removed_owner) = timers
         .iter()
@@ -272,7 +276,7 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
         .copied()
         .expect("one owner is gone");
     assert_eq!(
-        ui.dispatch(&[]),
+        ui.dispatch(&[]).expect("dispatch"),
         vec![WindowCommand::Timer(TimerCommand::Cancel {
             id: removed_id,
             owner: removed_owner

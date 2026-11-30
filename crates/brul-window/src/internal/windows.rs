@@ -14,22 +14,23 @@ use crate::input::{scheme, system_scheme};
 use crate::tree::{Step, TreeApp, tree_app, wakeup_at};
 use crate::window::{ColorScheme, Waker, WindowCommand, WindowError, WindowKey, WindowSpec};
 
-pub(crate) fn run<C, H, F, R, W>(
+pub(crate) fn run<E, C, H, F, R, W>(
     initial: WindowKey,
     create: C,
     handler: H,
     closed: F,
     ready: R,
     wake: W,
-) -> Result<(), WindowError>
+) -> Result<(), E>
 where
-    C: FnMut(WindowKey, ColorScheme) -> Result<WindowSpec, WindowError> + 'static,
-    H: FnMut(WindowKey, &[DispatchEvent]) -> Vec<WindowCommand> + 'static,
+    E: From<WindowError> + std::fmt::Display + 'static,
+    C: FnMut(WindowKey, ColorScheme) -> Result<WindowSpec, E> + 'static,
+    H: FnMut(WindowKey, &[DispatchEvent]) -> Result<Vec<WindowCommand>, E> + 'static,
     F: FnMut(WindowKey) + 'static,
     R: FnOnce(Waker) + 'static,
-    W: FnMut() + 'static,
+    W: FnMut() -> Result<(), E> + 'static,
 {
-    let event_loop = EventLoop::new().map_err(WindowError::event_loop)?;
+    let event_loop = EventLoop::new().map_err(WindowError::from)?;
     event_loop.set_control_flow(ControlFlow::Wait);
 
     let waker = Waker::new(event_loop.create_proxy());
@@ -44,33 +45,36 @@ where
         wake,
         Rc::clone(&error),
     );
-    let result = event_loop.run_app(app);
+    event_loop.run_app(app).map_err(WindowError::from)?;
+
     crate::perf::exit();
 
     if let Some(error) = error.take() {
         return Err(error);
     }
-    result.map_err(WindowError::event_loop)
+
+    Ok(())
 }
 
-struct Windows<C, H, F, W> {
+struct Windows<C, H, F, W, E> {
     initial: WindowKey,
     create: Rc<RefCell<C>>,
     handler: Rc<RefCell<H>>,
     closed: F,
     waker: Waker,
     wake: W,
-    error: Rc<Cell<Option<WindowError>>>,
-    windows: Vec<(WindowKey, TreeApp)>,
+    error: Rc<Cell<Option<E>>>,
+    windows: Vec<(WindowKey, TreeApp<E>)>,
     opened: bool,
 }
 
-impl<C, H, F, W> Windows<C, H, F, W>
+impl<C, H, F, W, E> Windows<C, H, F, W, E>
 where
-    C: FnMut(WindowKey, ColorScheme) -> Result<WindowSpec, WindowError> + 'static,
-    H: FnMut(WindowKey, &[DispatchEvent]) -> Vec<WindowCommand> + 'static,
+    E: From<WindowError> + std::fmt::Display + 'static,
+    C: FnMut(WindowKey, ColorScheme) -> Result<WindowSpec, E> + 'static,
+    H: FnMut(WindowKey, &[DispatchEvent]) -> Result<Vec<WindowCommand>, E> + 'static,
     F: FnMut(WindowKey) + 'static,
-    W: FnMut() + 'static,
+    W: FnMut() -> Result<(), E> + 'static,
 {
     fn new(
         initial: WindowKey,
@@ -79,7 +83,7 @@ where
         closed: F,
         waker: Waker,
         wake: W,
-        error: Rc<Cell<Option<WindowError>>>,
+        error: Rc<Cell<Option<E>>>,
     ) -> Self {
         Self {
             initial,
@@ -99,9 +103,18 @@ where
             Ok(spec) => Some(spec),
             Err(error) => {
                 error!(%error, "window creation failed");
-                self.error.set(Some(error));
+                self.set_error(error);
                 None
             }
+        }
+    }
+
+    fn set_error(&self, error: E) {
+        let previous = self.error.take();
+        if previous.is_some() {
+            self.error.set(previous);
+        } else {
+            self.error.set(Some(error));
         }
     }
 
@@ -119,7 +132,7 @@ where
             return;
         };
         if let Err(error) = spec.config.validate() {
-            self.error.set(Some(error));
+            self.set_error(error.into());
             event_loop.exit();
             return;
         }
@@ -197,7 +210,7 @@ where
         &mut self,
         event_loop: &dyn ActiveEventLoop,
         index: usize,
-        step_of: impl FnOnce(&mut TreeApp) -> Step,
+        step_of: impl FnOnce(&mut TreeApp<E>) -> Step,
     ) -> bool {
         let step = step_of(&mut self.windows[index].1);
         match step {
@@ -220,7 +233,7 @@ where
     fn run_steps(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
-        mut step_of: impl FnMut(&mut TreeApp) -> Step,
+        mut step_of: impl FnMut(&mut TreeApp<E>) -> Step,
     ) -> bool {
         let mut index = 0;
         while index < self.windows.len() {
@@ -277,12 +290,13 @@ where
     }
 }
 
-impl<C, H, F, W> ApplicationHandler for Windows<C, H, F, W>
+impl<C, H, F, W, E> ApplicationHandler for Windows<C, H, F, W, E>
 where
-    C: FnMut(WindowKey, ColorScheme) -> Result<WindowSpec, WindowError> + 'static,
-    H: FnMut(WindowKey, &[DispatchEvent]) -> Vec<WindowCommand> + 'static,
+    E: From<WindowError> + std::fmt::Display + 'static,
+    C: FnMut(WindowKey, ColorScheme) -> Result<WindowSpec, E> + 'static,
+    H: FnMut(WindowKey, &[DispatchEvent]) -> Result<Vec<WindowCommand>, E> + 'static,
     F: FnMut(WindowKey) + 'static,
-    W: FnMut() + 'static,
+    W: FnMut() -> Result<(), E> + 'static,
 {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         if self.opened {
@@ -324,7 +338,11 @@ where
     }
 
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
-        (self.wake)();
+        if let Err(error) = (self.wake)() {
+            self.set_error(error);
+            event_loop.exit();
+            return;
+        }
         self.pump(event_loop, Instant::now());
     }
 }

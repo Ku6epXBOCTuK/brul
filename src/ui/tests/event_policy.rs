@@ -2,7 +2,7 @@ use super::*;
 #[test]
 pub(super) fn stop_capabilities_keeps_the_script() {
     let (mut ui, component) = flags_ui(first_stop_capabilities, raw_first_continue);
-    ui.dispatch(&[key_event()]);
+    ui.dispatch(&[key_event()]).expect("dispatch");
     let component = component.borrow();
     assert_eq!(component.read("first"), Ok(Value::Bool(true)));
     assert_ne!(component.read("second"), Ok(Value::Bool(true)));
@@ -12,12 +12,13 @@ pub(super) fn stop_capabilities_keeps_the_script() {
 #[test]
 pub(super) fn stop_scripts_keeps_other_capabilities_and_raw_policies() {
     let (mut ui, component) = flags_ui(first_stop_scripts, raw_stop_scripts);
-    ui.dispatch(&[key_event()]);
+    ui.dispatch(&[key_event()]).expect("dispatch");
     ui.dispatch(&[RawUiEvent::window(brul_gui::RawEvent::key(
         brul_gui::KeyPress::from("Enter"),
         brul_gui::KeyModifiers::default(),
     ))
-    .into()]);
+    .into()])
+        .expect("dispatch");
     let component = component.borrow();
     assert_eq!(component.read("first"), Ok(Value::Bool(true)));
     assert_eq!(component.read("second"), Ok(Value::Bool(true)));
@@ -27,7 +28,7 @@ pub(super) fn stop_scripts_keeps_other_capabilities_and_raw_policies() {
 #[test]
 pub(super) fn handled_is_visible_to_later_capabilities() {
     let (mut ui, component) = flags_ui(first_handled, raw_first_continue);
-    ui.dispatch(&[key_event()]);
+    ui.dispatch(&[key_event()]).expect("dispatch");
     let component = component.borrow();
     assert_eq!(component.read("handled"), Ok(Value::Bool(true)));
     assert_eq!(component.read("second"), Ok(Value::Bool(true)));
@@ -161,7 +162,8 @@ pub(super) fn one_targeted_event_reaches_the_attachment_and_both_scripts() {
             brul_gui::KeyPress::from("a"),
             brul_gui::KeyModifiers::default(),
         ),
-    )]);
+    )])
+    .expect("dispatch");
     let expected = Value::Number(id.get() as f64);
     let component = ui.component.borrow();
     assert_eq!(component.read("attach"), Ok(expected.clone()));
@@ -224,7 +226,8 @@ pub(super) fn a_window_capability_sees_a_raw_key_and_emits_a_semantic_key() {
         brul_gui::KeyPress::from("Enter"),
         brul_gui::KeyModifiers::default(),
     ))
-    .into()]);
+    .into()])
+        .expect("dispatch");
 
     let component = ui.component.borrow();
     assert_eq!(component.read("attach"), Ok(Value::Bool(true)));
@@ -282,7 +285,8 @@ pub(super) fn a_raw_window_key_stays_with_capabilities() {
         brul_gui::KeyPress::from("Enter"),
         brul_gui::KeyModifiers::default(),
     ))
-    .into()]);
+    .into()])
+        .expect("dispatch");
 
     let component = ui.component.borrow();
     assert_eq!(component.read("attach"), Ok(Value::Bool(true)));
@@ -368,12 +372,14 @@ pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
         brul_gui::KeyPress::from("Enter"),
         brul_gui::KeyModifiers::default(),
     ))
-    .into()]);
+    .into()])
+        .expect("dispatch");
     ui.dispatch(&[RawUiEvent::window(brul_gui::RawEvent::key(
         brul_gui::KeyPress::from("Enter"),
         brul_gui::KeyModifiers::default(),
     ))
-    .into()]);
+    .into()])
+        .expect("dispatch");
 
     let component = ui.component.borrow();
     assert_eq!(component.read("attach"), Ok(Value::Bool(true)));

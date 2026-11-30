@@ -97,7 +97,7 @@ fn expectation(name: &str) -> Expectation {
             ..Expectation::default()
         },
         "emits_a_video_widget" => Expectation {
-            view_error: Some("cannot open video source"),
+            view_error: Some("DecodeIo"),
             ..Expectation::default()
         },
         "emits_the_kit_components" => Expectation {
