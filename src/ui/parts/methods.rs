@@ -51,7 +51,7 @@ impl<T: Theme> Ui<T> {
         handlers.extend(self.window_handlers.iter().cloned());
         self.owners.clear();
         self.requests.borrow_mut().clear();
-        self.scope = EffectScope::new();
+        self.scope = self.graph.scope();
         self.bind_all(owners(bindings, props, structures, capabilities, handlers));
         self.index_handlers();
         Ok(())

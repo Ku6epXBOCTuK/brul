@@ -59,12 +59,14 @@ fn key_exit_dispatch(
 
 #[test]
 fn a_key_closes_only_the_window_that_received_it() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let names: &'static [&'static str] = &["handleKey", "handleSettingsKey", "exit", "ev", "code"];
     let script = Script::Generated {
         init: noop_init,
         dispatch: key_exit_dispatch,
     };
-    let component = generated_component(names, Some(script), &[]).expect("component");
+    let component = generated_component(names, Some(script), &[], graph).expect("component");
     let commands = Rc::new(RefCell::new(Vec::new()));
     let keys = HashMap::from([
         ("Picker".to_owned(), WindowKey(0)),
@@ -90,6 +92,7 @@ fn a_key_closes_only_the_window_that_received_it() {
     ];
     let mut runtime = Runtime::new(
         defs,
+        reactive,
         component,
         commands,
         ThemeChannel::new(None),

@@ -1,7 +1,9 @@
 use super::*;
 #[test]
 pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
-    let component = generated_component(NAMES, None, &[]).expect("component");
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = generated_component(NAMES, None, &[], graph).expect("component");
     let commands = Rc::new(RefCell::new(Vec::new()));
     let state = ThemeChannel::new(None);
     component.borrow_mut().set_host(CommandHost {
@@ -16,7 +18,7 @@ pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
         view: theme_view,
     }];
     let caller = Rc::clone(&component);
-    let mut runtime = Runtime::new(defs, component, commands, state, Vec::new(), None);
+    let mut runtime = Runtime::new(defs, reactive, component, commands, state, Vec::new(), None);
 
     runtime
         .create(WindowKey(0), ColorScheme::Dark)
@@ -43,7 +45,9 @@ pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
 
 #[test]
 pub(super) fn an_unknown_theme_keeps_the_shown_theme_and_the_next_window() {
-    let component = generated_component(NAMES, None, &[]).expect("component");
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = generated_component(NAMES, None, &[], graph).expect("component");
     let commands = Rc::new(RefCell::new(Vec::new()));
     let state = ThemeChannel::new(None);
     component.borrow_mut().set_host(CommandHost {
@@ -65,7 +69,7 @@ pub(super) fn an_unknown_theme_keeps_the_shown_theme_and_the_next_window() {
         },
     ];
     let caller = Rc::clone(&component);
-    let mut runtime = Runtime::new(defs, component, commands, state, Vec::new(), None);
+    let mut runtime = Runtime::new(defs, reactive, component, commands, state, Vec::new(), None);
 
     runtime
         .create(WindowKey(0), ColorScheme::Dark)

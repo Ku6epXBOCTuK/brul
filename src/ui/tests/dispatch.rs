@@ -3,6 +3,8 @@ use crate::Object;
 
 #[test]
 pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     struct MemoryClipboard;
 
     impl Clipboard for MemoryClipboard {
@@ -21,7 +23,7 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
         Ok(())
     }
 
-    let component = component_with(&["seen"]);
+    let component = component_with(graph.clone(), &["seen"]);
     let hooks = Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "clipboard-capability"),
@@ -62,7 +64,9 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
 
 #[test]
 pub(super) fn dispatch_calls_the_handler_of_the_widget() {
-    let component = component_with(&["ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["ran"]);
     let (id, mut ui) = dispatching(&component, Widget::text(""), |id| {
         vec![Handler::new(
             &component,
@@ -129,9 +133,11 @@ pub(super) fn set_script(component: &mut Component, _: &[Dyn]) -> Result<Dyn, Er
 
 #[test]
 pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
-    let component = component_with(&["ran", "script", "cleaned"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["ran", "script", "cleaned"]);
     component.borrow_mut().set_state(ProbeSource {
-        value: Signal::new("first".to_owned()),
+        value: graph.signal("first".to_owned()),
     });
     let widget = Widget::text("");
     let id = widget.id();
@@ -191,7 +197,7 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
         .state::<ProbeSource>()
         .value
         .set("second".to_owned());
-    brul_reactive::flush();
+    reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(
         probe.borrow().applied,
@@ -209,7 +215,9 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
 
 #[test]
 pub(super) fn dispatch_runs_the_first_of_two_handlers_of_a_widget() {
-    let component = component_with(&["ran", "off"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["ran", "off"]);
     let (id, mut ui) = dispatching(&component, Widget::text(""), |id| {
         vec![
             Handler::new(&component, Some(id), EventKind::Click, set_ran),
@@ -225,7 +233,9 @@ pub(super) fn dispatch_runs_the_first_of_two_handlers_of_a_widget() {
 
 #[test]
 pub(super) fn dispatch_passes_the_key_code() {
-    let component = component_with(&["seen"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["seen"]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| {
         vec![Handler::new(&component, None, EventKind::Key, key_code)]
     });
@@ -254,7 +264,9 @@ pub(super) fn dispatch_passes_the_key_code() {
 
 #[test]
 pub(super) fn dispatch_passes_a_key_to_the_widget_then_the_window() {
-    let component = component_with(&["seen", "ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["seen", "ran"]);
     let (id, mut ui) = dispatching(&component, Widget::text(""), |id| {
         vec![
             Handler::new(&component, Some(id), EventKind::Key, key_code),
@@ -283,7 +295,9 @@ pub(super) fn dispatch_passes_a_key_to_the_widget_then_the_window() {
 
 #[test]
 pub(super) fn dispatch_reaches_the_window_when_the_widget_is_gone() {
-    let component = component_with(&["ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["ran"]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| {
         vec![Handler::new(&component, None, EventKind::Key, set_ran)]
     });
@@ -303,7 +317,9 @@ pub(super) fn dispatch_reaches_the_window_when_the_widget_is_gone() {
 
 #[test]
 pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
-    let component = component_with(&["attach", "seen", "ran", "cleaned"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["attach", "seen", "ran", "cleaned"]);
     let widget = Widget::text("");
     let id = widget.id();
     let built = Built {
@@ -362,7 +378,9 @@ pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
 
 #[test]
 pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
-    let component = component_with(&["seen", "ran", "cleaned"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["seen", "ran", "cleaned"]);
     let widget = Widget::text("");
     let id = widget.id();
     let built = Built {

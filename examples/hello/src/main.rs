@@ -75,7 +75,9 @@ mod tests {
     }
 
     fn tree() -> brul::gui::WidgetTree {
-        let component: brul::ComponentHandle = Rc::new(RefCell::new(Component::new()));
+        let reactive = brul::Reactive::new();
+        let graph = reactive.handle();
+        let component: brul::ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
         let mut state = component.borrow_mut();
         state.set_names(generated::names());
         for (name, value) in [

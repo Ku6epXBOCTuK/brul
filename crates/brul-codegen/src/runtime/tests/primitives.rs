@@ -14,12 +14,14 @@ fn context_with_queue(
     state: &'static str,
     queue: EventQueue,
 ) -> CapabilityContext {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     CapabilityContext::new(
         Services::default(),
         tree,
         target,
         StateId::source("test", state),
-        Rc::new(RefCell::new(Component::new())),
+        Rc::new(RefCell::new(Component::new(graph))),
         None,
         queue,
     )
@@ -323,6 +325,8 @@ fn an_element_maps_pixels_to_a_caret_position() {
 
 #[test]
 fn the_clipboard_port_is_typed_and_optional() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     struct MemoryClipboard(RefCell<Option<ClipboardData>>);
 
     impl Clipboard for MemoryClipboard {
@@ -337,7 +341,7 @@ fn the_clipboard_port_is_typed_and_optional() {
 
     let tree = Rc::new(RefCell::new(WidgetTree::new(Widget::text(""))));
     let state = StateId::source("test", "clipboard");
-    let component = Rc::new(RefCell::new(Component::new()));
+    let component = Rc::new(RefCell::new(Component::new(graph)));
     let build = |services| {
         CapabilityContext::new(
             services,

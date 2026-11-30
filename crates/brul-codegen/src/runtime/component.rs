@@ -47,7 +47,8 @@ pub fn instance(
     parent: &ComponentHandle,
     instance: Instance<'_>,
 ) -> Result<Built, ViewError> {
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let graph = parent.borrow().handle();
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     build.register_component(Rc::clone(&component));
     component.borrow_mut().set_names(instance.names);
     start(build, &component, &instance)?;

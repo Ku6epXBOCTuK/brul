@@ -105,7 +105,9 @@ pub(super) fn record_window_script_target(
 
 #[test]
 pub(super) fn one_targeted_event_reaches_the_attachment_and_both_scripts() {
-    let component = component_with(&["attach", "script", "window"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["attach", "script", "window"]);
     let widget = Widget::text("");
     let id = widget.id();
     let built = Built {
@@ -173,7 +175,9 @@ pub(super) fn one_targeted_event_reaches_the_attachment_and_both_scripts() {
 
 #[test]
 pub(super) fn a_window_capability_sees_a_raw_key_and_emits_a_semantic_key() {
-    let component = component_with(&["attach", "seen", "ran", "off"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["attach", "seen", "ran", "off"]);
     let built = Built {
         widget: Widget::text(""),
         bindings: Vec::new(),
@@ -238,7 +242,9 @@ pub(super) fn a_window_capability_sees_a_raw_key_and_emits_a_semantic_key() {
 
 #[test]
 pub(super) fn a_raw_window_key_stays_with_capabilities() {
-    let component = component_with(&["attach", "ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["attach", "ran"]);
     let built = Built {
         widget: Widget::text(""),
         bindings: Vec::new(),
@@ -295,7 +301,9 @@ pub(super) fn a_raw_window_key_stays_with_capabilities() {
 
 #[test]
 pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
-    let component = component_with(&["attach", "off", "ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["attach", "off", "ran"]);
     let built = Built {
         widget: Widget::text(""),
         bindings: Vec::new(),
@@ -444,7 +452,9 @@ pub(super) fn flags_ui(
     first_event: fn(&CapabilityContext, &UiEvent) -> Dispatch,
     first_raw: fn(&CapabilityContext, &RawUiEvent) -> Dispatch,
 ) -> (Ui<TestTheme>, ComponentHandle) {
-    let component = component_with(&["first", "second", "handled", "ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["first", "second", "handled", "ran"]);
     let built = Built {
         widget: Widget::text(""),
         bindings: Vec::new(),

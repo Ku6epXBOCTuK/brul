@@ -5,10 +5,11 @@ use brul_gui::{
     Color, Dimension, LayoutStyle, Paint, Size, StyleSet, StyleState, TextEngine, Widget,
     WidgetStyle, WidgetStylePatch, WidgetTree,
 };
-use brul_reactive::{Effect, Signal, batch};
 
 #[test]
 fn signal_change_reaches_widget_state_snapshot_and_dirty_set() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     let base = Color::rgb(10, 10, 10);
     let checked = Color::rgb(0, 120, 255);
     let control = Widget::column(Vec::new())
@@ -32,11 +33,12 @@ fn signal_change_reaches_widget_state_snapshot_and_dirty_set() {
         );
     let id = control.id();
     let tree = Rc::new(RefCell::new(WidgetTree::new(control)));
-    let signal = Signal::new(false);
-    let _effect = Effect::new({
+    let signal = graph.signal(false);
+    let observed = signal.clone();
+    let _effect = graph.effect({
         let tree = Rc::clone(&tree);
         move || {
-            tree.borrow_mut().set_checked(id, signal.get());
+            tree.borrow_mut().set_checked(id, observed.get());
         }
     });
 
@@ -61,7 +63,8 @@ fn signal_change_reaches_widget_state_snapshot_and_dirty_set() {
         );
     }
 
-    batch(|| signal.set(true));
+    graph.batch(|| signal.set(true));
+    reactive.flush();
 
     let dirty = tree.borrow_mut().take_dirty();
     assert!(!dirty.full);

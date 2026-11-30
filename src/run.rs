@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use brul_gui::{DispatchEvent, PlatformViewId};
+use brul_reactive::{Reactive, ReactiveHandle};
 use brul_window::{
     Backend, ColorScheme, NoopPlatformBackendFactory, PlatformBackendFactory,
     PlatformMessageHandler, PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowKey,
@@ -235,7 +236,8 @@ pub fn run_generated_with_platform<T: Theme>(
         "starting"
     );
 
-    let component = generated_component(names, script, seeds)?;
+    let reactive = Reactive::new();
+    let component = generated_component(names, script, seeds, reactive.handle())?;
     let keys = windows
         .iter()
         .enumerate()
@@ -251,7 +253,7 @@ pub fn run_generated_with_platform<T: Theme>(
     });
     let pending = std::mem::take(&mut *commands.borrow_mut());
     let runtime = Rc::new(RefCell::new(Runtime::new(
-        windows, component, commands, state, pending, None,
+        windows, reactive, component, commands, state, pending, None,
     )));
     runtime.borrow_mut().platform = factory;
 
@@ -284,8 +286,9 @@ pub(crate) fn generated_component(
     names: &'static [&'static str],
     script: Option<Script>,
     seeds: &[(&str, Value)],
+    graph: ReactiveHandle,
 ) -> Result<ComponentHandle, RunError> {
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     component.borrow_mut().set_names(names);
     for (name, value) in seeds {
         component.borrow_mut().declare(name, value.clone(), false)?;
@@ -319,8 +322,9 @@ pub(crate) fn generated_built<T: Theme>(
     theme: Option<T>,
     seeds: &[(&str, Value)],
     script: Option<Script>,
+    graph: ReactiveHandle,
 ) -> Result<GeneratedBuilt, RunError> {
-    let component = generated_component(names, script, seeds)?;
+    let component = generated_component(names, script, seeds, graph)?;
     let mut build = Build::new(Services::default());
     let built = view(theme, &mut build, &component)?;
     let BuildParts {
@@ -331,6 +335,7 @@ pub(crate) fn generated_built<T: Theme>(
 
 struct Runtime<T: Theme> {
     defs: Vec<WindowDef<T>>,
+    reactive: Reactive,
     component: ComponentHandle,
     uis: HashMap<WindowKey, Ui<T>>,
     commands: Rc<RefCell<Vec<WindowCommand>>>,
@@ -344,6 +349,7 @@ struct Runtime<T: Theme> {
 impl<T: Theme> Runtime<T> {
     fn new(
         defs: Vec<WindowDef<T>>,
+        reactive: Reactive,
         component: ComponentHandle,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
         theme: ThemeChannel<T>,
@@ -352,6 +358,7 @@ impl<T: Theme> Runtime<T> {
     ) -> Self {
         Self {
             defs,
+            reactive,
             component,
             uis: HashMap::new(),
             commands,
@@ -372,7 +379,7 @@ impl<T: Theme> Runtime<T> {
 
     fn frame(&mut self, messages: Vec<ScopedMessage>) -> Result<(), RunError> {
         self.apply(messages)?;
-        brul_reactive::flush();
+        self.reactive.flush();
         self.settle_all()?;
         Ok(())
     }

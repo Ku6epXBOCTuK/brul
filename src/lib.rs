@@ -37,7 +37,7 @@ pub use brul_gui::{
     Position, RawUiEvent, Theme, UiEvent, UnknownTheme,
 };
 pub use brul_macros::{attach, command, effect, host, widget};
-pub use brul_reactive::Signal;
+pub use brul_reactive::{Effect, EffectScope, Reactive, ReactiveHandle, Signal};
 pub use brul_script::{
     Component, Dyn, Error, EventCall, Fields, FunctionName, Host, HostCommand, Items, Object,
     ObjectBuilder, Scope, Script, TimerId, TimerKind, TimerOwner, TimerRequest, Value, VariableId,

@@ -5,10 +5,11 @@ use brul_gui::{
     Color, Dimension, DispatchEvent, Event, LayoutStyle, Padding, Paint, StyleSet, StyleState,
     UiEvent, Widget, WidgetStyle, WidgetTree,
 };
-use brul_reactive::{Effect, Signal, batch};
 use brul_window::{WindowCommand, WindowConfig, run_tree};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     let base = WidgetStyle {
         background: Paint::Color(Color::rgb(40, 44, 52)),
         text: Color::rgb(240, 240, 240),
@@ -30,11 +31,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_offset(24, 72);
     let checkbox_id = checkbox.id();
     let tree = Rc::new(RefCell::new(WidgetTree::new(checkbox)));
-    let checked = Signal::new(false);
-    let _effect = Effect::new({
+    let checked = graph.signal(false);
+    let observed = checked.clone();
+    let _effect = graph.effect({
         let tree = Rc::clone(&tree);
         move || {
-            tree.borrow_mut().set_checked(checkbox_id, checked.get());
+            tree.borrow_mut().set_checked(checkbox_id, observed.get());
         }
     });
 
@@ -45,6 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         header_height: 64,
         ..WindowConfig::default()
     };
+    let graph_for_events = graph.clone();
     run_tree(config, tree, Vec::new(), move |events| {
         if events.iter().any(|event| {
             matches!(
@@ -55,7 +58,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
             )
         }) {
-            batch(|| checked.set(!checked.get()));
+            graph_for_events.batch(|| checked.set(!checked.get()));
+            reactive.flush();
         }
         if events.iter().any(|event| {
             matches!(

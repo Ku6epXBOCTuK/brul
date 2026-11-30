@@ -143,7 +143,9 @@ fn component(
     script: Option<Script>,
     seed: Option<fn(&ComponentHandle)>,
 ) -> ComponentHandle {
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     component.borrow_mut().set_names(names);
     if let Some(seed) = seed {
         seed(&component);

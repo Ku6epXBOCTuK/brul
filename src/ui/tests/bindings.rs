@@ -1,37 +1,42 @@
 use super::*;
 #[test]
 pub(super) fn the_effect_of_a_removed_branch_dies_with_its_widget() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (component, built, structures, queue) = generated_built(
         bound_view,
         NAMES,
         None,
         &[],
         Some(script_with(shown_and_label)),
+        graph,
     )
     .expect("launch succeeds");
     let mut ui = Ui::assemble(component, built, bound_view, None, structures, None, queue);
-    brul_reactive::flush();
-    let assembled = brul_reactive::live_nodes();
+    reactive.flush();
+    let assembled = reactive.live_nodes();
 
     ui.component
         .borrow_mut()
         .assign("shown", Value::Bool(true))
         .unwrap();
-    brul_reactive::flush();
+    reactive.flush();
     ui.settle().expect("settle");
-    assert_eq!(brul_reactive::live_nodes(), assembled + 1);
+    assert_eq!(reactive.live_nodes(), assembled + 1);
 
     ui.component
         .borrow_mut()
         .assign("shown", Value::Bool(false))
         .unwrap();
-    brul_reactive::flush();
+    reactive.flush();
     ui.settle().expect("settle");
-    assert_eq!(brul_reactive::live_nodes(), assembled);
+    assert_eq!(reactive.live_nodes(), assembled);
 }
 
 pub(super) fn declared(name: &'static str, value: Value) -> ComponentHandle {
-    let mut component = Component::new();
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     component.set_names(NAMES);
     component.declare(name, value, false).expect("declared");
     Rc::new(RefCell::new(component))
@@ -56,7 +61,9 @@ pub(super) fn prop(
 }
 
 pub(super) fn child_with_property(name: &str, value: Value) -> ComponentHandle {
-    let mut component = Component::new();
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     component.set_names(NAMES);
     let id = component.id(name).expect("prop name is in the table");
     component
@@ -138,8 +145,11 @@ pub(super) fn rejecting_view(
 
 #[test]
 pub(super) fn a_theme_change_rebuilds_the_view() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+
     let (component, built, structures, queue) =
-        generated_built(themed_view, NAMES, None, &[], None).expect("launch");
+        generated_built(themed_view, NAMES, None, &[], None, graph).expect("launch");
     let mut ui = Ui::assemble(component, built, themed_view, None, structures, None, queue);
     ui.set_theme(TestTheme::Dark).expect("theme changes");
     assert_eq!(ui.theme, Some(TestTheme::Dark));
@@ -147,8 +157,11 @@ pub(super) fn a_theme_change_rebuilds_the_view() {
 
 #[test]
 pub(super) fn a_failed_theme_change_keeps_the_previous_theme() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+
     let (component, built, structures, queue) =
-        generated_built(rejecting_view, NAMES, None, &[], None).expect("launch");
+        generated_built(rejecting_view, NAMES, None, &[], None, graph).expect("launch");
     let mut ui = Ui::assemble(
         component,
         built,
@@ -194,6 +207,9 @@ pub(super) fn image_view(
 
 #[test]
 pub(super) fn an_image_binding_reaches_the_tree_through_ui() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/crates/brul-gui/tests/fixtures/tint.png"
@@ -204,6 +220,7 @@ pub(super) fn an_image_binding_reaches_the_tree_through_ui() {
         None,
         &[("icon", Value::Image(path.into()))],
         None,
+        graph,
     )
     .expect("launch");
     let ui = Ui::assemble(component, built, image_view, None, structures, None, queue);
@@ -226,7 +243,9 @@ pub(super) fn an_image_binding_reaches_the_tree_through_ui() {
 }
 
 pub(super) fn state_after(targets: [BindingTarget; 6]) -> (Vec<WidgetId>, WidgetTree) {
-    let mut component = Component::new();
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     component.set_names(NAMES);
     component
         .declare("title", Value::String("hi".into()), false)

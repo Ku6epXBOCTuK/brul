@@ -15,8 +15,8 @@ pub(super) fn handler_dispatch(
     Ok(Dyn::null())
 }
 
-pub(super) fn component_with(declared: &[&str]) -> ComponentHandle {
-    let mut component = Component::new();
+pub(super) fn component_with(graph: brul::ReactiveHandle, declared: &[&str]) -> ComponentHandle {
+    let mut component = Component::new(graph);
     component.set_names(NAMES);
     for name in declared {
         component
@@ -138,7 +138,9 @@ pub(super) fn dispatching(
 }
 #[test]
 pub(super) fn a_close_handler_keeps_the_window_open() {
-    let component = component_with(&["ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["ran"]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| {
         vec![Handler::new(&component, None, EventKind::Close, set_ran)]
     });
@@ -153,7 +155,9 @@ pub(super) fn a_close_handler_keeps_the_window_open() {
 
 #[test]
 pub(super) fn a_close_without_a_handler_closes_the_window() {
-    let component = component_with(&[]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &[]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
 
     assert_eq!(

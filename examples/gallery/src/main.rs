@@ -24,7 +24,9 @@ mod tests {
 
     #[test]
     fn the_generated_view_builds() {
-        let component: brul::ComponentHandle = Rc::new(RefCell::new(brul::Component::new()));
+        let reactive = brul::Reactive::new();
+        let graph = reactive.handle();
+        let component: brul::ComponentHandle = Rc::new(RefCell::new(brul::Component::new(graph)));
         component.borrow_mut().set_names(generated::names());
         let mut build = brul::Build::new(brul::Services::default());
         generated::kit_gallery_view(Some(generated::ThemeId::Dark), &mut build, &component)

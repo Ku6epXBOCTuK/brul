@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 use brul_ident::{FunctionName, TimerId, TimerKind};
-use brul_reactive::Signal;
+use brul_reactive::{ReactiveHandle, Signal};
 use brul_syntax::ast::Position;
 
 use crate::dynamic::Dyn;
@@ -43,6 +43,7 @@ pub struct TimerRequest {
 }
 
 pub struct Component {
+    graph: ReactiveHandle,
     names: &'static [&'static str],
     index: Index,
     environment: Environment,
@@ -61,9 +62,11 @@ pub struct Component {
     external: Signal<u64>,
 }
 
-impl Default for Component {
-    fn default() -> Self {
+impl Component {
+    pub fn new(graph: ReactiveHandle) -> Self {
+        let external = graph.signal(0);
         Self {
+            graph,
             names: &[],
             index: Index::default(),
             environment: Environment::default(),
@@ -77,14 +80,16 @@ impl Default for Component {
             next_timer: 0,
             event_calls: HashMap::new(),
             scope: Scope::root(),
-            external: Signal::new(0),
+            external,
         }
     }
-}
 
-impl Component {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn handle(&self) -> ReactiveHandle {
+        self.graph.clone()
+    }
+
+    pub fn signal<T: 'static>(&self, value: T) -> Signal<T> {
+        self.graph.signal(value)
     }
 
     pub fn set_names(&mut self, names: &'static [&'static str]) {
@@ -281,7 +286,7 @@ impl Component {
             self.properties.resize_with(at + 1, || None);
         }
         self.properties[at] = Some(Property {
-            value: Signal::new(value),
+            value: self.graph.signal(value),
         });
         self.external_changed();
         Ok(())
@@ -371,21 +376,26 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
-    use brul_reactive::{Effect, flush};
-
     use super::*;
 
-    fn component(names: &'static [&'static str]) -> Rc<RefCell<Component>> {
-        let mut component = Component::new();
+    fn component(
+        names: &'static [&'static str],
+        graph: brul_reactive::ReactiveHandle,
+    ) -> Rc<RefCell<Component>> {
+        let mut component = Component::new(graph);
         component.set_names(names);
         Rc::new(RefCell::new(component))
     }
 
-    fn count_reads(handle: &Rc<RefCell<Component>>, name: &'static str) -> Rc<Cell<usize>> {
+    fn count_reads(
+        handle: &Rc<RefCell<Component>>,
+        name: &'static str,
+        graph: brul_reactive::ReactiveHandle,
+    ) -> Rc<Cell<usize>> {
         let runs = Rc::new(Cell::new(0));
         let seen = Rc::clone(&runs);
         let component = Rc::clone(handle);
-        Effect::new(move || {
+        graph.effect(move || {
             component.borrow().read(name).expect("read");
             seen.set(seen.get() + 1);
         });
@@ -402,54 +412,60 @@ mod tests {
 
     #[test]
     fn a_property_read_follows_only_that_property() {
-        let handle = component(&["first", "second"]);
+        let reactive = brul_reactive::Reactive::new();
+        let graph = reactive.handle();
+        let handle = component(&["first", "second"], graph.clone());
         declare_property(&handle, "first");
         declare_property(&handle, "second");
         let first = handle.borrow().id("first").expect("name is in the table");
         let second = handle.borrow().id("second").expect("name is in the table");
-        let runs = count_reads(&handle, "first");
+        let runs = count_reads(&handle, "first", graph.clone());
         assert_eq!(runs.get(), 1);
 
         handle
             .borrow_mut()
             .assign_property(second, Value::Bool(true))
             .expect("assigned");
-        flush();
+        reactive.flush();
         assert_eq!(runs.get(), 1, "another property does not wake the reader");
 
         handle
             .borrow_mut()
             .assign_property(first, Value::Bool(true))
             .expect("assigned");
-        flush();
+        reactive.flush();
         assert_eq!(runs.get(), 2);
     }
 
     #[test]
     fn a_variable_read_follows_the_coarse_signal() {
-        let handle = component(&["shown", "other"]);
+        let reactive = brul_reactive::Reactive::new();
+        let graph = reactive.handle();
+        let handle = component(&["shown", "other"], graph.clone());
         handle
             .borrow_mut()
             .declare("shown", Value::Bool(false), false)
             .expect("declared");
-        let runs = count_reads(&handle, "shown");
+        let runs = count_reads(&handle, "shown", graph.clone());
         assert_eq!(runs.get(), 1);
 
         handle
             .borrow_mut()
             .assign("shown", Value::Bool(true))
             .expect("assigned");
-        flush();
+        reactive.flush();
         assert_eq!(runs.get(), 2);
 
         handle.borrow().touch();
-        flush();
+        reactive.flush();
         assert_eq!(runs.get(), 3);
     }
 
     #[test]
     fn properties_are_addressed_by_variable_id() {
-        let mut component = Component::new();
+        let reactive = brul_reactive::Reactive::new();
+        let graph = reactive.handle();
+        let mut component = Component::new(graph);
         component.set_names(&["a", "b", "c", "d", "e", "f"]);
         let last = VariableId::from_index(5);
         let first = VariableId::from_index(1);

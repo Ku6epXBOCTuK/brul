@@ -1,20 +1,24 @@
 use super::*;
 #[test]
 pub(super) fn generated_launch_declares_seeds() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let seeds = [("name", Value::String("from seed".into()))];
-    let (id, ui) = assembled(None, &seeds, None);
-    brul_reactive::flush();
+    let (id, ui) = assembled(None, &seeds, None, graph);
+    reactive.flush();
     assert!(!ui.tree.borrow_mut().set_text(id, "from seed".to_owned()));
 }
 
 #[test]
 pub(super) fn generated_launch_runs_the_script() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let script = Script::Generated {
         init: declares_name,
         dispatch: noop,
     };
-    let (id, ui) = assembled(None, &[], Some(script));
-    brul_reactive::flush();
+    let (id, ui) = assembled(None, &[], Some(script), graph);
+    reactive.flush();
     assert!(!ui.tree.borrow_mut().set_text(id, "from script".to_owned()));
 }
 
@@ -47,7 +51,9 @@ pub(super) fn an_unknown_key_is_an_error() {
 
 #[test]
 pub(super) fn a_theme_request_reaches_every_open_window() {
-    let component = generated_component(NAMES, None, &[]).expect("component");
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = generated_component(NAMES, None, &[], graph).expect("component");
     let commands = Rc::new(RefCell::new(Vec::new()));
     let state = ThemeChannel::new(None);
     component.borrow_mut().set_host(CommandHost {
@@ -56,7 +62,15 @@ pub(super) fn a_theme_request_reaches_every_open_window() {
         windows: Rc::new(HashMap::new()),
         theme: state.clone(),
     });
-    let mut runtime = Runtime::new(defs(), component, commands, state, Vec::new(), None);
+    let mut runtime = Runtime::new(
+        defs(),
+        reactive,
+        component,
+        commands,
+        state,
+        Vec::new(),
+        None,
+    );
     runtime
         .create(WindowKey(0), ColorScheme::Dark)
         .expect("first window");

@@ -239,9 +239,11 @@ pub(super) fn unconsumed_keys_reach_the_keyboard_policy() {
 
 #[test]
 pub(super) fn a_handled_key_skips_the_editor() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let input = Widget::input("ab").focusable(true);
     let id = input.id();
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble(
         input,
         vec![
@@ -441,12 +443,14 @@ pub(super) fn a_plain_arrow_collapses_a_shift_selection() {
 
 #[test]
 pub(super) fn a_click_on_the_second_line_places_the_caret_there() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let input = Widget::input("ab\ncd")
         .wrap(true)
         .with_layout(fixed(80, 20));
     let id = input.id();
     let root = Widget::column(vec![input]).with_layout(fixed(100, 40));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![pointer(&component)],

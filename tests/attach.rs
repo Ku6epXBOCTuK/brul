@@ -71,9 +71,11 @@ fn counter_cleanup(state: &mut CounterState, _ctx: &CapabilityContext) {
 
 #[test]
 fn attach_shims_create_update_event_and_cleanup_state() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     LOG.with(|log| log.borrow_mut().clear());
 
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let tree = Rc::new(RefCell::new(brul::gui::WidgetTree::new(
         brul::gui::Widget::text("root"),
     )));
@@ -150,7 +152,9 @@ fn attach_shims_create_update_event_and_cleanup_state() {
 }
 
 fn counter_context() -> CapabilityContext {
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let tree = Rc::new(RefCell::new(brul::gui::WidgetTree::new(
         brul::gui::Widget::text("root"),
     )));

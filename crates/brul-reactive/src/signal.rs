@@ -2,42 +2,44 @@ use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::rc::Rc;
 
-use crate::graph::{self, Kind};
+use crate::ReactiveHandle;
+use crate::graph::Kind;
 
-/// A reactive value cell.
-///
-/// Reads return a clone and writes wake subscribers: memos that read the
-/// signal inside their computation are marked dirty and recomputed on the next
-/// read.
+/// A reactive value cell belonging to one graph.
 ///
 /// ```
-/// use brul_reactive::Signal;
+/// use brul_reactive::Reactive;
 ///
-/// let count = Signal::new(1);
+/// let reactive = Reactive::new();
+/// let graph = reactive.handle();
+/// let count = graph.signal(1);
 /// assert_eq!(count.get(), 1);
 /// count.set(2);
-/// count.update(|value| *value += 1);
-/// assert_eq!(count.get(), 3);
+/// assert_eq!(count.get(), 2);
 /// ```
 pub struct Signal<T> {
+    handle: ReactiveHandle,
     id: u32,
-    not_send: PhantomData<*const ()>,
     value: PhantomData<fn() -> T>,
 }
 
-impl<T> Copy for Signal<T> {}
-
 impl<T> Clone for Signal<T> {
     fn clone(&self) -> Self {
-        *self
+        Self {
+            handle: self.handle.clone(),
+            id: self.id,
+            value: PhantomData,
+        }
     }
 }
 
 impl<T: 'static> Signal<T> {
-    pub fn new(value: T) -> Self {
+    pub(crate) fn new(handle: ReactiveHandle, value: T) -> Self {
         Self {
-            id: graph::create(Kind::Signal, Rc::new(RefCell::new(value))),
-            not_send: PhantomData,
+            id: handle
+                .graph
+                .create(Kind::Signal, Rc::new(RefCell::new(value))),
+            handle,
             value: PhantomData,
         }
     }
@@ -45,26 +47,24 @@ impl<T: 'static> Signal<T> {
 
 impl<T: Clone + 'static> Signal<T> {
     pub fn get(&self) -> T {
-        graph::track(self.id);
-        let cell = graph::payload::<RefCell<T>>(self.id);
+        self.handle.graph.track(self.id);
+        let cell = self.handle.graph.payload::<RefCell<T>>(self.id);
         cell.borrow().clone()
     }
 
     pub fn set(&self, value: T) {
         {
-            let cell = graph::payload::<RefCell<T>>(self.id);
+            let cell = self.handle.graph.payload::<RefCell<T>>(self.id);
             *cell.borrow_mut() = value;
         }
-        graph::notify(self.id);
+        self.handle.graph.notify(self.id);
     }
-}
 
-impl<T: 'static> Signal<T> {
     pub fn update(&self, f: impl FnOnce(&mut T)) {
         {
-            let cell = graph::payload::<RefCell<T>>(self.id);
+            let cell = self.handle.graph.payload::<RefCell<T>>(self.id);
             f(&mut cell.borrow_mut());
         }
-        graph::notify(self.id);
+        self.handle.graph.notify(self.id);
     }
 }

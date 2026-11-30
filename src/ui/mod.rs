@@ -10,7 +10,7 @@ use brul_codegen::runtime::{
 };
 use brul_gui::{DispatchEvent, EventTarget, RawUiEvent, TimerOwner, UiEvent, WidgetId, WidgetTree};
 use brul_ident::TimerId;
-use brul_reactive::EffectScope;
+use brul_reactive::{EffectScope, ReactiveHandle};
 use brul_window::{TimerCommand, WindowCommand};
 
 #[cfg(test)]
@@ -152,6 +152,7 @@ pub struct Ui<T: Theme> {
     pub(crate) states: SharedStates,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
+    graph: ReactiveHandle,
     scope: EffectScope,
 }
 
@@ -232,6 +233,8 @@ impl<T: Theme> Ui<T> {
         } = parts;
         let tree = Rc::new(RefCell::new(WidgetTree::new(widget)));
         tree.borrow_mut().set_root_scroll(scroll);
+        let graph = component.borrow().handle();
+        let scope = graph.scope();
         let window_handlers = handlers
             .iter()
             .filter(|handler| handler.widget.is_none())
@@ -256,7 +259,8 @@ impl<T: Theme> Ui<T> {
             states,
             event_sink,
             clipboard,
-            scope: EffectScope::new(),
+            graph,
+            scope,
         };
         for handle in std::iter::once(component).chain(nested) {
             let owned = ui.adopt(handle);
@@ -300,6 +304,7 @@ impl<T: Theme> Ui<T> {
             sink: self.event_sink.clone(),
             clipboard: self.clipboard.clone(),
             requests: Rc::clone(&self.requests),
+            graph: self.graph.clone(),
         }
     }
 

@@ -7,7 +7,10 @@ use brul_codegen::runtime::{
     self, CapabilityContext, Clipboard, EventQueue, Services, apply_capability,
 };
 use brul_gui::{EventTarget, WidgetId, WidgetTree};
-use brul_reactive::{Effect, EffectScope};
+use brul_reactive::{EffectScope, ReactiveHandle};
+
+#[cfg(test)]
+use brul_reactive::Reactive;
 
 use super::apply_prop;
 use crate::{
@@ -23,6 +26,7 @@ pub(super) struct Context {
     pub(super) sink: Option<Arc<dyn EventSink>>,
     pub(super) clipboard: Option<Rc<dyn Clipboard>>,
     pub(super) requests: Rc<RefCell<Vec<WidgetId>>>,
+    pub(super) graph: ReactiveHandle,
 }
 
 pub(super) struct PropOwner {
@@ -94,7 +98,7 @@ impl Owner for ElementOwner {
     fn attach(&self, scope: &EffectScope, ctx: &Context) {
         match self {
             Self::Binding(binding) => attach_binding(binding, scope, ctx),
-            Self::Prop(owner) => attach_prop(owner, scope),
+            Self::Prop(owner) => attach_prop(owner, scope, ctx),
             Self::Structure(owner) => attach_structure(owner, scope, ctx),
             Self::Capability(owner) => attach_capability(owner, scope, ctx),
             Self::Handler(_) => {}
@@ -271,17 +275,19 @@ fn attach_binding(binding: &Binding, scope: &EffectScope, ctx: &Context) {
     let binding = binding.clone();
     let tree = Rc::clone(&ctx.tree);
     let textures = Rc::clone(&ctx.textures);
+    let graph = ctx.graph.clone();
     scope.run(|| {
-        Effect::new(move || {
+        graph.effect(move || {
             let pending = runtime::evaluate(&binding, &textures);
             runtime::write(pending, binding.widget, &mut tree.borrow_mut());
         });
     });
 }
 
-fn attach_prop(owner: &PropOwner, scope: &EffectScope) {
+fn attach_prop(owner: &PropOwner, scope: &EffectScope, ctx: &Context) {
     let prop = owner.binding.clone();
-    scope.run(|| Effect::new(move || apply_prop(&prop)));
+    let graph = ctx.graph.clone();
+    scope.run(|| graph.effect(move || apply_prop(&prop)));
 }
 
 fn attach_structure(owner: &StructureOwner, scope: &EffectScope, ctx: &Context) {
@@ -289,8 +295,9 @@ fn attach_structure(owner: &StructureOwner, scope: &EffectScope, ctx: &Context) 
     let requests = Rc::clone(&ctx.requests);
     let initialized = Rc::new(Cell::new(false));
     let last: Rc<Cell<Option<Value>>> = Rc::new(Cell::new(None));
+    let graph = ctx.graph.clone();
     scope.run(|| {
-        Effect::new(move || {
+        graph.effect(move || {
             let previous = structure.component.borrow().scope().clone();
             structure
                 .component
@@ -331,6 +338,7 @@ fn owned_context(ctx: &Context) -> Context {
         sink: ctx.sink.clone(),
         clipboard: ctx.clipboard.clone(),
         requests: Rc::clone(&ctx.requests),
+        graph: ctx.graph.clone(),
     }
 }
 
@@ -356,8 +364,9 @@ fn attach_capability(owner: &CapabilityOwner, scope: &EffectScope, ctx: &Context
 
     let apply_ctx = owned_context(ctx);
     let apply_component = Rc::clone(&component);
+    let graph = ctx.graph.clone();
     scope.run(|| {
-        Effect::new(move || {
+        graph.effect(move || {
             let context =
                 capability_context(&apply_ctx, target, state, Rc::clone(&apply_component), None);
             if let Err(message) = apply_capability(&context, &params, apply) {
@@ -395,6 +404,8 @@ mod tests {
     }
 
     fn context(tree: &Rc<RefCell<WidgetTree>>) -> Context {
+        let reactive = Reactive::new();
+        let graph = reactive.handle();
         Context {
             queue: EventQueue::default(),
             tree: Rc::clone(tree),
@@ -403,6 +414,7 @@ mod tests {
             sink: None,
             clipboard: None,
             requests: Rc::new(RefCell::new(Vec::new())),
+            graph,
         }
     }
 
@@ -413,7 +425,7 @@ mod tests {
         let dead = Widget::text("").id();
         let tree = Rc::new(RefCell::new(WidgetTree::new(root)));
         let log = Rc::new(RefCell::new(Vec::new()));
-        let parent = EffectScope::new();
+        let parent = Reactive::new().handle().scope();
         let mut registry = Registry::default();
         registry.bind(
             &parent,

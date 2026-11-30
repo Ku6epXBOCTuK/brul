@@ -104,7 +104,7 @@ impl State {
         let values = self
             .fields
             .iter()
-            .map(|field| format!("{}: brul::Signal::new({})", field.ident, field.ident))
+            .map(|field| format!("{}: component.signal({})", field.ident, field.ident))
             .collect::<Vec<_>>()
             .join(", ");
         let _ = writeln!(

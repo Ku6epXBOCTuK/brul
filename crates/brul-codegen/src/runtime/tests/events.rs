@@ -25,7 +25,9 @@ fn event(
 
 #[test]
 fn event_host_rejects_an_unknown_event() {
-    let component = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let component = Rc::new(RefCell::new(Component::new(graph)));
     let (mut host, _queue) = event_host(vec![event(noop_event, &[], &component)]);
     let error = host.call("hover", &[]).unwrap_err();
     assert!(matches!(error, ScriptError::UnknownFunction(ref name) if name == "hover"));
@@ -33,7 +35,9 @@ fn event_host_rejects_an_unknown_event() {
 
 #[test]
 fn event_host_checks_the_arity_before_the_call() {
-    let component = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let component = Rc::new(RefCell::new(Component::new(graph)));
     let (mut host, _queue) = event_host(vec![event(noop_event, &[PropType::Bool], &component)]);
     let error = host.call("click", &[]).unwrap_err();
     assert!(matches!(
@@ -48,7 +52,9 @@ fn event_host_checks_the_arity_before_the_call() {
 
 #[test]
 fn event_host_checks_the_argument_types() {
-    let component = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let component = Rc::new(RefCell::new(Component::new(graph)));
     let (mut host, _queue) = event_host(vec![event(noop_event, &[PropType::Bool], &component)]);
     let error = host.call("click", &[Value::Number(1.0)]).unwrap_err();
     assert!(matches!(error, ScriptError::EventArgument { .. }));
@@ -56,7 +62,9 @@ fn event_host_checks_the_argument_types() {
 
 #[test]
 fn event_host_runs_the_component_function() {
-    let component = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let component = Rc::new(RefCell::new(Component::new(graph)));
     component.borrow_mut().set_dispatch(noop);
     let (mut host, _queue) = event_host(vec![event(noop_event, &[], &component)]);
     assert_eq!(host.call("click", &[]), Ok(Value::Null));
@@ -64,7 +72,9 @@ fn event_host_runs_the_component_function() {
 
 #[test]
 fn event_host_queues_the_body_and_leaves_errors_to_the_delivery() {
-    let component = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let component = Rc::new(RefCell::new(Component::new(graph)));
     component.borrow_mut().set_dispatch(failing);
     let (mut host, queue) = event_host(vec![event(failing_event, &[], &component)]);
     assert_eq!(host.call("click", &[]), Ok(Value::Null));
@@ -83,7 +93,9 @@ fn event_host_queues_the_body_and_leaves_errors_to_the_delivery() {
 
 #[test]
 fn a_class_binding_applies_the_named_class() {
-    let mut declared = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut declared = component(graph.clone());
     declared
         .declare("title", Value::String("wide".into()), false)
         .unwrap();
@@ -99,7 +111,9 @@ fn a_class_binding_applies_the_named_class() {
         component: Rc::clone(&component),
     };
 
-    let _bindings = Bindings::new(&[binding], &tree, &Textures::default());
+    let binding_graph = component.borrow().handle();
+
+    let _bindings = Bindings::new(binding_graph, &[binding], &tree, &Textures::default());
     let mut engine = brul_gui::TextEngine::new();
     tree.borrow_mut()
         .layout(
@@ -118,7 +132,9 @@ fn a_class_binding_applies_the_named_class() {
 
 #[test]
 fn a_class_binding_ignores_an_unknown_name() {
-    let mut declared = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut declared = component(graph.clone());
     declared
         .declare("title", Value::String("missing".into()), false)
         .unwrap();

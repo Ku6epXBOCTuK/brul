@@ -32,8 +32,8 @@ fn take_component(queue: &EventQueue) -> PendingEvent {
 
 const NAMES: &[&str] = &["name", "visible", "x", "y", "title", "on", "off", "icon"];
 
-fn component() -> Component {
-    let mut component = Component::new();
+fn component(graph: brul_reactive::ReactiveHandle) -> Component {
+    let mut component = Component::new(graph);
     component.set_names(NAMES);
     component
 }
@@ -50,15 +50,17 @@ fn failing(_: &mut Component, _: &str, _: Vec<Dyn>) -> Result<Dyn, ScriptError> 
     Err(ScriptError::DivisionByZero)
 }
 
-fn declared(name: &str, value: Value) -> Component {
-    let mut component = component();
+fn declared(name: &str, value: Value, graph: brul_reactive::ReactiveHandle) -> Component {
+    let mut component = component(graph);
     component.declare(name, value, false).unwrap();
     component
 }
 
 #[test]
 fn text_binding_follows_the_component() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component
         .declare("name", Value::String("hello".into()), false)
         .unwrap();
@@ -73,14 +75,16 @@ fn text_binding_follows_the_component() {
         component: Rc::clone(&component),
     }];
 
-    let _bindings = Bindings::new(&bindings, &tree, &Textures::default());
+    let binding_graph = component.borrow().handle();
+
+    let _bindings = Bindings::new(binding_graph, &bindings, &tree, &Textures::default());
     assert!(!tree.borrow_mut().set_text(id, "hello".to_owned()));
 
     component
         .borrow_mut()
         .assign("name", Value::String("bye".into()))
         .unwrap();
-    brul_reactive::flush();
+    reactive.flush();
     assert!(!tree.borrow_mut().set_text(id, "bye".to_owned()));
 }
 
@@ -110,11 +114,13 @@ fn probe_flag(component: &mut Component) -> Result<bool, ScriptError> {
 
 #[test]
 fn a_binding_expression_reaches_the_tree_while_it_runs() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     let widget = Widget::text("");
     let id = widget.id();
     let tree = Rc::new(RefCell::new(WidgetTree::new(widget)));
     let free = Rc::new(Cell::new(false));
-    let handle = Rc::new(RefCell::new(Component::new()));
+    let handle = Rc::new(RefCell::new(Component::new(graph)));
     handle.borrow_mut().set_host(TreeProbe {
         tree: Rc::clone(&tree),
         free: Rc::clone(&free),
@@ -126,15 +132,19 @@ fn a_binding_expression_reaches_the_tree_while_it_runs() {
         component: Rc::clone(&handle),
     }];
 
-    let _bindings = Bindings::new(&bindings, &tree, &Textures::default());
+    let binding_graph = handle.borrow().handle();
+
+    let _bindings = Bindings::new(binding_graph, &bindings, &tree, &Textures::default());
     assert!(free.get());
     assert!(!tree.borrow_mut().set_visible(id, true));
 }
 
 #[test]
 fn an_event_raised_from_an_expression_is_delivered_after_the_expression_returns() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     let queue = EventQueue::default();
-    let handle = Rc::new(RefCell::new(Component::new()));
+    let handle = Rc::new(RefCell::new(Component::new(graph)));
     handle.borrow_mut().set_dispatch(noop);
     handle.borrow_mut().set_host(EventHost {
         events: vec![ComponentEvent {
@@ -158,13 +168,15 @@ fn an_event_raised_from_an_expression_is_delivered_after_the_expression_returns(
 
 #[test]
 fn text_returns_the_string_and_names_the_actual_type() {
-    let mut component = declared("name", Value::String("hello".into()));
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = declared("name", Value::String("hello".into()), graph.clone());
     assert_eq!(
         text(&mut component, text!("name"), "name").unwrap(),
         "hello"
     );
 
-    let mut component = declared("name", Value::Number(3.0));
+    let mut component = declared("name", Value::Number(3.0), graph.clone());
     let error = text(&mut component, text!("name"), "name").unwrap_err();
     assert!(matches!(
         error,
@@ -174,11 +186,13 @@ fn text_returns_the_string_and_names_the_actual_type() {
 
 #[test]
 fn boolean_returns_the_flag_and_names_the_parameter() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     let name = "visible";
-    let mut component = declared(name, Value::Bool(true));
+    let mut component = declared(name, Value::Bool(true), graph.clone());
     assert!(boolean(&mut component, flag!("visible"), name).unwrap());
 
-    let mut component = declared(name, Value::String("yes".into()));
+    let mut component = declared(name, Value::String("yes".into()), graph.clone());
     let error = boolean(&mut component, flag!("visible"), name).unwrap_err();
     assert!(
         matches!(error, ViewError::Expected { target, .. } if target == format!("parameter '{name}'"))
@@ -187,43 +201,49 @@ fn boolean_returns_the_flag_and_names_the_parameter() {
 
 #[test]
 fn an_absent_offset_is_zero() {
-    let mut component = Component::new();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     assert_eq!(offset(&mut component, None, "x").unwrap(), 0);
 }
 
 #[test]
 fn offset_rounds_fractions_and_rejects_the_rest() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     let name = "x";
-    let mut component = declared(name, Value::Number(-7.0));
+    let mut component = declared(name, Value::Number(-7.0), graph.clone());
     assert_eq!(
         offset(&mut component, Some(number!("x")), name).unwrap(),
         -7
     );
 
-    let mut component = declared(name, Value::Number(2.5));
+    let mut component = declared(name, Value::Number(2.5), graph.clone());
     assert_eq!(offset(&mut component, Some(number!("x")), name).unwrap(), 3);
 
     for value in [f64::NAN, f64::from(i32::MAX) + 1.0] {
-        let mut component = declared(name, Value::Number(value));
+        let mut component = declared(name, Value::Number(value), graph.clone());
         assert!(offset(&mut component, Some(number!("x")), name).is_err());
     }
 }
 
 #[test]
 fn an_offset_binding_rounds_and_ignores_what_it_has_no_number_for() {
-    let none = RefCell::new(Component::new());
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let none = RefCell::new(Component::new(graph.clone()));
     assert_eq!(offset_value(&none, None), Some(0));
 
-    let fractional = RefCell::new(declared("x", Value::Number(1.5)));
+    let fractional = RefCell::new(declared("x", Value::Number(1.5), graph.clone()));
     assert_eq!(offset_value(&fractional, Some(number!("x"))), Some(2));
 
-    let missing = RefCell::new(Component::new());
+    let missing = RefCell::new(Component::new(graph.clone()));
     assert_eq!(offset_value(&missing, Some(number!("x"))), None);
 
-    let text = RefCell::new(declared("x", Value::String("4".into())));
+    let text = RefCell::new(declared("x", Value::String("4".into()), graph.clone()));
     assert_eq!(offset_value(&text, Some(number!("x"))), None);
 
-    let whole = RefCell::new(declared("x", Value::Number(4.0)));
+    let whole = RefCell::new(declared("x", Value::Number(4.0), graph.clone()));
     assert_eq!(offset_value(&whole, Some(number!("x"))), Some(4));
 }
 

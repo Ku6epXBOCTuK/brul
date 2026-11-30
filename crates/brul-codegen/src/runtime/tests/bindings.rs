@@ -1,7 +1,7 @@
 use super::*;
 
-fn declared_all() -> Rc<RefCell<Component>> {
-    let mut component = component();
+fn declared_all(graph: brul_reactive::ReactiveHandle) -> Rc<RefCell<Component>> {
+    let mut component = component(graph);
     for (name, value) in [
         ("title", Value::String("hi".into())),
         ("on", Value::Bool(true)),
@@ -42,7 +42,9 @@ pub(super) fn six_widgets() -> (Vec<WidgetId>, Rc<RefCell<WidgetTree>>) {
 
 #[test]
 fn every_binding_target_writes_its_own_state() {
-    let component = declared_all();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let component = declared_all(graph.clone());
     let (ids, tree) = six_widgets();
     let bindings: Vec<Binding> = targets()
         .into_iter()
@@ -55,7 +57,9 @@ fn every_binding_target_writes_its_own_state() {
         })
         .collect();
 
-    let _bindings = Bindings::new(&bindings, &tree, &Textures::default());
+    let binding_graph = component.borrow().handle();
+
+    let _bindings = Bindings::new(binding_graph, &bindings, &tree, &Textures::default());
     assert!(!tree.borrow_mut().set_text(ids[0], "hi".to_owned()));
     assert!(tree.borrow().state(ids[1]).expect("state").checked);
     assert!(tree.borrow().state(ids[2]).expect("state").selected);
@@ -80,7 +84,9 @@ fn every_binding_target_writes_its_own_state() {
 
 #[test]
 fn a_binding_ignores_a_value_of_the_wrong_type() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component
         .declare("title", Value::Number(1.0), false)
         .unwrap();
@@ -104,7 +110,9 @@ fn a_binding_ignores_a_value_of_the_wrong_type() {
         },
     ];
 
-    let _bindings = Bindings::new(&bindings, &tree, &Textures::default());
+    let binding_graph = component.borrow().handle();
+
+    let _bindings = Bindings::new(binding_graph, &bindings, &tree, &Textures::default());
     assert!(!tree.borrow_mut().set_text(ids[0], "0".to_owned()));
     assert!(!tree.borrow().state(ids[1]).expect("state").checked);
 }
@@ -127,8 +135,10 @@ fn an_image_prop_accepts_a_path_and_null() {
 }
 
 pub(super) fn image_binding(path: Value) -> (Binding, Textures) {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     let widget = Widget::image(Texture::empty());
-    let component = Rc::new(RefCell::new(declared("icon", path)));
+    let component = Rc::new(RefCell::new(declared("icon", path, graph.clone())));
     let binding = Binding {
         widget: widget.id(),
         target: BindingTarget::Image(expr!("icon")),

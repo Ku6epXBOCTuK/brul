@@ -264,7 +264,9 @@ fn view(
 }
 
 fn assemble(widget: Widget, capabilities: Vec<Hooks>) -> Ui<TestTheme> {
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let built = Built {
         widget,
         bindings: Vec::new(),
@@ -344,9 +346,11 @@ fn seed_clipboard(ui: &Ui<TestTheme>, text: &str) {
 }
 
 fn editor_ui(text: &str, wrap: bool) -> (Ui<TestTheme>, WidgetId) {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let input = Widget::input(text).focusable(true).wrap(wrap);
     let id = input.id();
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let ui = assemble(
         input,
         vec![

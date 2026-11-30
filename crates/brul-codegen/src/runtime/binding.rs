@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use brul_gpu::effect::EffectDef;
 use brul_gui::{Class, EffectSpec, Image, WidgetId, WidgetTree};
-use brul_reactive::{Effect, EffectScope};
+use brul_reactive::{EffectScope, ReactiveHandle};
 use brul_script::{Component, Dyn, Error as ScriptError, Scope, Value};
 use brul_syntax::TypeName;
 use brul_syntax::markup::PropType;
@@ -99,14 +99,20 @@ pub struct Bindings {
 }
 
 impl Bindings {
-    pub fn new(bindings: &[Binding], tree: &Rc<RefCell<WidgetTree>>, textures: &Textures) -> Self {
-        let scope = EffectScope::new();
+    pub fn new(
+        graph: ReactiveHandle,
+        bindings: &[Binding],
+        tree: &Rc<RefCell<WidgetTree>>,
+        textures: &Textures,
+    ) -> Self {
+        let scope = graph.scope();
         for binding in bindings {
             let binding = binding.clone();
             let tree = Rc::clone(tree);
             let textures = Rc::clone(textures);
+            let graph = graph.clone();
             scope.run(|| {
-                Effect::new(move || {
+                graph.effect(move || {
                     let pending = evaluate(&binding, &textures);
                     write(pending, binding.widget, &mut tree.borrow_mut());
                 });

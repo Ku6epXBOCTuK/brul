@@ -14,9 +14,11 @@ struct Rig {
 }
 
 fn rig(widget: Widget, target: WidgetId, state: StateId) -> Rig {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let tree = Rc::new(RefCell::new(WidgetTree::new(widget)));
     let states: SharedStates = Rc::new(RefCell::new(States::default()));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let ctx = CapabilityContext::new(
         Services {
             states,
@@ -62,14 +64,16 @@ fn editor_state(rig: &Rig) -> Rc<RefCell<Editor>> {
 
 #[test]
 fn generated_view_registers_both_policies() {
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph.clone())));
     let mut state = component.borrow_mut();
     state.set_names(generated::names());
     state.set_state(generated::CustomInputScriptState {
-        secret: brul::Signal::new(String::new()),
-        mode: brul::Signal::new("mask".to_owned()),
-        caret: brul::Signal::new(String::new()),
-        status: brul::Signal::new("mask".to_owned()),
+        secret: graph.signal(String::new()),
+        mode: graph.signal("mask".to_owned()),
+        caret: graph.signal(String::new()),
+        status: graph.signal("mask".to_owned()),
     });
     drop(state);
 

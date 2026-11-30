@@ -1,8 +1,10 @@
 use super::*;
 #[test]
 pub(super) fn a_handle_message_reaches_the_component() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let seeds = [("name", Value::String("".into()))];
-    let component = generated_component(NAMES, None, &seeds).expect("component");
+    let component = generated_component(NAMES, None, &seeds, graph).expect("component");
     let defs = vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
@@ -10,6 +12,7 @@ pub(super) fn a_handle_message_reaches_the_component() {
     }];
     let mut runtime = Runtime::new(
         defs,
+        reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
         ThemeChannel::new(None),
@@ -33,12 +36,14 @@ pub(super) fn a_handle_message_reaches_the_component() {
 
 #[test]
 pub(super) fn a_handle_call_runs_the_script_function() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let seeds = [("name", Value::String("".into()))];
     let script = Script::Generated {
         init: noop_init,
         dispatch: mark,
     };
-    let component = generated_component(NAMES, Some(script), &seeds).expect("component");
+    let component = generated_component(NAMES, Some(script), &seeds, graph).expect("component");
     let defs = vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
@@ -46,6 +51,7 @@ pub(super) fn a_handle_call_runs_the_script_function() {
     }];
     let mut runtime = Runtime::new(
         defs,
+        reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
         ThemeChannel::new(None),
@@ -69,13 +75,16 @@ pub(super) fn a_handle_call_runs_the_script_function() {
 
 #[test]
 pub(super) fn a_tracked_failure_reaches_the_producer_thread() {
-    let component = generated_component(NAMES, None, &[]).expect("component");
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = generated_component(NAMES, None, &[], graph).expect("component");
     let mut runtime = Runtime::new(
         vec![WindowDef {
             name: "Only",
             config: WindowConfig::default(),
             view: seeded_view,
         }],
+        reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
         ThemeChannel::new(None),
@@ -128,13 +137,16 @@ pub(super) fn stateful_view(
 }
 #[test]
 fn a_widget_state_survives_a_rebuild() {
-    let component = generated_component(NAMES, None, &[]).expect("component");
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = generated_component(NAMES, None, &[], graph).expect("component");
     let mut runtime = Runtime::new(
         vec![WindowDef {
             name: "Only",
             config: WindowConfig::default(),
             view: stateful_view,
         }],
+        reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
         ThemeChannel::new(Some(TestTheme::Dark)),
@@ -162,13 +174,16 @@ fn a_widget_state_survives_a_rebuild() {
 
 #[test]
 fn a_widget_event_reaches_the_state_owner() {
-    let component = generated_component(NAMES, None, &[]).expect("component");
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = generated_component(NAMES, None, &[], graph).expect("component");
     let mut runtime = Runtime::new(
         vec![WindowDef {
             name: "Only",
             config: WindowConfig::default(),
             view: stateful_view,
         }],
+        reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
         ThemeChannel::new(None),
@@ -195,15 +210,19 @@ fn a_widget_event_reaches_the_state_owner() {
 
 #[test]
 fn a_handle_call_passes_arguments() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     const CALL_NAMES: &[&str] = &["name", "label"];
     let seeds = [("name", Value::from(""))];
     let script = Script::Generated {
         init: noop_init,
         dispatch: mark_with_arg,
     };
-    let component = generated_component(CALL_NAMES, Some(script), &seeds).expect("component");
+    let component =
+        generated_component(CALL_NAMES, Some(script), &seeds, graph).expect("component");
     let mut runtime = Runtime::new(
         defs(),
+        reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
         ThemeChannel::new(None),
@@ -259,12 +278,14 @@ fn hide_dispatch(
 
 #[test]
 fn a_handle_call_targets_its_window() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     const HIDE_NAMES: &[&str] = &["hide"];
     let script = Script::Generated {
         init: noop_init,
         dispatch: hide_dispatch,
     };
-    let component = generated_component(HIDE_NAMES, Some(script), &[]).expect("component");
+    let component = generated_component(HIDE_NAMES, Some(script), &[], graph).expect("component");
     let commands = Rc::new(RefCell::new(Vec::new()));
     component.borrow_mut().set_host(CommandHost {
         commands: Rc::clone(&commands),
@@ -287,6 +308,7 @@ fn a_handle_call_targets_its_window() {
     let recorded = Rc::new(RefCell::new(Vec::new()));
     let mut runtime = Runtime::new(
         defs,
+        reactive,
         component,
         commands,
         ThemeChannel::new(None),
@@ -318,9 +340,13 @@ fn a_handle_call_targets_its_window() {
 
 #[test]
 fn a_handle_set_carries_a_list() {
-    let component = generated_component(NAMES, None, &[("name", Value::Null)]).expect("component");
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component =
+        generated_component(NAMES, None, &[("name", Value::Null)], graph).expect("component");
     let mut runtime = Runtime::new(
         defs(),
+        reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
         ThemeChannel::new(None),

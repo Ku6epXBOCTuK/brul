@@ -1,64 +1,76 @@
-use brul_reactive::{Effect, EffectScope, live_nodes};
+use brul_reactive::{EffectScope, Reactive, ReactiveHandle};
 
-fn add_effect(scope: &EffectScope) {
+fn add_effect(scope: &EffectScope, graph: &ReactiveHandle) {
     scope.run(|| {
-        Effect::new(|| {});
+        graph.effect(|| {});
     });
 }
 
 #[test]
 fn window_removal_releases_nested_component_effects() {
-    let baseline = live_nodes();
-    let window = EffectScope::new();
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
+    let baseline = reactive.live_nodes();
+    let window = graph.scope();
     let component = window.child();
-    add_effect(&component);
-    assert_eq!(live_nodes(), baseline + 1);
+    add_effect(&component, &graph);
+    assert_eq!(reactive.live_nodes(), baseline + 1);
 
     window.dispose();
-    assert_eq!(live_nodes(), baseline);
+    assert_eq!(reactive.live_nodes(), baseline);
 }
 
 #[test]
 fn if_branch_removal_releases_its_effects() {
-    let baseline = live_nodes();
-    let component = EffectScope::new();
-    add_effect(&component);
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
+    let baseline = reactive.live_nodes();
+    let component = graph.scope();
+    add_effect(&component, &graph);
     let branch = component.child();
-    add_effect(&branch);
-    assert_eq!(live_nodes(), baseline + 2);
+    add_effect(&branch, &graph);
+    assert_eq!(reactive.live_nodes(), baseline + 2);
 
     branch.dispose();
-    assert_eq!(live_nodes(), baseline + 1);
+    assert_eq!(reactive.live_nodes(), baseline + 1);
 }
 
 #[test]
 fn each_row_removal_releases_its_effect() {
-    let baseline = live_nodes();
-    let component = EffectScope::new();
-    add_effect(&component);
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
+    let baseline = reactive.live_nodes();
+    let component = graph.scope();
+    add_effect(&component, &graph);
     let row = component.child();
-    add_effect(&row);
-    assert_eq!(live_nodes(), baseline + 2);
+    add_effect(&row, &graph);
+    assert_eq!(reactive.live_nodes(), baseline + 2);
 
     drop(row);
-    assert_eq!(live_nodes(), baseline + 1);
+    assert_eq!(reactive.live_nodes(), baseline + 1);
 }
 
 #[test]
 fn component_removal_releases_own_and_descendant_effects() {
-    let baseline = live_nodes();
-    let window = EffectScope::new();
-    add_effect(&window);
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
+    let baseline = reactive.live_nodes();
+    let window = graph.scope();
+    add_effect(&window, &graph);
     let component = window.child();
-    add_effect(&component);
+    add_effect(&component, &graph);
     let branch = component.child();
-    add_effect(&branch);
+    add_effect(&branch, &graph);
     let row = component.child();
-    add_effect(&row);
-    assert_eq!(live_nodes(), baseline + 4);
+    add_effect(&row, &graph);
+    assert_eq!(reactive.live_nodes(), baseline + 4);
 
     component.dispose();
-    assert_eq!(live_nodes(), baseline + 1);
+    assert_eq!(reactive.live_nodes(), baseline + 1);
     window.dispose();
-    assert_eq!(live_nodes(), baseline);
+    assert_eq!(reactive.live_nodes(), baseline);
 }

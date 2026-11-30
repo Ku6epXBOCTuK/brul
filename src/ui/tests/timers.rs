@@ -1,8 +1,10 @@
 use super::*;
 #[test]
 pub(super) fn a_handler_event_runs_after_the_handler_returns() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (component, built, structures, queue) =
-        generated_built(raising_view, NAMES, None, &[], None).expect("launch");
+        generated_built(raising_view, NAMES, None, &[], None, graph).expect("launch");
     component
         .borrow_mut()
         .declare("label", Value::String("".into()), false)
@@ -22,7 +24,7 @@ pub(super) fn a_handler_event_runs_after_the_handler_returns() {
 
     ui.dispatch(&[DispatchEvent::semantic(click, Event::click())])
         .expect("dispatch");
-    brul_reactive::flush();
+    reactive.flush();
 
     assert_eq!(
         ui.component.borrow().read("label"),
@@ -86,7 +88,9 @@ pub(super) fn nested_timer_view(
 
 #[test]
 pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
-    let root = component_with(&["ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let root = component_with(graph.clone(), &["ran"]);
     root.borrow_mut().register_event_call("child_tick", set_ran);
     let mut build = Build::new(Services::default());
     let built = nested_timer_view(None, &mut build, &root).expect("view");
@@ -132,7 +136,9 @@ pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
 }
 #[test]
 pub(super) fn dispatch_runs_a_timer() {
-    let component = component_with(&["ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["ran"]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
     ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(0), "tick".into())).into()])
         .expect("dispatch");
@@ -141,7 +147,9 @@ pub(super) fn dispatch_runs_a_timer() {
 
 #[test]
 pub(super) fn owners_are_unique_across_rebuilds() {
-    let component = component_with(&[]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &[]);
     let built = themed_view(None, &mut Build::new(Services::default()), &component).expect("view");
     let mut ui = Ui::assemble(
         component,
@@ -163,7 +171,9 @@ pub(super) fn owners_are_unique_across_rebuilds() {
 
 #[test]
 pub(super) fn a_timer_from_a_rebuilt_component_does_not_reach_the_new_one() {
-    let component = component_with(&["ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &["ran"]);
     component.borrow_mut().every(500.0, "tick").expect("every");
     let built = themed_view(None, &mut Build::new(Services::default()), &component).expect("view");
     let mut ui = Ui::assemble(
@@ -185,9 +195,11 @@ pub(super) fn a_timer_from_a_rebuilt_component_does_not_reach_the_new_one() {
 
 #[test]
 pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let script = script_with(shown_false);
     let (component, built, structures, queue) =
-        generated_built(timer_structure_view, NAMES, None, &[], Some(script))
+        generated_built(timer_structure_view, NAMES, None, &[], Some(script), graph)
             .expect("launch succeeds");
     let mut ui = Ui::assemble(
         component,
@@ -198,12 +210,12 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
         None,
         queue,
     );
-    brul_reactive::flush();
+    reactive.flush();
     ui.component
         .borrow_mut()
         .assign("shown", Value::Bool(true))
         .expect("assign");
-    brul_reactive::flush();
+    reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 2);
     let owner = ui.components[1].owner;
@@ -217,7 +229,7 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
         .borrow_mut()
         .assign("shown", Value::Bool(false))
         .expect("assign");
-    brul_reactive::flush();
+    reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 1);
     assert_eq!(
@@ -228,9 +240,12 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
 
 #[test]
 pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let script = script_with(list_script);
     let (component, built, structures, queue) =
-        generated_built(timer_rows_view, NAMES, None, &[], Some(script)).expect("launch succeeds");
+        generated_built(timer_rows_view, NAMES, None, &[], Some(script), graph)
+            .expect("launch succeeds");
     let mut ui = Ui::assemble(
         component,
         built,
@@ -240,7 +255,7 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
         None,
         queue,
     );
-    brul_reactive::flush();
+    reactive.flush();
     ui.component
         .borrow_mut()
         .assign(
@@ -248,7 +263,7 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
             Value::Array(vec![Value::String("a".into()), Value::String("b".into())].into()),
         )
         .expect("assign");
-    brul_reactive::flush();
+    reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 3);
     let starts = ui.dispatch(&[]).expect("dispatch");
@@ -268,7 +283,7 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
             Value::Array(vec![Value::String("a".into())].into()),
         )
         .expect("assign");
-    brul_reactive::flush();
+    reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 2);
     let (removed_id, removed_owner) = timers

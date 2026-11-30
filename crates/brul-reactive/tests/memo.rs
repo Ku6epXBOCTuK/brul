@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use brul_reactive::{Memo, Signal};
+use brul_reactive::Reactive;
 
 fn counter() -> (Rc<Cell<u32>>, Rc<dyn Fn()>) {
     let calls = Rc::new(Cell::new(0));
@@ -11,13 +11,17 @@ fn counter() -> (Rc<Cell<u32>>, Rc<dyn Fn()>) {
 
 #[test]
 fn memo_is_lazy_and_cached() {
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
     let (calls, count) = counter();
-    let source = Signal::new(2);
-    let doubled = Memo::new({
+    let source = graph.signal(2);
+    let source_read = source.clone();
+    let doubled = graph.memo({
         let count = Rc::clone(&count);
         move || {
             count();
-            source.get() * 2
+            source_read.get() * 2
         }
     });
 
@@ -35,15 +39,19 @@ fn memo_is_lazy_and_cached() {
 
 #[test]
 fn chain_recomputes_each_node_once() {
-    let source = Signal::new(1);
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
+    let source = graph.signal(1);
     let (inner_calls, inner_count) = counter();
     let (outer_calls, outer_count) = counter();
 
-    let inner = Memo::new(move || {
+    let source_for_inner = source.clone();
+    let inner = graph.memo(move || {
         inner_count();
-        source.get() + 1
+        source_for_inner.get() + 1
     });
-    let outer = Memo::new(move || {
+    let outer = graph.memo(move || {
         outer_count();
         inner.get() * 10
     });
@@ -58,13 +66,23 @@ fn chain_recomputes_each_node_once() {
 
 #[test]
 fn dependency_switch_drops_old_source() {
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
     let (calls, count) = counter();
-    let flag = Signal::new(true);
-    let left = Signal::new(1);
-    let right = Signal::new(10);
-    let picked = Memo::new(move || {
+    let flag = graph.signal(true);
+    let left = graph.signal(1);
+    let right = graph.signal(10);
+    let flag_read = flag.clone();
+    let left_read = left.clone();
+    let right_read = right.clone();
+    let picked = graph.memo(move || {
         count();
-        if flag.get() { left.get() } else { right.get() }
+        if flag_read.get() {
+            left_read.get()
+        } else {
+            right_read.get()
+        }
     });
 
     assert_eq!(picked.get(), 1);
@@ -85,11 +103,15 @@ fn dependency_switch_drops_old_source() {
 
 #[test]
 fn repeated_read_subscribes_once() {
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
     let (calls, count) = counter();
-    let source = Signal::new(1);
-    let sum = Memo::new(move || {
+    let source = graph.signal(1);
+    let source_read = source.clone();
+    let sum = graph.memo(move || {
         count();
-        source.get() + source.get()
+        source_read.get() + source_read.get()
     });
 
     assert_eq!(sum.get(), 2);

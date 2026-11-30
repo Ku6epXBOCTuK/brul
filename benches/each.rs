@@ -11,7 +11,9 @@ const NAMES: &[&str] = &["item", "position"];
 type Row = (Value, f64);
 
 fn component() -> Component {
-    let mut component = Component::new();
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     component.set_names(NAMES);
     component
 }

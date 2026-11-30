@@ -37,12 +37,14 @@ fn dispatch_raw<T: Theme>(ui: &mut Ui<T>, events: &[RawUiEvent]) {
 }
 
 fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_path: &str) {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let meta = Meta::parse(source).unwrap_or_else(|error| panic!("{name}: {error}"));
     let theme = meta.theme.as_deref().map(|value| {
         G::parse_theme(value).unwrap_or_else(|_| panic!("{name}: unknown theme {value}"))
     });
-    let component =
-        crate::run::generated_component(G::names(), G::script(), &[]).expect("generated component");
+    let component = crate::run::generated_component(G::names(), G::script(), &[], graph)
+        .expect("generated component");
     let services = Services::default();
     let mut build = Build::new(services.clone());
     let view = G::windows()[0].view;

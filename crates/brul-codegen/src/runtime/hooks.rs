@@ -334,6 +334,8 @@ mod tests {
 
     #[test]
     fn element_invalidate_marks_widget_dirty() {
+        let reactive = brul_reactive::Reactive::new();
+        let graph = reactive.handle();
         let widget = Widget::canvas(CanvasSpec::new());
         let id = widget.id();
         let tree = Rc::new(RefCell::new(WidgetTree::new(widget)));
@@ -342,7 +344,7 @@ mod tests {
             Rc::clone(&tree),
             EventTarget::Widget(id),
             StateId::source("test", "canvas"),
-            Rc::new(RefCell::new(Component::new())),
+            Rc::new(RefCell::new(Component::new(graph))),
             None,
             EventQueue::default(),
         );
@@ -356,6 +358,8 @@ mod tests {
 
     #[test]
     fn painter_guard_releases_painter_on_drop() {
+        let reactive = brul_reactive::Reactive::new();
+        let graph = reactive.handle();
         let widget = Widget::canvas(CanvasSpec::new());
         let id = widget.id();
         let tree = Rc::new(RefCell::new(WidgetTree::new(widget)));
@@ -364,7 +368,7 @@ mod tests {
             Rc::clone(&tree),
             EventTarget::Widget(id),
             StateId::source("test", "canvas"),
-            Rc::new(RefCell::new(Component::new())),
+            Rc::new(RefCell::new(Component::new(graph))),
             None,
             EventQueue::default(),
         );

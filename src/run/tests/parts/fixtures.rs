@@ -69,9 +69,12 @@ pub(super) fn defs() -> Vec<WindowDef<TestTheme>> {
 }
 
 pub(super) fn runtime(theme: Option<TestTheme>) -> Runtime<TestTheme> {
-    let component = generated_component(NAMES, None, &[]).expect("component");
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = generated_component(NAMES, None, &[], graph).expect("component");
     Runtime::new(
         defs(),
+        reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
         ThemeChannel::new(theme),
@@ -91,9 +94,11 @@ pub(super) fn assembled(
     theme: Option<TestTheme>,
     seeds: &[(&str, Value)],
     script: Option<Script>,
+    graph: brul::ReactiveHandle,
 ) -> (WidgetId, Ui<TestTheme>) {
     let (component, built, structures, queue) =
-        generated_built(generated_view, NAMES, theme, seeds, script).expect("launch succeeds");
+        generated_built(generated_view, NAMES, theme, seeds, script, graph)
+            .expect("launch succeeds");
     let id = built.widget.id();
     (
         id,

@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use brul_reactive::{Effect, flush};
 use brul_script::eval::apply_binary;
 use brul_script::{Component, Error, Scope, Value, VariableId};
 use brul_syntax::ast::BinaryOp;
@@ -10,8 +9,8 @@ const NAMES: &[&str] = &[
     "checked", "count", "limit", "label", "offset", "missing", "item", "row",
 ];
 
-fn component() -> Component {
-    let mut component = Component::new();
+fn component(graph: brul_reactive::ReactiveHandle) -> Component {
+    let mut component = Component::new(graph);
     component.set_names(NAMES);
     component
 }
@@ -30,7 +29,9 @@ fn number(value: f64) -> Value {
 
 #[test]
 fn property_reads_its_value() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component
         .declare_property(id("checked"), Value::Bool(false))
         .unwrap();
@@ -40,7 +41,9 @@ fn property_reads_its_value() {
 
 #[test]
 fn ids_address_the_same_bindings_as_names() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component.declare("count", number(2.0), false).unwrap();
     component
         .declare_property(id("checked"), Value::Bool(false))
@@ -56,7 +59,9 @@ fn ids_address_the_same_bindings_as_names() {
 
 #[test]
 fn variable_shadows_a_property() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component
         .declare_property(id("count"), number(1.0))
         .unwrap();
@@ -67,7 +72,9 @@ fn variable_shadows_a_property() {
 
 #[test]
 fn assignment_writes_a_property() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component
         .declare_property(id("checked"), Value::Bool(false))
         .unwrap();
@@ -78,7 +85,9 @@ fn assignment_writes_a_property() {
 
 #[test]
 fn assignment_writes_a_let_variable() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component.declare("count", number(1.0), false).unwrap();
 
     let value = apply_binary(BinaryOp::Add, component.read("count").unwrap(), number(2.0)).unwrap();
@@ -88,7 +97,9 @@ fn assignment_writes_a_let_variable() {
 
 #[test]
 fn compound_assignment_reads_the_current_value() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component.declare("count", number(1.0), false).unwrap();
     component
         .declare_property(id("offset"), number(4.0))
@@ -110,7 +121,9 @@ fn compound_assignment_reads_the_current_value() {
 
 #[test]
 fn assignment_respects_constants() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component.declare("limit", number(1.0), true).unwrap();
 
     assert_eq!(
@@ -122,7 +135,9 @@ fn assignment_respects_constants() {
 
 #[test]
 fn unknown_names_are_undefined() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
 
     assert_eq!(
         component.read("missing"),
@@ -136,7 +151,9 @@ fn unknown_names_are_undefined() {
 
 #[test]
 fn declaring_a_property_twice_is_rejected() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component
         .declare_property(id("checked"), Value::Bool(false))
         .unwrap();
@@ -149,7 +166,9 @@ fn declaring_a_property_twice_is_rejected() {
 
 #[test]
 fn evaluation_resolves_identifiers() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component.declare("count", number(2.0), false).unwrap();
     component
         .declare_property(id("label"), Value::String("items".into()))
@@ -168,7 +187,9 @@ fn evaluation_resolves_identifiers() {
 
 #[test]
 fn each_scope_is_stored_on_the_component() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     assert!(component.scope().get::<i32>().is_none());
 
     component.set_scope(Scope::each(7_i32));
@@ -181,7 +202,9 @@ fn each_scope_is_stored_on_the_component() {
 
 #[test]
 fn reading_a_property_tracks_it() {
-    let component = Rc::new(RefCell::new(component()));
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let component = Rc::new(RefCell::new(component(graph.clone())));
     component
         .borrow_mut()
         .declare_property(id("checked"), Value::Bool(false))
@@ -190,7 +213,7 @@ fn reading_a_property_tracks_it() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let log = Rc::clone(&seen);
     let source = Rc::clone(&component);
-    let _effect = Effect::new(move || {
+    let _effect = graph.effect(move || {
         let value = source.borrow_mut().read("checked").unwrap();
         log.borrow_mut().push(value);
     });
@@ -201,14 +224,16 @@ fn reading_a_property_tracks_it() {
         .borrow_mut()
         .assign("checked", Value::Bool(true))
         .unwrap();
-    flush();
+    reactive.flush();
 
     assert_eq!(*seen.borrow(), vec![Value::Bool(false), Value::Bool(true)]);
 }
 
 #[test]
 fn an_each_scope_can_be_replaced_without_leaking_into_reads() {
-    let mut component = component();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = component(graph.clone());
     component.set_scope(Scope::each(String::from("item")));
     assert_eq!(
         component.scope().get::<String>().map(String::as_str),

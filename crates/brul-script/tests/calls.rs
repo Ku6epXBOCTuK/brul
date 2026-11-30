@@ -25,11 +25,15 @@ impl Host for FakeHost {
 }
 
 fn call_builtin(name: &str, arguments: Vec<Value>) -> Result<Value, Error> {
-    call(&mut Component::new(), name, arguments)
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    call(&mut Component::new(graph), name, arguments)
 }
 
 fn call_with(host: &FakeHost, name: &str, arguments: Vec<Value>) -> Result<Value, Error> {
-    let mut component = Component::new();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     component.set_host(host.clone());
     call(&mut component, name, arguments)
 }
@@ -153,7 +157,9 @@ fn builtins_check_arity() {
 
 #[test]
 fn component_calls_dynamic_with_dyn_arguments() {
-    let mut component = Component::new();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     assert_eq!(
         component.call_dynamic("String", vec![Dyn::num(42.0)]),
         Ok(Dyn::text("42"))
@@ -211,7 +217,9 @@ fn unknown_function_without_host_is_reported() {
 
 #[test]
 fn every_registers_function_name_with_a_host() {
-    let mut component = Component::new();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     component.set_host(FakeHost::default());
     assert_eq!(component.every(3000.0, "refresh"), Ok(TimerId::new(0)));
     let timers = component.take_timers();
@@ -224,7 +232,9 @@ fn every_registers_function_name_with_a_host() {
 
 #[test]
 fn every_registers_function_name_without_a_host() {
-    let mut component = Component::new();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     assert_eq!(component.every(250.0, "tick"), Ok(TimerId::new(0)));
     let timers = component.take_timers();
     assert_eq!(timers.len(), 1);
@@ -236,7 +246,9 @@ fn every_registers_function_name_without_a_host() {
 
 #[test]
 fn after_registers_a_one_shot_timer() {
-    let mut component = Component::new();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     assert_eq!(component.after(100.0, "tick"), Ok(TimerId::new(0)));
     let timers = component.take_timers();
     assert_eq!(timers.len(), 1);
@@ -247,7 +259,9 @@ fn after_registers_a_one_shot_timer() {
 
 #[test]
 fn cancel_queues_the_timer_id() {
-    let mut component = Component::new();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     let id = component.after(100.0, "tick").unwrap();
     assert_eq!(component.cancel(id), Ok(()));
     assert_eq!(component.take_cancels(), vec![TimerId::new(0)]);

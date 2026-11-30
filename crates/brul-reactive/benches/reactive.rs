@@ -1,10 +1,13 @@
 use std::hint::black_box;
 use std::time::Duration;
 
-use brul_reactive::{Effect, Memo, Signal, batch, flush};
+use brul_reactive::{Effect, Reactive, Signal};
 use criterion::{Criterion, criterion_group, criterion_main};
 
 fn chain(c: &mut Criterion) {
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
     let mut group = c.benchmark_group("chain");
     group
         .sample_size(50)
@@ -12,13 +15,14 @@ fn chain(c: &mut Criterion) {
         .measurement_time(Duration::from_secs(2));
 
     for size in [10, 100, 1000] {
-        let source = Signal::new(0i32);
-        let mut last = Memo::new(move || source.get());
+        let source = graph.signal(0i32);
+        let source_read = source.clone();
+        let mut last = graph.memo(move || source_read.get());
         for _ in 1..size {
             let previous = last;
-            last = Memo::new(move || previous.get() + 1);
+            last = graph.memo(move || previous.get() + 1);
         }
-        let _effect = Effect::new(move || {
+        let _effect = graph.effect(move || {
             black_box(last.get());
         });
         let mut value = 0i32;
@@ -26,7 +30,7 @@ fn chain(c: &mut Criterion) {
             b.iter(|| {
                 value = value.wrapping_add(1);
                 source.set(black_box(value));
-                flush();
+                reactive.flush();
             });
         });
     }
@@ -35,17 +39,22 @@ fn chain(c: &mut Criterion) {
 }
 
 fn diamond(c: &mut Criterion) {
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
     let mut group = c.benchmark_group("diamond");
     group
         .sample_size(50)
         .warm_up_time(Duration::from_secs(1))
         .measurement_time(Duration::from_secs(2));
 
-    let source = Signal::new(0i32);
-    let left = Memo::new(move || source.get() + 1);
-    let right = Memo::new(move || source.get() * 2);
-    let joined = Memo::new(move || left.get() + right.get());
-    let _effect = Effect::new(move || {
+    let source = graph.signal(0i32);
+    let left_read = source.clone();
+    let right_read = source.clone();
+    let left = graph.memo(move || left_read.get() + 1);
+    let right = graph.memo(move || right_read.get() * 2);
+    let joined = graph.memo(move || left.get() + right.get());
+    let _effect = graph.effect(move || {
         black_box(joined.get());
     });
     let mut value = 0i32;
@@ -54,7 +63,7 @@ fn diamond(c: &mut Criterion) {
         b.iter(|| {
             value = value.wrapping_add(1);
             source.set(black_box(value));
-            flush();
+            reactive.flush();
         });
     });
 
@@ -62,6 +71,9 @@ fn diamond(c: &mut Criterion) {
 }
 
 fn many_subscribers(c: &mut Criterion) {
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
     let mut group = c.benchmark_group("many_subscribers");
     group
         .sample_size(50)
@@ -69,11 +81,13 @@ fn many_subscribers(c: &mut Criterion) {
         .measurement_time(Duration::from_secs(2));
 
     for size in [10, 100, 1000] {
-        let source = Signal::new(0i32);
+        let source = graph.signal(0i32);
+        let reader = source.clone();
         let _effects: Vec<Effect> = (0..size)
             .map(|_| {
-                Effect::new(move || {
-                    black_box(source.get());
+                let reader = reader.clone();
+                graph.effect(move || {
+                    black_box(reader.get());
                 })
             })
             .collect();
@@ -82,7 +96,7 @@ fn many_subscribers(c: &mut Criterion) {
             b.iter(|| {
                 value = value.wrapping_add(1);
                 source.set(black_box(value));
-                flush();
+                reactive.flush();
             });
         });
     }
@@ -91,6 +105,9 @@ fn many_subscribers(c: &mut Criterion) {
 }
 
 fn batched_writes(c: &mut Criterion) {
+    let reactive = Reactive::new();
+    let graph = reactive.handle();
+
     let mut group = c.benchmark_group("batched_writes");
     group
         .sample_size(50)
@@ -98,9 +115,9 @@ fn batched_writes(c: &mut Criterion) {
         .measurement_time(Duration::from_secs(2));
 
     for size in [10, 100] {
-        let signals: Vec<Signal<i32>> = (0..size).map(Signal::new).collect();
+        let signals: Vec<Signal<i32>> = (0..size).map(|value| graph.signal(value)).collect();
         let read = signals.clone();
-        let _effect = Effect::new(move || {
+        let _effect = graph.effect(move || {
             for signal in &read {
                 black_box(signal.get());
             }
@@ -109,11 +126,12 @@ fn batched_writes(c: &mut Criterion) {
         group.bench_function(format!("{size}"), |b| {
             b.iter(|| {
                 value = value.wrapping_add(1);
-                batch(|| {
+                graph.batch(|| {
                     for signal in &signals {
                         signal.set(black_box(value));
                     }
                 });
+                reactive.flush();
             });
         });
     }

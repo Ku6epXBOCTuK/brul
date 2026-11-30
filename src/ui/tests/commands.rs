@@ -246,7 +246,9 @@ pub(super) fn commands_reach_the_application_host() {
 }
 #[test]
 pub(super) fn every_before_assembly_becomes_a_window_command() {
-    let component = component_with(&[]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &[]);
     component.borrow_mut().every(500.0, "tick").expect("every");
     let (_, ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
     assert_eq!(
@@ -263,7 +265,9 @@ pub(super) fn every_before_assembly_becomes_a_window_command() {
 
 #[test]
 pub(super) fn every_from_a_handler_is_scheduled_without_an_app_host() {
-    let component = component_with(&[]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &[]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
     assert_eq!(
         ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(0), "schedule".into())).into()])
@@ -280,7 +284,9 @@ pub(super) fn every_from_a_handler_is_scheduled_without_an_app_host() {
 
 #[test]
 pub(super) fn dispatch_ignores_events_without_a_handler() {
-    let component = component_with(&[]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &[]);
     let (id, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
     let other = Widget::text("other").id();
     assert!(
@@ -296,7 +302,9 @@ pub(super) fn dispatch_ignores_events_without_a_handler() {
 
 #[test]
 pub(super) fn dispatch_returns_commands_it_cannot_handle() {
-    let component = component_with(&[]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component = component_with(graph.clone(), &[]);
     let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
     ui.commands.borrow_mut().push(WindowCommand::Focus);
     assert_eq!(
@@ -307,11 +315,13 @@ pub(super) fn dispatch_returns_commands_it_cannot_handle() {
 
 #[test]
 pub(super) fn a_failing_handler_reaches_the_caller_as_a_typed_error() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     fn failing_click(_: &mut Component, _: &[Dyn]) -> Result<Dyn, Error> {
         Err(Error::UnknownFunction("boom".to_owned()))
     }
 
-    let component = component_with(&[]);
+    let component = component_with(graph.clone(), &[]);
     let (id, mut ui) = dispatching(&component, Widget::text(""), |_| {
         vec![Handler::new(
             &component,
@@ -332,8 +342,10 @@ pub(super) fn a_failing_handler_reaches_the_caller_as_a_typed_error() {
 
 #[test]
 pub(super) fn a_theme_request_is_not_a_window_command() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (component, built, structures, queue) =
-        generated_built(themed_view, NAMES, None, &[], None).expect("launch");
+        generated_built(themed_view, NAMES, None, &[], None, graph).expect("launch");
     let mut ui = Ui::assemble(component, built, themed_view, None, structures, None, queue);
     ui.component
         .borrow_mut()

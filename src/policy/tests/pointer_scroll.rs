@@ -1,13 +1,15 @@
 use super::*;
 #[test]
 pub(super) fn pointer_click_bubbles_from_leaf_to_root() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let text = Widget::text("ok").with_layout(fixed(40, 20));
     let text_id = text.id();
     let child = Widget::column(vec![text]).with_layout(fixed(80, 80));
     let child_id = child.id();
     let root = Widget::column(vec![child]).with_layout(fixed(100, 100));
     let root_id = root.id();
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![pointer(&component), observer(&component)],
@@ -41,6 +43,8 @@ pub(super) fn pointer_click_bubbles_from_leaf_to_root() {
 
 #[test]
 pub(super) fn pointer_press_moves_focus_and_blurs_the_previous_widget() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let first = Widget::text("first")
         .focusable(true)
         .with_layout(fixed(40, 20));
@@ -51,7 +55,7 @@ pub(super) fn pointer_press_moves_focus_and_blurs_the_previous_widget() {
     let second_id = second.id();
     let root = Widget::column(vec![first, second]).with_layout(fixed(100, 100));
     let root_id = root.id();
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![pointer(&component), observer(&component)],
@@ -83,10 +87,12 @@ pub(super) fn pointer_press_moves_focus_and_blurs_the_previous_widget() {
 
 #[test]
 pub(super) fn pointer_press_and_drag_place_and_extend_the_caret() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let input = Widget::input("ab").with_layout(fixed(80, 20));
     let id = input.id();
     let root = Widget::column(vec![input]).with_layout(fixed(100, 40));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![pointer(&component)],
@@ -112,9 +118,11 @@ pub(super) fn pointer_press_and_drag_place_and_extend_the_caret() {
 
 #[test]
 pub(super) fn pointer_cancel_clears_pressed_without_clicking() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let root = Widget::column(vec![]).with_layout(fixed(100, 100));
     let id = root.id();
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![pointer(&component), observer(&component)],
@@ -136,9 +144,11 @@ pub(super) fn pointer_cancel_clears_pressed_without_clicking() {
 
 #[test]
 pub(super) fn pointer_enter_and_leave_update_hover() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let root = Widget::column(vec![]).with_layout(fixed(100, 100));
     let id = root.id();
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![pointer(&component)],
@@ -171,9 +181,11 @@ pub(super) fn scrollable_list() -> (Widget, WidgetId) {
 
 #[test]
 pub(super) fn wheel_scrolls_the_nearest_scrollable_ancestor() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (list, first_id) = scrollable_list();
     let root = Widget::column(vec![list]).with_layout(fixed(80, 100));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![scroll(&component)],
@@ -205,12 +217,14 @@ pub(super) fn wheel_scrolls_the_nearest_scrollable_ancestor() {
 
 #[test]
 pub(super) fn wheel_inside_a_modal_does_not_scroll_the_content_below() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (list, first_id) = scrollable_list();
     let card = Widget::text("dialog").with_layout(fixed(20, 20));
     let card_id = card.id();
     let dialog = Widget::layer(vec![card]).modal(true);
     let root = Widget::column(vec![list, dialog]).with_layout(fixed(80, 100));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![scroll(&component)],
@@ -230,10 +244,12 @@ pub(super) fn wheel_inside_a_modal_does_not_scroll_the_content_below() {
 
 #[test]
 pub(super) fn wheel_scrolls_the_root_when_root_scrolling_is_enabled() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let child = Widget::text("one").with_layout(fixed(80, 120));
     let child_id = child.id();
     let root = Widget::column(vec![child]).with_layout(fixed(80, 100));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![scroll(&component)],
@@ -286,7 +302,9 @@ fn declared_events(source: &str) -> (EventSet, RawEventSet) {
 
 #[test]
 pub(super) fn builtin_hook_masks_match_the_attach_attributes() {
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     for (source, hooks) in [
         (include_str!("../editor.rs"), editor(&component)),
         (include_str!("../keyboard.rs"), keyboard(&component)),
@@ -301,10 +319,12 @@ pub(super) fn builtin_hook_masks_match_the_attach_attributes() {
 
 #[test]
 pub(super) fn a_click_in_a_disabled_subtree_does_not_click() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let child = Widget::text("no").disabled(true).with_layout(fixed(40, 20));
     let root = Widget::column(vec![child]).with_layout(fixed(80, 40));
     let root_id = root.id();
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![pointer(&component), observer(&component)],
@@ -326,9 +346,11 @@ pub(super) fn a_click_in_a_disabled_subtree_does_not_click() {
 
 #[test]
 pub(super) fn an_inner_scroll_container_wins_over_the_root() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (list, first_id) = scrollable_list();
     let root = Widget::column(vec![list]).with_layout(fixed(80, 100));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![scroll(&component)],
@@ -360,10 +382,12 @@ pub(super) fn an_inner_scroll_container_wins_over_the_root() {
 
 #[test]
 pub(super) fn a_list_inside_a_modal_layer_still_scrolls() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (list, first_id) = scrollable_list();
     let dialog = Widget::layer(vec![list]).modal(true);
     let root = Widget::column(vec![dialog]).with_layout(fixed(80, 100));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![scroll(&component)],
@@ -394,10 +418,12 @@ pub(super) fn a_list_inside_a_modal_layer_still_scrolls() {
 
 #[test]
 pub(super) fn wheel_reaches_content_through_a_plain_layer() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (list, first_id) = scrollable_list();
     let card = Widget::text("dialog").with_layout(fixed(20, 20));
     let root = Widget::column(vec![list, Widget::layer(vec![card])]).with_layout(fixed(80, 100));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,
         vec![scroll(&component)],

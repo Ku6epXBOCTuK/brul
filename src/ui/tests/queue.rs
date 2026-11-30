@@ -1,7 +1,10 @@
 use super::*;
 
 fn ui_with_click_handler(state: &'static str) -> (Ui<TestTheme>, ComponentHandle) {
-    let component = component_with(&["ran"]);
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+
+    let component = component_with(graph.clone(), &["ran"]);
     let hooks = Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", state),
@@ -66,12 +69,15 @@ fn an_event_queued_by_one_ui_is_not_delivered_to_another() {
 
 #[test]
 fn an_effect_is_not_flushed_by_another_ui_dispatch() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (mut ui_a, component_a) = ui_with_click_handler("a");
-    let signal = Signal::new(0);
+    let signal = graph.signal(0);
+    let observed = signal.clone();
     let runs = Rc::new(std::cell::Cell::new(0));
     let seen = Rc::clone(&runs);
-    let _effect = brul_reactive::Effect::new(move || {
-        signal.get();
+    let _effect = graph.effect(move || {
+        observed.get();
         seen.set(seen.get() + 1);
     });
     runs.set(0);
@@ -90,6 +96,6 @@ fn an_effect_is_not_flushed_by_another_ui_dispatch() {
     ui_a.dispatch(&[key_event()]).expect("dispatch");
     assert_eq!(runs.get(), 0);
 
-    brul_reactive::flush();
+    reactive.flush();
     assert_eq!(runs.get(), 1);
 }

@@ -166,12 +166,14 @@ fn templates_concatenate_text_and_numbers() {
 
 #[test]
 fn undefined_names_and_functions_are_reported() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
     assert_eq!(
-        Component::new().read("browsers"),
+        Component::new(graph.clone()).read("browsers"),
         Err(Error::Undefined("browsers".to_owned()))
     );
     assert_eq!(
-        call(&mut Component::new(), "f", vec![]),
+        call(&mut Component::new(graph), "f", vec![]),
         Err(Error::UnknownFunction("f".to_owned()))
     );
 }

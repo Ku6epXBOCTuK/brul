@@ -4,7 +4,9 @@ use brul_script::{Component, Error, Object, Value};
 const NAMES: &[&str] = &["browser", "values", "settings"];
 
 fn component() -> Component {
-    let mut component = Component::new();
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     component.set_names(NAMES);
     component
 }

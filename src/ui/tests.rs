@@ -285,12 +285,15 @@ fn child_count<T: Theme>(ui: &Ui<T>, parent: WidgetId) -> usize {
 
 #[test]
 fn structure_rebuilds_when_its_value_changes() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (component, built, structures, queue) = generated_built(
         structured_view,
         NAMES,
         None,
         &[],
         Some(script_with(shown_false)),
+        graph,
     )
     .expect("launch succeeds");
     let parent = built.widget.id();
@@ -303,14 +306,14 @@ fn structure_rebuilds_when_its_value_changes() {
         None,
         queue,
     );
-    brul_reactive::flush();
+    reactive.flush();
     assert_eq!(child_count(&ui, parent), 0);
 
     ui.component
         .borrow_mut()
         .assign("shown", Value::Bool(true))
         .unwrap();
-    brul_reactive::flush();
+    reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(child_count(&ui, parent), 1);
 }
@@ -389,8 +392,10 @@ fn slot_view(
 
 #[test]
 fn a_slot_survives_a_structure_rebuild() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
     let (_component, _built, structures, _queue) =
-        generated_built(slot_view, NAMES, None, &[], None).expect("launch");
+        generated_built(slot_view, NAMES, None, &[], None, graph).expect("launch");
     assert_eq!(structures.len(), 1);
     let mut build = Build::with_slots(structures[0].slots.clone(), Services::default());
     let rebuilt =

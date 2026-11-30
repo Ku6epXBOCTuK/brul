@@ -24,7 +24,9 @@ fn row_scope() -> Scope {
 }
 
 fn prop_component() -> Component {
-    let mut component = Component::new();
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let mut component = Component::new(graph);
     component.set_names(NAMES);
     component
         .declare_property(VariableId::from_index(2), Value::String("folder".into()))

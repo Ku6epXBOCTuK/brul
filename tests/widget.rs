@@ -46,7 +46,9 @@ fn text(component: &mut Component) -> Result<String, Error> {
 
 #[test]
 fn a_registered_widget_receives_its_props_and_declares_its_events() {
-    let parent: ComponentHandle = Rc::new(RefCell::new(Component::new()));
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let parent: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     parent.borrow_mut().set_names(NAMES);
     parent
         .borrow_mut()
