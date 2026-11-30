@@ -536,3 +536,37 @@ theme dark {
   grid-area: main;
 }
 ```
+
+### 8. Rejected examples
+
+Each invalid block must fail with the message fragment after `Error:`.
+
+```css,invalid
+.a { width 4px; }
+```
+
+Error: expected ':'
+
+```css,invalid
+.a { width: 4em; }
+```
+
+Error: expected px or % for 'width'
+
+```css,invalid
+.a:hovered { }
+```
+
+Error: unknown state
+
+```css,invalid
+.a { widht: 4px; }
+```
+
+Error: unknown property 'widht'
+
+```css,invalid
+.a { opacity: 2; }
+```
+
+Error: expected number from 0 to 1 for 'opacity'

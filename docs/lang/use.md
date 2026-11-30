@@ -53,3 +53,86 @@ The `<use>` block is part of the SFC structure. See
   value.
 - The loader parses each component it finds. Their own `<use>` blocks form a
   chain. A cycle is a load error with the chain path.
+
+## Test examples (cover the grammar)
+
+### 1. Component imports
+
+```use
+import BrowserItem from "./browser_item";
+import Button from "brul:button";
+```
+
+### 2. Services and resources
+
+```use
+use @palette from "brul:palette";
+resource Check from "./icons/check.svg";
+resource Logo from "./logo.png";
+```
+
+### 3. Order and comments
+
+```use
+// components used by the markup
+import Badge from "./badge";
+resource check from "./check.png";
+```
+
+### 4. Rejected examples
+
+Each invalid block must fail with the message fragment after `Error:`.
+
+```use,invalid
+use @theme from "brul:palette";
+```
+
+Error: unknown use service '@theme'; available: palette
+
+```use,invalid
+import "./a";
+```
+
+Error: expected import name
+
+```use,invalid
+import A "./a";
+```
+
+Error: expected 'from'
+
+```use,invalid
+import A from x;
+```
+
+Error: expected import path
+
+```use,invalid
+import A from "./a"
+```
+
+Error: expected ';'
+
+```use,invalid
+resource "./a.png";
+```
+
+Error: expected resource name
+
+```use,invalid
+resource A "./a.png";
+```
+
+Error: expected 'from'
+
+```use,invalid
+resource A from x;
+```
+
+Error: expected resource path
+
+```use,invalid
+resource A from "./a.png"
+```
+
+Error: expected ';'

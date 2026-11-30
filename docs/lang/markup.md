@@ -864,3 +864,31 @@ window CanvasDemo (title: "canvas") {
 
 `plot` is a class with sizes. `waveform` is a Rust attach that registers
 `CanvasPainter` and updates its data through `invalidate()`.
+
+### 6. Rejected examples
+
+Each invalid block must fail with the message fragment after `Error:`.
+
+```brul,invalid
+component A { Text { Container { } } }
+```
+
+Error: leaf widget
+
+```brul,invalid
+component A { Container (x) { }
+```
+
+Error: expected '}'
+
+```brul,invalid
+component A { Container { @each (items from item) { } } }
+```
+
+Error: expected 'as'
+
+```brul,invalid
+window Picker (title: "x") { Container { Container } }
+```
+
+Error: expected '{'

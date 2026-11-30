@@ -439,14 +439,16 @@ prose here. List diff updates in the style of `SignalVec` come after MVP.
 
 ### Parsers and tooling
 
-The SFC splitter, which divides `.brul` into blocks, uses pest. The three
+The SFC splitter, which divides `.brul` into blocks, uses pest. The four
 languages use hand-written recursive descent over the EBNF in `lang/*.ebnf`.
 Errors carry positions. Recovery is controlled. The code is easy to teach.
 
 The spec is the contract. Tests extract its examples and use them as fixtures.
+Positive blocks must parse. Blocks marked `,invalid` must fail with the message
+fragment stated in the spec. Blocks marked `,ignore` are skipped.
 `just generate-rules` generates production lists from EBNF. A test checks them
-against the files. Negative cases are marked in the spec. Therefore the parser
-cannot silently drift from the spec in either direction.
+against the files. Therefore the parser cannot silently drift from the spec in
+either direction.
 
 Why: pest is good for the regular structure of blocks. The languages need error
 recovery and exact positions.

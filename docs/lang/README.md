@@ -1,7 +1,8 @@
 # DSL canon
 
 Four languages describe the UI. The spec is the contract. Tests parse its
-examples, so the examples also act as fixtures.
+positive examples and reject its negative examples, so the examples also act as
+fixtures.
 
 - [markup.md](markup.md): markup, that is UI structure, components, and
   bindings.
@@ -28,6 +29,15 @@ parser moves the files to `crates/brul-syntax/lang/` without edits.
   all spec examples and the examples have not changed since the first working
   integration. After a spec is stable, a breaking change needs a new spec
   section with a reason.
+
+## Test examples
+
+Each spec has a `## Test examples` section. A fenced block tagged with the
+language is a positive example; the parser must accept it. The marker `,ignore`
+marks an example that needs host declarations or markup. The marker `,invalid`
+marks an example the parser must reject. An `Error: <fragment>` line after an
+invalid block states the expected message fragment. Tests read all four specs
+and check every block.
 
 ## EBNF dialect
 

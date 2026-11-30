@@ -261,3 +261,37 @@ exit();
 ```script
 let icon: Image = empty;
 ```
+
+### 7. Rejected examples
+
+Each invalid block must fail with the message fragment after `Error:`.
+
+```script,invalid
+let value: Number = ;
+```
+
+Error: expected expression
+
+```script,invalid
+let value: Number = 1
+```
+
+Error: expected ';'
+
+```script,invalid
+const limit: Number;
+```
+
+Error: const requires an initializer
+
+```script,invalid
+{ name: "Chrome" };
+```
+
+Error: expected ';'
+
+```script,invalid
+function run(): Void { function inner(): Void { } }
+```
+
+Error: only allowed at the top level
