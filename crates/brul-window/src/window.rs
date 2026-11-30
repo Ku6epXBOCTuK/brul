@@ -343,11 +343,11 @@ pub fn run_windows<E>(
     handler: impl FnMut(WindowKey, &[DispatchEvent]) -> Result<Vec<WindowCommand>, E> + 'static,
     closed: impl FnMut(WindowKey) + 'static,
     ready: impl FnOnce(Waker) + 'static,
-    wake: impl FnMut() -> Result<(), E> + 'static,
+    frame: impl FnMut() -> Result<(), E> + 'static,
 ) -> Result<(), E>
 where
     E: From<WindowError> + std::fmt::Display + 'static,
 {
     crate::perf::start();
-    crate::windows::run(initial, create, handler, closed, ready, wake)
+    crate::windows::run(initial, create, handler, closed, ready, frame)
 }

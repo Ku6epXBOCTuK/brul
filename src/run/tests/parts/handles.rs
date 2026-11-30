@@ -24,7 +24,7 @@ pub(super) fn a_handle_message_reaches_the_component() {
         .expect("widget");
 
     runtime
-        .apply(vec![scoped(Message::Set("name".to_owned(), "live".into()))])
+        .frame(vec![scoped(Message::Set("name".to_owned(), "live".into()))])
         .expect("apply");
 
     let tree = &mut runtime.uis[&WindowKey(0)].tree.borrow_mut();
@@ -60,7 +60,7 @@ pub(super) fn a_handle_call_runs_the_script_function() {
         .expect("widget");
 
     runtime
-        .apply(vec![scoped(Message::Call("mark".to_owned(), Vec::new()))])
+        .frame(vec![scoped(Message::Call("mark".to_owned(), Vec::new()))])
         .expect("apply");
 
     let tree = &mut runtime.uis[&WindowKey(0)].tree.borrow_mut();
@@ -84,7 +84,7 @@ pub(super) fn a_tracked_failure_reaches_the_producer_thread() {
     );
     let (reply, receiver) = std::sync::mpsc::sync_channel(1);
     runtime
-        .apply(vec![ScopedMessage {
+        .frame(vec![ScopedMessage {
             window: WindowKey(0),
             message: Message::Tracked {
                 message: Box::new(Message::Set("missing".to_owned(), Value::Null)),
@@ -180,7 +180,7 @@ fn a_widget_event_reaches_the_state_owner() {
         .expect("window");
 
     runtime
-        .apply(vec![scoped(Message::Widget {
+        .frame(vec![scoped(Message::Widget {
             state: WIDGET_STATE,
             event: "changed".to_owned(),
             arguments: Vec::new(),
@@ -212,7 +212,7 @@ fn a_handle_call_passes_arguments() {
     );
 
     runtime
-        .apply(vec![scoped(Message::Call(
+        .frame(vec![scoped(Message::Call(
             "mark".to_owned(),
             vec![Value::from("argument")],
         ))])
@@ -301,7 +301,7 @@ fn a_handle_call_targets_its_window() {
         .expect("other window");
 
     runtime
-        .apply(vec![ScopedMessage {
+        .frame(vec![ScopedMessage {
             window: WindowKey(1),
             message: Message::Call("hide".to_owned(), Vec::new()),
         }])
@@ -330,7 +330,7 @@ fn a_handle_set_carries_a_list() {
     let rows = Value::Array(vec![Value::from(1.0), Value::from(2.0)].into());
 
     runtime
-        .apply(vec![scoped(Message::Set("name".to_owned(), rows.clone()))])
+        .frame(vec![scoped(Message::Set("name".to_owned(), rows.clone()))])
         .expect("apply");
 
     assert_eq!(runtime.component.borrow().read("name"), Ok(rows));

@@ -275,10 +275,7 @@ pub fn run_generated_with_platform<T: Theme>(
         },
         move || {
             let messages = take(&waking_queue);
-            if !messages.is_empty() {
-                waking.borrow_mut().apply(messages)?;
-            }
-            Ok(())
+            waking.borrow_mut().frame(messages)
         },
     )
 }
@@ -373,6 +370,13 @@ impl<T: Theme> Runtime<T> {
         Ok(())
     }
 
+    fn frame(&mut self, messages: Vec<ScopedMessage>) -> Result<(), RunError> {
+        self.apply(messages)?;
+        brul_reactive::flush();
+        self.settle_all()?;
+        Ok(())
+    }
+
     fn apply_theme(&mut self, theme: T) -> Result<(), RunError> {
         tracing::info!(theme = theme.name(), "applying theme");
         self.theme.apply(theme);
@@ -380,7 +384,6 @@ impl<T: Theme> Runtime<T> {
             ui.set_theme(theme)?;
         }
         self.component.borrow_mut().touch();
-        brul_reactive::flush();
         for ui in self.uis.values_mut() {
             ui.settle()?;
         }
@@ -425,7 +428,6 @@ impl<T: Theme> Runtime<T> {
                 }
             }
             self.component.borrow_mut().touch();
-            brul_reactive::flush();
             ui.settle()?;
             return Ok(WindowSpec {
                 config,
@@ -518,7 +520,6 @@ impl<T: Theme> Runtime<T> {
         };
         tracing::debug!(%key, events = events.len(), "dispatching events");
         let mut commands = ui.dispatch(events)?;
-        brul_reactive::flush();
         for ui in self.uis.values_mut() {
             ui.settle()?;
         }
@@ -561,7 +562,6 @@ impl<T: Theme> Runtime<T> {
 
     fn apply_message(&mut self, window: WindowKey, message: Message) -> Option<RunError> {
         let result = self.perform_message(window, message);
-        brul_reactive::flush();
         if let Err(error) = self.settle_all() {
             return Some(error);
         }

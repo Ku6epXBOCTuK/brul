@@ -62,7 +62,6 @@ where
     }
 
     pub(super) fn render(&mut self, surface: &dyn Surface) -> Step {
-        brul_reactive::flush();
         match self.render_frame(surface) {
             Ok(()) => Step::Continue,
             Err(error) => self.fail(error.into()),

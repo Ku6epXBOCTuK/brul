@@ -20,7 +20,7 @@ pub(crate) fn run<E, C, H, F, R, W>(
     handler: H,
     closed: F,
     ready: R,
-    wake: W,
+    frame: W,
 ) -> Result<(), E>
 where
     E: From<WindowError> + std::fmt::Display + 'static,
@@ -42,7 +42,7 @@ where
         handler,
         closed,
         waker,
-        wake,
+        frame,
         Rc::clone(&error),
     );
     event_loop.run_app(app).map_err(WindowError::from)?;
@@ -62,7 +62,7 @@ struct Windows<C, H, F, W, E> {
     handler: Rc<RefCell<H>>,
     closed: F,
     waker: Waker,
-    wake: W,
+    frame: W,
     error: Rc<Cell<Option<E>>>,
     windows: Vec<(WindowKey, TreeApp<E>)>,
     opened: bool,
@@ -82,7 +82,7 @@ where
         handler: H,
         closed: F,
         waker: Waker,
-        wake: W,
+        frame: W,
         error: Rc<Cell<Option<E>>>,
     ) -> Self {
         Self {
@@ -91,7 +91,7 @@ where
             handler: Rc::new(RefCell::new(handler)),
             closed,
             waker,
-            wake,
+            frame,
             error,
             windows: Vec::new(),
             opened: false,
@@ -259,6 +259,11 @@ where
     }
 
     fn pump(&mut self, event_loop: &dyn ActiveEventLoop, now: Instant) {
+        if let Err(error) = (self.frame)() {
+            self.set_error(error);
+            event_loop.exit();
+            return;
+        }
         for scoped in self.waker.take_commands() {
             let Some(index) = self.index_of_key(scoped.window) else {
                 warn!(window = %scoped.window, "command for an unknown window");
@@ -338,11 +343,6 @@ where
     }
 
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
-        if let Err(error) = (self.wake)() {
-            self.set_error(error);
-            event_loop.exit();
-            return;
-        }
         self.pump(event_loop, Instant::now());
     }
 }

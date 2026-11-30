@@ -297,7 +297,6 @@ where
         };
         debug!(?commands, "window commands");
         let step = self.run_commands(surface, &commands);
-        brul_reactive::flush();
         self.sync_cursor(surface);
         if self.tree.borrow().snapshot_dirty() {
             surface.redraw();

@@ -229,7 +229,6 @@ where
     }
 
     pub(crate) fn pump(&mut self, now: Instant) -> Step {
-        brul_reactive::flush();
         if self.tree.borrow().snapshot_dirty()
             && let Some(window) = &self.window
         {

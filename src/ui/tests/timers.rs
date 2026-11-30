@@ -22,6 +22,7 @@ pub(super) fn a_handler_event_runs_after_the_handler_returns() {
 
     ui.dispatch(&[DispatchEvent::semantic(click, Event::click())])
         .expect("dispatch");
+    brul_reactive::flush();
 
     assert_eq!(
         ui.component.borrow().read("label"),

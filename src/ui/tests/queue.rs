@@ -63,3 +63,33 @@ fn an_event_queued_by_one_ui_is_not_delivered_to_another() {
     assert_ne!(component_a.borrow().read("ran"), Ok(Value::Bool(true)));
     assert_eq!(component_b.borrow().read("ran"), Ok(Value::Bool(true)));
 }
+
+#[test]
+fn an_effect_is_not_flushed_by_another_ui_dispatch() {
+    let (mut ui_a, component_a) = ui_with_click_handler("a");
+    let signal = Signal::new(0);
+    let runs = Rc::new(std::cell::Cell::new(0));
+    let seen = Rc::clone(&runs);
+    let _effect = brul_reactive::Effect::new(move || {
+        signal.get();
+        seen.set(seen.get() + 1);
+    });
+    runs.set(0);
+    signal.set(1);
+
+    let context_a = ui_a.context();
+    let capability = capability_context(
+        &context_a,
+        EventTarget::Window,
+        StateId::source("test", "a"),
+        component_a,
+        None,
+    );
+    capability.emit_event(UiEvent::window(Event::click()));
+
+    ui_a.dispatch(&[key_event()]).expect("dispatch");
+    assert_eq!(runs.get(), 0);
+
+    brul_reactive::flush();
+    assert_eq!(runs.get(), 1);
+}
