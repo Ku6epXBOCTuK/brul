@@ -10,16 +10,19 @@ All snapshots below come from one machine:
 
 - CPU: Intel Core i7-8700K, 6 cores and 12 threads.
 - OS: Windows 10 Home, 10.0.19045, x86_64.
-- Toolchain: `nightly-2026-10-15`, rustc 1.101.0-nightly (7df81381d 2026-10-14),
-  cargo 1.101.0-nightly.
+- Toolchain: `nightly-2026-11-25`, rustc 1.102.0-nightly (739adecd4 2026-11-24),
+  cargo 1.102.0-nightly (ae8f06eb4 2026-11-21).
 - Criterion mode: 50 samples, 1 s warm-up, 2 s measurement for `brul-reactive`
   and 3 s for `brul`.
+
+Snapshots recorded before 2026-12-02 used `nightly-2026-10-15`, rustc
+1.101.0-nightly (7df81381d 2026-10-14), cargo 1.101.0-nightly.
 
 Time is the Criterion estimate. Spread and outliers stay in the run report.
 
 ## 2026-11-17, after the performance series (BRUL-415 to BRUL-489)
 
-Runs use the same machine and toolchain as before. This snapshot replaces two
+Runs use the same machine and `nightly-2026-10-15`. This snapshot replaces two
 earlier sections on the core and on reads. Earlier steps of the series stay in
 the file history.
 
