@@ -121,8 +121,8 @@ pub use texture::{
 };
 pub use theme::{Theme, UnknownTheme};
 pub use widget::{
-    Anchor, CaretArea, Class, ClipboardData, Dirty, DispatchEvent, EditBuffer, Event, EventKind,
-    EventSet, EventTarget, Fragment, FunctionName, ImeKind, KeyCode, KeyModifiers, KeyPress,
+    Anchor, CaretArea, Class, ClipboardData, Dirty, DispatchEvent, EditBuffer, EditError, Event,
+    EventKind, EventSet, EventTarget, FunctionName, ImeKind, KeyCode, KeyModifiers, KeyPress,
     Layers, NamedKey, PhysicalKeyCode, PlatformViewId, PlatformViewSpec, Position, RawEvent,
     RawEventSet, RawKind, RawUiEvent, StateId, StyleSet, StyleState, TextStylePatch, TextStyleSet,
     TimerOwner, Transitions, UiEvent, Widget, WidgetError, WidgetId, WidgetKind, WidgetSnapshot,

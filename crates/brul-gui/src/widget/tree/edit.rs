@@ -23,24 +23,14 @@ impl WidgetTree {
         let Some(&slot) = self.index.get(&id) else {
             return false;
         };
-        let Content::Input {
-            value,
-            caret,
-            anchor,
-            ..
-        } = &mut self.nodes[slot.index()].data
-        else {
+        let Content::Input { edit, .. } = &mut self.nodes[slot.index()].data else {
             return false;
         };
-        if *value == text {
+        if edit.text() == text {
             return false;
         }
-        *value = text;
-        *caret = (*caret).min(value.len());
-        while !value.is_char_boundary(*caret) {
-            *caret -= 1;
-        }
-        *anchor = *caret;
+        edit.set_text(text);
+        edit.set_anchor(edit.caret());
         self.stale.insert(slot);
         self.invalidate_layout();
         true

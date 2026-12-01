@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use super::*;
-use crate::edit::{EditBuffer, Fragment, Position};
+use crate::edit::{EditBuffer, EditError};
 
 impl WidgetTree {
     pub fn focused_id(&self) -> Option<WidgetId> {
@@ -89,14 +89,14 @@ impl WidgetTree {
             return false;
         };
         if matches!(self.nodes[slot.index()].data, Content::Input { .. }) {
-            let Content::Input { scroll, .. } = &mut self.nodes[slot.index()].data else {
+            let Content::Input { edit, .. } = &mut self.nodes[slot.index()].data else {
                 return false;
             };
-            let next = scroll.saturating_add(dy).max(0);
-            if next == *scroll {
+            let next = edit.scroll().saturating_add(dy).max(0);
+            if next == edit.scroll() {
                 return false;
             }
-            *scroll = next;
+            edit.set_scroll(next);
         } else if matches!(self.nodes[slot.index()].data, Content::View) {
             let Some(geometry) = self.geometry.as_ref() else {
                 return false;
@@ -118,12 +118,11 @@ impl WidgetTree {
         true
     }
 
-    pub fn caret_position(&self, id: WidgetId) -> Option<Position> {
-        let node = self.node(id)?;
-        let Content::Input { caret, .. } = &node.data else {
+    pub fn caret_position(&self, id: WidgetId) -> Option<usize> {
+        let Content::Input { edit, .. } = &self.node(id)?.data else {
             return None;
         };
-        Some(Position::new(0, *caret))
+        Some(edit.caret())
     }
 
     pub fn line_start(&self, id: WidgetId, byte: usize) -> Option<usize> {
@@ -142,95 +141,57 @@ impl WidgetTree {
         self.texts.get(&id)?.variants.base.caret_below(byte)
     }
 
-    pub fn set_caret_position(&mut self, id: WidgetId, position: Position) -> bool {
+    pub fn set_caret_position(&mut self, id: WidgetId, offset: usize) -> bool {
         let Some(slot) = self.index.get(&id).copied() else {
             return false;
         };
-        let Content::Input { value, .. } = &self.nodes[slot.index()].data else {
+        let Content::Input { edit, .. } = &self.nodes[slot.index()].data else {
             return false;
         };
-        if position.fragment != 0
-            || position.offset > value.len()
-            || !value.is_char_boundary(position.offset)
-        {
+        if offset > edit.text().len() || !edit.text().is_char_boundary(offset) {
             return false;
         }
-        if let Content::Input { caret, .. } = &mut self.nodes[slot.index()].data {
-            *caret = position.offset;
-        }
+        let Content::Input { edit, .. } = &mut self.nodes[slot.index()].data else {
+            return false;
+        };
+        edit.set_caret(offset);
         self.stale.insert(slot);
         self.reveal_caret();
         self.invalidate_snapshot();
         true
     }
 
-    pub fn selection_range(&self, id: WidgetId) -> Option<Range<Position>> {
-        let node = self.node(id)?;
-        let Content::Input { caret, anchor, .. } = &node.data else {
+    pub fn selection_range(&self, id: WidgetId) -> Option<Range<usize>> {
+        let Content::Input { edit, .. } = &self.node(id)?.data else {
             return None;
         };
-        let start = (*anchor).min(*caret);
-        let end = (*anchor).max(*caret);
-        Some(Position::new(0, start)..Position::new(0, end))
+        Some(edit.selection())
     }
 
     pub fn edit_buffer(&self, id: WidgetId) -> Option<EditBuffer> {
-        let node = self.node(id)?;
-        let Content::Input {
-            value,
-            caret,
-            anchor,
-            scroll,
-            preedit,
-            ..
-        } = &node.data
-        else {
+        let Content::Input { edit, .. } = &self.node(id)?.data else {
             return None;
         };
-        let mut buffer = EditBuffer::from_text(value.clone());
-        buffer.set_caret(Position::new(0, *caret));
-        buffer.set_anchor(Position::new(0, *anchor));
-        buffer.set_preedit(preedit.clone());
-        buffer.set_scroll(*scroll);
-        Some(buffer)
+        Some(edit.clone())
     }
 
-    pub fn commit_edit(&mut self, id: WidgetId, buffer: &EditBuffer) -> bool {
-        let [Fragment::Text(value)] = buffer.fragments() else {
-            return false;
+    pub fn with_edit<R>(
+        &mut self,
+        id: WidgetId,
+        edit: impl FnOnce(&mut EditBuffer) -> R,
+    ) -> Result<R, EditError> {
+        let slot = self
+            .index
+            .get(&id)
+            .copied()
+            .ok_or(EditError::UnknownWidget(id))?;
+        let Content::Input { edit: buffer, .. } = &mut self.nodes[slot.index()].data else {
+            return Err(EditError::NotInput(id));
         };
-        let caret = buffer.caret();
-        let anchor = buffer.anchor();
-        if caret.fragment != 0 || anchor.fragment != 0 {
-            return false;
-        }
-        for position in [caret, anchor] {
-            if position.offset > value.len() || !value.is_char_boundary(position.offset) {
-                return false;
-            }
-        }
-        let Some(slot) = self.index.get(&id).copied() else {
-            return false;
-        };
-        let Content::Input {
-            value: current,
-            caret: current_caret,
-            anchor: current_anchor,
-            preedit,
-            scroll,
-            ..
-        } = &mut self.nodes[slot.index()].data
-        else {
-            return false;
-        };
-        *current = value.clone();
-        *current_caret = caret.offset;
-        *current_anchor = anchor.offset;
-        *preedit = buffer.preedit().to_owned();
-        *scroll = buffer.scroll();
+        let result = edit(buffer);
         self.stale.insert(slot);
         self.reveal_caret();
         self.invalidate_layout();
-        true
+        Ok(result)
     }
 }

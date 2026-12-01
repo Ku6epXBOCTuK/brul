@@ -108,7 +108,7 @@ fn mask_hides_the_value_and_maps_the_caret() {
 
     let buffer = buffer(&rig, id);
     assert_eq!(buffer.text(), "\u{2022}\u{2022}");
-    assert_eq!(buffer.caret().offset, 6);
+    assert_eq!(buffer.caret(), 6);
     drop(buffer);
     assert_eq!(editor_state(&rig).borrow().raw, "ab");
 }
@@ -123,11 +123,11 @@ fn reverse_maps_display_caret_back_to_the_raw_caret() {
 
     type_text(&mut rig, id, "ab");
     assert_eq!(buffer(&rig, id).text(), "ba");
-    assert_eq!(buffer(&rig, id).caret().offset, 0);
+    assert_eq!(buffer(&rig, id).caret(), 0);
 
     let dispatch = __brul_attach_masked_editor_raw_event(&rig.ctx, &key(id, "ArrowLeft"));
     assert!(dispatch.is_handled());
-    assert_eq!(buffer(&rig, id).caret().offset, 1);
+    assert_eq!(buffer(&rig, id).caret(), 1);
     assert_eq!(editor_state(&rig).borrow().caret, 1);
 }
 

@@ -1,5 +1,6 @@
 use crate::{
-    CapabilityContext, Dispatch, Event, RawEvent, RawUiEvent, UiEvent, ViewError, gui::WidgetId,
+    CapabilityContext, Dispatch, EditError, Event, RawEvent, RawUiEvent, UiEvent, ViewError,
+    gui::WidgetId,
 };
 
 pub struct PointerPolicy {
@@ -171,14 +172,15 @@ fn place_caret(build: &CapabilityContext, id: WidgetId, x: i32, y: i32, extend: 
     let Some(position) = element.caret_at_pixel(x, y) else {
         return false;
     };
-    element
-        .with_edit(|edit| {
-            edit.set_caret(position);
-            if !extend {
-                edit.set_anchor(position);
-            }
-        })
-        .is_some()
+    match element.with_edit(|edit| {
+        edit.set_caret(position);
+        if !extend {
+            edit.set_anchor(position);
+        }
+    }) {
+        Ok(()) => true,
+        Err(EditError::UnknownWidget(_) | EditError::NotInput(_)) => false,
+    }
 }
 
 fn changed(changed: bool) -> Dispatch {

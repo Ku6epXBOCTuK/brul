@@ -85,16 +85,12 @@ pub(super) fn measure_text(
     let (content, styles, width, preedit) = match &node.data {
         Content::Text { content, styles } => (content.as_str(), styles, width, ""),
         Content::Input {
-            value,
-            styles,
-            wrap,
-            preedit,
-            ..
+            edit, styles, wrap, ..
         } => (
-            value.as_str(),
+            edit.text(),
             styles,
             if *wrap { width } else { None },
-            preedit.as_str(),
+            edit.preedit(),
         ),
         Content::Image(image) => {
             return Ok(Size {

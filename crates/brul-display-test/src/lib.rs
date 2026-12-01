@@ -4,7 +4,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
 
-use brul_gui::{Dirty, Frame, Position, Size, TextEngine, Widget, WidgetId, WidgetTree};
+use brul_gui::{Dirty, Frame, Size, TextEngine, Widget, WidgetId, WidgetTree};
 use image::{ImageFormat, RgbaImage};
 
 const FONT: &[u8] = include_bytes!("../fixtures/font/FiraMono-Medium.ttf");
@@ -277,8 +277,8 @@ pub fn run<S: DisplayScene>(name: &str, meta: &str, expected: &[u8], expected_pa
             Action::Checked(id, checked) => {
                 tree.set_checked(*id, *checked);
             }
-            Action::Caret(id, fragment, offset) => {
-                tree.set_caret_position(*id, Position::new(*fragment, *offset));
+            Action::Caret(id, _fragment, offset) => {
+                tree.set_caret_position(*id, *offset);
             }
             Action::Advance(milliseconds) => {
                 tree.advance(Duration::from_millis(*milliseconds));

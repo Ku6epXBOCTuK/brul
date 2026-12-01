@@ -223,7 +223,7 @@ pub(super) fn arrows_move_the_caret_and_extend_the_selection() {
     ui.dispatch_raw(&[key_at(id, "ArrowRight", shift())])
         .expect("dispatch");
     let selection = ui.tree.borrow().edit_buffer(id).expect("input").selection();
-    assert_eq!((selection.start.offset, selection.end.offset), (1, 2));
+    assert_eq!((selection.start, selection.end), (1, 2));
     assert!(seen().is_empty());
 }
 
@@ -433,7 +433,7 @@ pub(super) fn a_plain_arrow_collapses_a_shift_selection() {
     ui.dispatch_raw(&[key_at(id, "ArrowLeft", shift())])
         .expect("dispatch");
     let selection = ui.tree.borrow().edit_buffer(id).expect("input").selection();
-    assert_eq!((selection.start.offset, selection.end.offset), (1, 2));
+    assert_eq!((selection.start, selection.end), (1, 2));
 
     ui.dispatch_raw(&[key_at(id, "ArrowLeft", KeyModifiers::default())])
         .expect("dispatch");

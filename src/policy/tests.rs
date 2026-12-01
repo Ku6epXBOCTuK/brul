@@ -407,12 +407,7 @@ fn text_of(ui: &Ui<TestTheme>, id: WidgetId) -> String {
 }
 
 fn caret_of(ui: &Ui<TestTheme>, id: WidgetId) -> usize {
-    ui.tree
-        .borrow()
-        .edit_buffer(id)
-        .expect("input")
-        .caret()
-        .offset
+    ui.tree.borrow().edit_buffer(id).expect("input").caret()
 }
 
 fn preedit_of(ui: &Ui<TestTheme>, id: WidgetId) -> String {

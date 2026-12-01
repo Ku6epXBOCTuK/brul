@@ -2,7 +2,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use brul::gui::{KeyCode, NamedKey, WidgetId};
 use brul::{
-    CapabilityContext, Dispatch, Event, Position, RawEvent, RawUiEvent, UiEvent, Value, ViewError,
+    CapabilityContext, Dispatch, EditError, Event, RawEvent, RawUiEvent, UiEvent, Value, ViewError,
 };
 
 mod generated;
@@ -90,15 +90,14 @@ pub struct Editor {
     mode: Mode,
 }
 
-fn repaint(state: &Editor, build: &CapabilityContext) {
+fn repaint(state: &Editor, build: &CapabilityContext) -> Result<(), EditError> {
     let element = build.element();
     element.set_input(state.mode.display(&state.raw));
     let caret = state.mode.display_caret(&state.raw, state.caret);
     element.with_edit(|buffer| {
-        let position = Position::new(0, caret);
-        buffer.set_caret(position);
-        buffer.set_anchor(position);
-    });
+        buffer.set_caret(caret);
+        buffer.set_anchor(caret);
+    })
 }
 
 #[brul::attach(
@@ -132,7 +131,7 @@ fn editor_update(
     } else {
         state.caret = clamp(&state.raw, state.caret);
     }
-    repaint(state, build);
+    repaint(state, build)?;
     Ok(())
 }
 
@@ -193,7 +192,7 @@ fn editor_raw(state: &mut Editor, build: &CapabilityContext, event: &RawUiEvent)
         return Dispatch::CONTINUE;
     }
 
-    let display_byte = build.element().caret().map_or(0, |caret| caret.offset);
+    let display_byte = build.element().caret().unwrap_or(0);
     state.caret = state.mode.raw_caret(&state.raw, display_byte);
     match action {
         Action::Insert(text) => {
@@ -228,7 +227,9 @@ fn editor_raw(state: &mut Editor, build: &CapabilityContext, event: &RawUiEvent)
         Action::Pass => return Dispatch::CONTINUE,
     }
 
-    repaint(state, build);
+    if repaint(state, build).is_err() {
+        return Dispatch::CONTINUE;
+    }
     build.emit_event(UiEvent::at(
         event.target,
         Event::input(state.raw.clone(), state.caret),

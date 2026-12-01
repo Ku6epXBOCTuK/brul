@@ -1,6 +1,6 @@
 use brul_gui::{
-    Dimension, KeyCode, KeyModifiers, KeyPress, LayoutStyle, PhysicalKeyCode, Position, RawEvent,
-    RawUiEvent, Size, TextEngine, Widget, WidgetTree,
+    Dimension, KeyCode, KeyModifiers, KeyPress, LayoutStyle, PhysicalKeyCode, RawEvent, RawUiEvent,
+    Size, TextEngine, Widget, WidgetTree,
 };
 
 fn fixed(width: u32, height: u32) -> LayoutStyle {
@@ -45,17 +45,17 @@ fn an_external_write_replaces_the_text_and_clamps_the_caret() {
     let mut tree = laid_out(Widget::column(vec![input]).with_layout(fixed(100, 40)));
     assert!(tree.set_focused(Some(id)));
 
-    assert!(tree.set_caret_position(id, Position::new(0, 3)));
-    assert_eq!(tree.caret_position(id), Some(Position::new(0, 3)));
+    assert!(tree.set_caret_position(id, 3));
+    assert_eq!(tree.caret_position(id), Some(3));
 
     assert!(tree.set_input_text(id, "xy".to_owned()));
     assert_eq!(tree.edit_buffer(id).expect("buffer").text(), "xy");
-    assert_eq!(tree.caret_position(id), Some(Position::new(0, 2)));
+    assert_eq!(tree.caret_position(id), Some(2));
     assert!(!tree.set_input_text(id, "xy".to_owned()));
 
     assert!(tree.set_input_text(id, "q".to_owned()));
     assert_eq!(tree.edit_buffer(id).expect("buffer").text(), "q");
-    assert_eq!(tree.caret_position(id), Some(Position::new(0, 1)));
+    assert_eq!(tree.caret_position(id), Some(1));
 }
 
 #[test]
@@ -99,8 +99,8 @@ fn caret_at_pixel_clamps_to_the_text_bounds() {
     let id = input.id();
     let tree = laid_out(Widget::column(vec![input]).with_layout(fixed(100, 40)));
 
-    assert_eq!(tree.caret_at_pixel(id, -100, 5), Some(Position::new(0, 0)));
-    assert_eq!(tree.caret_at_pixel(id, 1000, 5), Some(Position::new(0, 2)));
+    assert_eq!(tree.caret_at_pixel(id, -100, 5), Some(0));
+    assert_eq!(tree.caret_at_pixel(id, 1000, 5), Some(2));
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn caret_at_pixel_finds_the_second_line() {
     let id = input.id();
     let tree = laid_out(Widget::column(vec![input]).with_layout(fixed(100, 40)));
 
-    assert_eq!(tree.caret_at_pixel(id, 1000, 18), Some(Position::new(0, 5)));
+    assert_eq!(tree.caret_at_pixel(id, 1000, 18), Some(5));
 }
 
 #[test]
@@ -120,8 +120,8 @@ fn caret_at_pixel_returns_utf8_boundaries() {
     let tree = laid_out(Widget::column(vec![input]).with_layout(fixed(100, 40)));
 
     let caret = tree.caret_at_pixel(id, 1000, 5).expect("caret");
-    assert_eq!(caret, Position::new(0, value.len()));
-    assert!(value.is_char_boundary(caret.offset));
+    assert_eq!(caret, value.len());
+    assert!(value.is_char_boundary(caret));
 }
 
 #[test]
@@ -241,11 +241,10 @@ fn a_preedit_is_shown_at_the_caret_and_the_caret_moves_past_it() {
     let id = input.id();
     let mut tree = laid_out(Widget::column(vec![input]).with_layout(fixed(100, 40)));
     assert!(tree.set_focused(Some(id)));
-    assert!(tree.set_caret_position(id, Position::new(0, 0)));
+    assert!(tree.set_caret_position(id, 0));
 
-    let mut buffer = tree.edit_buffer(id).expect("buffer");
-    buffer.set_preedit("\u{3042}");
-    assert!(tree.commit_edit(id, &buffer));
+    tree.with_edit(id, |buffer| buffer.set_preedit("\u{3042}"))
+        .expect("edit");
     relayout(&mut tree);
 
     let node = tree
@@ -263,12 +262,13 @@ fn a_preedit_is_shown_at_the_caret_and_the_caret_moves_past_it() {
 fn a_commit_inserts_the_text_and_clears_the_preedit() {
     let (mut tree, id) = focused_field("ab");
     tree.raw_key("Home");
-    let mut buffer = tree.edit_buffer(id).expect("buffer");
-    buffer.set_preedit("x");
-    buffer.set_preedit("");
-    let caret = buffer.caret();
-    buffer.insert_text(caret, "X");
-    assert!(tree.commit_edit(id, &buffer));
+    tree.with_edit(id, |buffer| {
+        buffer.set_preedit("x");
+        buffer.set_preedit("");
+        let caret = buffer.caret();
+        buffer.insert_text(caret, "X");
+    })
+    .expect("edit");
     relayout(&mut tree);
     let node = tree
         .snapshot()
@@ -296,9 +296,20 @@ fn the_caret_area_follows_the_focused_field() {
 fn delete_surrounding_removes_whole_characters_around_the_caret() {
     let word = "\u{43f}\u{440}\u{438}";
     let (mut tree, id) = focused_field(word);
-    let mut buffer = tree.edit_buffer(id).expect("buffer");
-    buffer.set_caret(Position::new(0, 2));
-    buffer.set_anchor(Position::new(0, 2));
-    buffer.remove(Position::new(0, 2)..Position::new(0, 6));
-    assert!(tree.commit_edit(id, &buffer));
+    tree.with_edit(id, |buffer| {
+        buffer.set_caret(2);
+        buffer.set_anchor(2);
+        buffer.delete_surrounding(1, 2);
+    })
+    .expect("edit");
+    assert_eq!(tree.edit_buffer(id).expect("buffer").text(), "\u{438}");
+}
+
+#[test]
+fn with_edit_applies_to_the_current_input_state() {
+    let (mut tree, id) = focused_field("abc");
+    assert!(tree.set_input_text(id, "z".to_owned()));
+    tree.with_edit(id, |buffer| buffer.insert_text(1, "!"))
+        .expect("edit");
+    assert_eq!(tree.edit_buffer(id).expect("buffer").text(), "z!");
 }

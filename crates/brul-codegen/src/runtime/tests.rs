@@ -12,7 +12,7 @@ use super::binding::offset_value;
 use super::event::EventHost;
 use super::*;
 use brul_gui::{
-    Dimension, Image, KeyModifiers, KeyPress, LayoutStyle, Size, TextEngine, Texture, Widget,
+    Dimension, EditError, KeyModifiers, KeyPress, LayoutStyle, Size, TextEngine, Texture, Widget,
     WidgetId, WidgetTree,
 };
 use brul_script::{

@@ -1,12 +1,6 @@
 use std::ops::Range;
 
-use crate::Image;
-
-#[derive(Clone)]
-pub enum Fragment {
-    Text(String),
-    Image(Image),
-}
+use crate::{Image, WidgetId};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Position {
@@ -38,11 +32,19 @@ impl From<&str> for ClipboardData {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum EditError {
+    #[error("widget {0:?} is unknown")]
+    UnknownWidget(WidgetId),
+    #[error("widget {0:?} is not an input")]
+    NotInput(WidgetId),
+}
+
 #[derive(Clone)]
 pub struct EditBuffer {
-    fragments: Vec<Fragment>,
-    caret: Position,
-    anchor: Position,
+    value: String,
+    caret: usize,
+    anchor: usize,
     preedit: String,
     scroll: i32,
 }
@@ -52,39 +54,38 @@ impl EditBuffer {
         let text = text.into();
         let offset = text.len();
         Self {
-            fragments: vec![Fragment::Text(text)],
-            caret: Position::new(0, offset),
-            anchor: Position::new(0, offset),
+            value: text,
+            caret: offset,
+            anchor: offset,
             preedit: String::new(),
             scroll: 0,
         }
     }
 
     pub fn text(&self) -> &str {
-        match self.fragments.first() {
-            Some(Fragment::Text(text)) => text,
-            _ => "",
-        }
+        &self.value
     }
 
-    pub fn fragments(&self) -> &[Fragment] {
-        &self.fragments
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        self.value = text.into();
+        self.caret = self.clamp(self.caret);
+        self.anchor = self.clamp(self.anchor);
     }
 
-    pub fn caret(&self) -> Position {
+    pub fn caret(&self) -> usize {
         self.caret
     }
 
-    pub fn set_caret(&mut self, position: Position) {
-        self.caret = self.clamp(position);
+    pub fn set_caret(&mut self, offset: usize) {
+        self.caret = self.clamp(offset);
     }
 
-    pub fn anchor(&self) -> Position {
+    pub fn anchor(&self) -> usize {
         self.anchor
     }
 
-    pub fn set_anchor(&mut self, position: Position) {
-        self.anchor = self.clamp(position);
+    pub fn set_anchor(&mut self, offset: usize) {
+        self.anchor = self.clamp(offset);
     }
 
     pub fn preedit(&self) -> &str {
@@ -103,250 +104,142 @@ impl EditBuffer {
         self.scroll = scroll;
     }
 
-    pub fn insert_text(&mut self, at: Position, text: &str) {
-        let Some(Fragment::Text(fragment)) = self.fragments.get_mut(at.fragment) else {
-            return;
-        };
-        let offset = at.offset.min(fragment.len());
-        if !fragment.is_char_boundary(offset) || text.is_empty() {
+    pub fn insert_text(&mut self, at: usize, text: &str) {
+        let offset = at.min(self.value.len());
+        if !self.value.is_char_boundary(offset) || text.is_empty() {
             return;
         }
-        fragment.insert_str(offset, text);
+        self.value.insert_str(offset, text);
         for position in [&mut self.caret, &mut self.anchor] {
-            if position.fragment == at.fragment && position.offset >= offset {
-                position.offset += text.len();
+            if *position >= offset {
+                *position += text.len();
             }
         }
     }
 
-    pub fn insert_fragment(&mut self, at: Position, fragment: Fragment) {
-        let index = at.fragment.min(self.fragments.len());
-        let split = match self.fragments.get_mut(index) {
-            Some(Fragment::Text(text)) => {
-                let offset = at.offset.min(text.len());
-                if !text.is_char_boundary(offset) {
-                    return;
-                }
-                if offset == 0 {
-                    self.fragments.insert(index, fragment);
-                    None
-                } else {
-                    let tail = text.split_off(offset);
-                    self.fragments.insert(index + 1, fragment);
-                    if !tail.is_empty() {
-                        self.fragments.insert(index + 2, Fragment::Text(tail));
-                    }
-                    Some(offset)
-                }
-            }
-            _ => {
-                self.fragments.insert(index, fragment);
-                None
-            }
-        };
-        let shift = if split.is_some() { 2 } else { 1 };
-        for position in [&mut self.caret, &mut self.anchor] {
-            if let Some(offset) = split {
-                if position.fragment == index && position.offset > offset {
-                    position.fragment += 2;
-                    position.offset -= offset;
-                } else if position.fragment > index {
-                    position.fragment += shift;
-                }
-            } else if position.fragment > index {
-                position.fragment += shift;
-            }
-        }
-    }
-
-    pub fn remove(&mut self, range: Range<Position>) {
+    pub fn remove(&mut self, range: Range<usize>) {
         let start = self.clamp(range.start);
         let end = self.clamp(range.end);
-        if (start.fragment, start.offset) >= (end.fragment, end.offset) {
+        if start >= end {
             return;
         }
-        if start.fragment == end.fragment {
-            if let Some(Fragment::Text(text)) = self.fragments.get_mut(start.fragment) {
-                text.replace_range(start.offset..end.offset, "");
-            }
-        } else {
-            if let Some(Fragment::Text(text)) = self.fragments.get_mut(start.fragment) {
-                text.truncate(start.offset);
-            }
-            if let Some(Fragment::Text(text)) = self.fragments.get_mut(end.fragment) {
-                text.replace_range(..end.offset, "");
-            }
-            for index in (start.fragment + 1..end.fragment).rev() {
-                self.fragments.remove(index);
-            }
-        }
-        self.normalize();
+        self.value.replace_range(start..end, "");
+        self.caret = self.clamp(self.caret);
+        self.anchor = self.clamp(self.anchor);
     }
 
-    pub fn selection(&self) -> Range<Position> {
-        let caret = self.clamp(self.caret);
-        let anchor = self.clamp(self.anchor);
-        if (anchor.fragment, anchor.offset) <= (caret.fragment, caret.offset) {
-            anchor..caret
-        } else {
-            caret..anchor
-        }
+    pub fn selection(&self) -> Range<usize> {
+        self.anchor().min(self.caret)..self.anchor().max(self.caret)
     }
 
     pub fn selected_text(&self) -> Option<&str> {
         let range = self.selection();
-        if range.start == range.end || range.start.fragment != range.end.fragment {
+        if range.is_empty() {
             return None;
         }
-        let Some(Fragment::Text(text)) = self.fragments.get(range.start.fragment) else {
-            return None;
-        };
-        Some(&text[range.start.offset..range.end.offset])
+        Some(&self.value[range])
     }
 
     pub fn delete_surrounding(&mut self, before_bytes: usize, after_bytes: usize) {
         let caret = self.caret;
-        let fragment = caret.fragment;
-        let (start, end) = match self.fragments.get_mut(fragment) {
-            Some(Fragment::Text(text)) => {
-                let mut start = caret.offset.saturating_sub(before_bytes);
-                while start > 0 && !text.is_char_boundary(start) {
-                    start -= 1;
-                }
-                let mut end = caret.offset.saturating_add(after_bytes).min(text.len());
-                while end < text.len() && !text.is_char_boundary(end) {
-                    end += 1;
-                }
-                if start == end {
-                    return;
-                }
-                text.replace_range(start..end, "");
-                (start, end)
-            }
-            _ => return,
-        };
+        let mut start = caret.saturating_sub(before_bytes);
+        while start > 0 && !self.value.is_char_boundary(start) {
+            start -= 1;
+        }
+        let mut end = caret.saturating_add(after_bytes).min(self.value.len());
+        while end < self.value.len() && !self.value.is_char_boundary(end) {
+            end += 1;
+        }
+        if start == end {
+            return;
+        }
+        self.value.replace_range(start..end, "");
         for position in [&mut self.caret, &mut self.anchor] {
-            if position.fragment != fragment {
-                continue;
-            }
-            if position.offset >= end {
-                position.offset -= end - start;
-            } else if position.offset > start {
-                position.offset = start;
+            if *position >= end {
+                *position -= end - start;
+            } else if *position > start {
+                *position = start;
             }
         }
-        self.normalize();
-    }
-
-    fn clamp(&self, mut position: Position) -> Position {
-        let index = position
-            .fragment
-            .min(self.fragments.len().saturating_sub(1));
-        position.fragment = index;
-        let Some(Fragment::Text(text)) = self.fragments.get(index) else {
-            position.offset = 0;
-            return position;
-        };
-        let mut offset = position.offset.min(text.len());
-        while offset > 0 && !text.is_char_boundary(offset) {
-            offset -= 1;
-        }
-        position.offset = offset;
-        position
-    }
-
-    fn normalize(&mut self) {
-        let mut fragments = Vec::with_capacity(self.fragments.len());
-        for fragment in std::mem::take(&mut self.fragments) {
-            if let (Some(Fragment::Text(left)), Fragment::Text(right)) =
-                (fragments.last_mut(), &fragment)
-            {
-                left.push_str(right);
-            } else {
-                fragments.push(fragment);
-            }
-        }
-        if fragments.is_empty() {
-            fragments.push(Fragment::Text(String::new()));
-        }
-        self.fragments = fragments;
         self.caret = self.clamp(self.caret);
         self.anchor = self.clamp(self.anchor);
+    }
+
+    fn clamp(&self, offset: usize) -> usize {
+        let mut offset = offset.min(self.value.len());
+        while offset > 0 && !self.value.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        offset
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Direction, Texture, Widget, WidgetTree};
+    use crate::{Direction, Widget, WidgetTree};
 
     #[test]
     fn a_text_snapshot_exposes_its_caret_anchor_preedit_and_scroll() {
         let mut buffer = EditBuffer::from_text("hello");
         assert_eq!(buffer.text(), "hello");
-        assert_eq!(buffer.caret(), Position::new(0, 5));
-        assert_eq!(buffer.fragments().len(), 1);
+        assert_eq!(buffer.caret(), 5);
 
-        buffer.set_caret(Position::new(0, 3));
-        buffer.set_anchor(Position::new(0, 1));
+        buffer.set_caret(3);
+        buffer.set_anchor(1);
         buffer.set_preedit("he");
         buffer.set_scroll(7);
 
-        assert_eq!(buffer.caret(), Position::new(0, 3));
-        assert_eq!(buffer.anchor(), Position::new(0, 1));
+        assert_eq!(buffer.caret(), 3);
+        assert_eq!(buffer.anchor(), 1);
         assert_eq!(buffer.preedit(), "he");
         assert_eq!(buffer.scroll(), 7);
-        assert_eq!(buffer.selection(), Position::new(0, 1)..Position::new(0, 3));
+        assert_eq!(buffer.selection(), 1..3);
     }
 
     #[test]
     fn insert_text_shifts_the_caret_and_the_anchor() {
         let mut buffer = EditBuffer::from_text("ab");
-        buffer.set_caret(Position::new(0, 0));
-        buffer.set_anchor(Position::new(0, 2));
+        buffer.set_caret(0);
+        buffer.set_anchor(2);
 
-        buffer.insert_text(Position::new(0, 0), "xy");
+        buffer.insert_text(0, "xy");
 
         assert_eq!(buffer.text(), "xyab");
-        assert_eq!(buffer.caret(), Position::new(0, 2));
-        assert_eq!(buffer.anchor(), Position::new(0, 4));
+        assert_eq!(buffer.caret(), 2);
+        assert_eq!(buffer.anchor(), 4);
     }
 
     #[test]
-    fn a_fragment_is_split_at_its_position_and_removal_merges_the_text_back() {
-        let mut buffer = EditBuffer::from_text("abcd");
-        buffer.insert_fragment(Position::new(0, 2), Fragment::Text(String::from("XY")));
-        assert_eq!(buffer.fragments().len(), 3);
-        assert!(matches!(&buffer.fragments()[1], Fragment::Text(text) if text == "XY"));
+    fn a_caret_stays_on_a_character_boundary() {
+        let mut buffer = EditBuffer::from_text("a\u{20ac}b");
+        buffer.set_caret(4);
+        buffer.set_anchor(5);
+        buffer.set_text("a");
 
-        buffer.remove(Position::new(1, 0)..Position::new(1, 2));
-
-        assert_eq!(buffer.fragments().len(), 1);
-        assert_eq!(buffer.text(), "abcd");
+        assert_eq!(buffer.caret(), 1);
+        assert_eq!(buffer.anchor(), 1);
     }
 
     #[test]
-    fn selected_text_returns_only_a_single_text_selection() {
+    fn selected_text_returns_only_a_non_empty_selection() {
         let mut buffer = EditBuffer::from_text("hello");
         assert_eq!(buffer.selected_text(), None);
-        buffer.set_anchor(Position::new(0, 1));
-        buffer.set_caret(Position::new(0, 4));
+        buffer.set_anchor(1);
+        buffer.set_caret(4);
         assert_eq!(buffer.selected_text(), Some("ell"));
-
-        buffer.insert_fragment(Position::new(0, 2), Fragment::Text(String::from("XY")));
-        assert_eq!(buffer.selected_text(), None);
     }
 
     #[test]
-    fn delete_surrounding_clamps_to_character_boundaries_and_moves_the_anchor() {
+    fn delete_surrounding_removes_whole_characters_around_the_caret() {
         let mut buffer = EditBuffer::from_text("a\u{20ac}b");
-        buffer.set_caret(Position::new(0, 4));
-        buffer.set_anchor(Position::new(0, 5));
+        buffer.set_caret(4);
+        buffer.set_anchor(5);
         buffer.delete_surrounding(1, 2);
 
         assert_eq!(buffer.text(), "a");
-        assert_eq!(buffer.caret(), Position::new(0, 1));
-        assert_eq!(buffer.anchor(), Position::new(0, 1));
+        assert_eq!(buffer.caret(), 1);
+        assert_eq!(buffer.anchor(), 1);
         assert_eq!(buffer.selected_text(), None);
     }
 
@@ -357,18 +250,20 @@ mod tests {
     }
 
     #[test]
-    fn a_commit_with_an_image_fragment_is_rejected_without_touching_the_field() {
-        let input = Widget::input("hi");
-        let id = input.id();
-        let mut tree = WidgetTree::new(Widget::view(Direction::Row, vec![input]));
-        let mut buffer = tree.edit_buffer(id).expect("input snapshot");
+    fn with_edit_rejects_unknown_and_non_input_widgets() {
+        let text = Widget::text("hi");
+        let text_id = text.id();
+        let unknown = Widget::input("x");
+        let unknown_id = unknown.id();
+        let mut tree = WidgetTree::new(Widget::view(Direction::Row, vec![text]));
 
-        buffer.insert_fragment(
-            Position::new(0, 1),
-            Fragment::Image(Image::from(Texture::empty())),
+        assert_eq!(
+            tree.with_edit(text_id, |_| ()),
+            Err(EditError::NotInput(text_id))
         );
-
-        assert!(!tree.commit_edit(id, &buffer));
-        assert_eq!(tree.edit_buffer(id).expect("input snapshot").text(), "hi");
+        assert_eq!(
+            tree.with_edit(unknown_id, |_| ()),
+            Err(EditError::UnknownWidget(unknown_id))
+        );
     }
 }

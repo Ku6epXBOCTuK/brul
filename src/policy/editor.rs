@@ -1,6 +1,6 @@
 use crate::{
     CapabilityContext, Dispatch, Event, RawEvent, RawUiEvent, UiEvent, ViewError,
-    gui::{EventTarget, ImeKind, KeyCode, KeyModifiers, NamedKey, Position},
+    gui::{EventTarget, ImeKind, KeyCode, KeyModifiers, NamedKey},
 };
 
 pub struct PlainEditor;
@@ -66,7 +66,7 @@ fn editor_key(
         let Some(buffer) = element.edit_buffer() else {
             return Dispatch::CONTINUE;
         };
-        let byte = buffer.caret().offset;
+        let byte = buffer.caret();
         let lines = Lines {
             start: element.line_start(byte).unwrap_or(0),
             end: element.line_end(byte).unwrap_or(buffer.text().len()),
@@ -135,8 +135,8 @@ fn editor_paste(build: &CapabilityContext, target: EventTarget, text: &str) -> D
 
     let edited = with_build(build, id, |edit| {
         let (start, _) = replace_selection(edit);
-        edit.insert_text(Position::new(0, start), &text);
-        Some((edit.text().to_owned(), edit.caret().offset))
+        edit.insert_text(start, &text);
+        Some((edit.text().to_owned(), edit.caret()))
     });
     if let Some(Some((value, caret))) = edited {
         build.emit_event(UiEvent::at(target, Event::input(value, caret)));
@@ -171,10 +171,10 @@ fn editor_ime(build: &CapabilityContext, target: EventTarget, kind: &ImeKind) ->
                 let before = edit.text().to_owned();
                 if !text.is_empty() {
                     let (start, _) = replace_selection(edit);
-                    edit.insert_text(Position::new(0, start), &text);
+                    edit.insert_text(start, &text);
                 }
                 let after = edit.text().to_owned();
-                let caret = edit.caret().offset;
+                let caret = edit.caret();
                 let changed = after != before;
                 (changed || had_preedit, (changed).then_some((after, caret)))
             });
@@ -198,7 +198,7 @@ fn editor_ime(build: &CapabilityContext, target: EventTarget, kind: &ImeKind) ->
                     edit.delete_surrounding(before, after);
                 }
                 let value = edit.text().to_owned();
-                let caret = edit.caret().offset;
+                let caret = edit.caret();
                 (removed || value != before_text, value, caret)
             });
             let Some((true, value, caret)) = edited else {
@@ -217,7 +217,7 @@ fn classify(
     lines: &Lines,
     wrap: bool,
 ) -> Action {
-    let byte = buffer.caret().offset;
+    let byte = buffer.caret();
     let text = buffer.text();
 
     if matches!(code, KeyCode::Named(NamedKey::Escape | NamedKey::Tab)) {
@@ -289,7 +289,7 @@ fn classify(
 fn movement_left(text: &str, byte: usize, buffer: &crate::EditBuffer) -> usize {
     let selection = buffer.selection();
     if selection.start != selection.end {
-        return selection.start.offset;
+        return selection.start;
     }
     let mut at = byte.min(text.len());
     while at > 0 && !text.is_char_boundary(at) {
@@ -304,7 +304,7 @@ fn movement_left(text: &str, byte: usize, buffer: &crate::EditBuffer) -> usize {
 fn movement_right(text: &str, byte: usize, buffer: &crate::EditBuffer) -> usize {
     let selection = buffer.selection();
     if selection.start != selection.end {
-        return selection.end.offset;
+        return selection.end;
     }
     let mut at = byte.min(text.len());
     while at > 0 && !text.is_char_boundary(at) {
@@ -328,8 +328,8 @@ fn dispatch(
         Action::Insert(text) => {
             let edited = with_build(build, id, |edit| {
                 let (start, _) = replace_selection(edit);
-                edit.insert_text(Position::new(0, start), &text);
-                Some((edit.text().to_owned(), edit.caret().offset))
+                edit.insert_text(start, &text);
+                Some((edit.text().to_owned(), edit.caret()))
             });
             if let Some((value, caret)) = edited.flatten() {
                 build.emit_event(UiEvent::at(target, Event::input(value, caret)));
@@ -342,7 +342,7 @@ fn dispatch(
             let backward = matches!(action, Action::DeleteBackward);
             let edited = with_build(build, id, |edit| {
                 let (_, removed) = replace_selection(edit);
-                let byte = edit.caret().offset;
+                let byte = edit.caret();
                 let before = backward && byte > 0;
                 let after = !backward && byte < edit.text().len();
                 if before {
@@ -354,7 +354,7 @@ fn dispatch(
             });
             if let Some(true) = edited {
                 let value = with_build(build, id, |edit| {
-                    Some((edit.text().to_owned(), edit.caret().offset))
+                    Some((edit.text().to_owned(), edit.caret()))
                 });
                 if let Some((value, caret)) = value.flatten() {
                     build.emit_event(UiEvent::at(target, Event::input(value, caret)));
@@ -370,10 +370,9 @@ fn dispatch(
         }
         Action::Move { byte, extend } => {
             let edited = with_build(build, id, |edit| {
-                let position = Position::new(0, byte);
-                edit.set_caret(position);
+                edit.set_caret(byte);
                 if !extend {
-                    edit.set_anchor(position);
+                    edit.set_anchor(byte);
                 }
                 true
             });
@@ -386,8 +385,8 @@ fn dispatch(
         Action::SelectAll => {
             let edited = with_build(build, id, |edit| {
                 let end = edit.text().len();
-                edit.set_anchor(Position::new(0, 0));
-                edit.set_caret(Position::new(0, end));
+                edit.set_anchor(0);
+                edit.set_caret(end);
                 true
             });
             if edited.is_some() {
@@ -413,7 +412,7 @@ fn dispatch(
                 .and_then(|buffer| buffer.selected_text().map(str::to_owned));
             let edited = with_build(build, id, |edit| {
                 let (start, _) = replace_selection(edit);
-                Some((edit.text().to_owned(), edit.caret().offset.max(start)))
+                Some((edit.text().to_owned(), edit.caret().max(start)))
             });
             if let (Some(text), Some((value, caret))) = (value, edited.flatten()) {
                 build.emit_event(UiEvent::at(target, Event::input(value, caret)));
@@ -438,17 +437,17 @@ fn with_build<T>(
     id: crate::gui::WidgetId,
     edit: impl FnOnce(&mut crate::EditBuffer) -> T,
 ) -> Option<T> {
-    build.element_for(id)?.with_edit(edit)
+    build.element_for(id)?.with_edit(edit).ok()
 }
 
 fn replace_selection(edit: &mut crate::EditBuffer) -> (usize, bool) {
     let selection = edit.selection();
     if selection.start == selection.end {
-        return (edit.caret().offset, false);
+        return (edit.caret(), false);
     }
-    let start = selection.start.offset;
+    let start = selection.start;
     edit.remove(selection);
-    edit.set_caret(Position::new(0, start));
-    edit.set_anchor(Position::new(0, start));
+    edit.set_caret(start);
+    edit.set_anchor(start);
     (start, true)
 }

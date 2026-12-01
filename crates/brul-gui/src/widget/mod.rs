@@ -17,7 +17,7 @@ mod tests;
 mod text;
 mod tree;
 
-pub use crate::edit::{ClipboardData, EditBuffer, Fragment, Position};
+pub use crate::edit::{ClipboardData, EditBuffer, EditError, Position};
 pub use crate::text::TextStylePatch;
 pub use brul_event::{
     Event, EventKind, EventSet, ImeKind, KeyCode, KeyModifiers, KeyPress, NamedKey,
@@ -134,13 +134,9 @@ enum Content {
         styles: Box<TextStyleSet>,
     },
     Input {
-        value: String,
+        edit: EditBuffer,
         styles: Box<TextStyleSet>,
-        caret: usize,
-        anchor: usize,
         wrap: bool,
-        scroll: i32,
-        preedit: String,
     },
     Image(Image),
     Canvas(CanvasSpec),
@@ -258,16 +254,10 @@ impl Widget {
     }
 
     pub fn input_with_styles(value: impl Into<String>, styles: TextStyleSet) -> Self {
-        let value = value.into();
-        let caret = value.len();
         Self::new(Content::Input {
-            value,
+            edit: EditBuffer::from_text(value),
             styles: Box::new(styles),
-            caret,
-            anchor: caret,
             wrap: false,
-            scroll: 0,
-            preedit: String::new(),
         })
         .focusable(true)
     }

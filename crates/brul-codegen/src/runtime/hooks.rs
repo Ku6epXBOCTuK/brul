@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use brul_event::{EventSet, RawEventSet};
 use brul_gui::{
-    CanvasPainter, EditBuffer, EventTarget, Position, RawUiEvent, UiEvent, WidgetId, WidgetTree,
+    CanvasPainter, EditBuffer, EditError, EventTarget, RawUiEvent, UiEvent, WidgetId, WidgetTree,
 };
 use brul_script::{Component, Dyn, Error as ScriptError};
 
@@ -232,18 +232,15 @@ impl Element<'_> {
         self.edit_buffer().is_some()
     }
 
-    pub fn with_edit<R>(&self, edit: impl FnOnce(&mut EditBuffer) -> R) -> Option<R> {
-        let mut tree = self.tree.borrow_mut();
-        let mut buffer = tree.edit_buffer(self.id)?;
-        let result = edit(&mut buffer);
-        tree.commit_edit(self.id, &buffer).then_some(result)
+    pub fn with_edit<R>(&self, edit: impl FnOnce(&mut EditBuffer) -> R) -> Result<R, EditError> {
+        self.tree.borrow_mut().with_edit(self.id, edit)
     }
 
-    pub fn caret(&self) -> Option<Position> {
+    pub fn caret(&self) -> Option<usize> {
         self.tree.borrow().caret_position(self.id)
     }
 
-    pub fn caret_at_pixel(&self, x: i32, y: i32) -> Option<Position> {
+    pub fn caret_at_pixel(&self, x: i32, y: i32) -> Option<usize> {
         self.tree.borrow().caret_at_pixel(self.id, x, y)
     }
 
@@ -271,11 +268,8 @@ impl Element<'_> {
         self.tree.borrow().scrollable(self.id)
     }
 
-    pub fn selection(&self) -> Range<Position> {
-        self.tree
-            .borrow()
-            .selection_range(self.id)
-            .unwrap_or(Position::new(0, 0)..Position::new(0, 0))
+    pub fn selection(&self) -> Range<usize> {
+        self.tree.borrow().selection_range(self.id).unwrap_or(0..0)
     }
 
     pub fn hovered(&self) -> bool {

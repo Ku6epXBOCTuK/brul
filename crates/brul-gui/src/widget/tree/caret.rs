@@ -1,6 +1,6 @@
 use super::frame::reveal_carets;
 use super::*;
-use crate::edit::Position;
+
 use crate::layout;
 
 impl WidgetTree {
@@ -34,18 +34,18 @@ impl WidgetTree {
     pub fn caret_area(&self) -> Option<CaretArea> {
         let slot = self.focused_input()?;
         let node = &self.nodes[slot.index()];
-        let Content::Input { caret, scroll, .. } = &node.data else {
+        let Content::Input { edit, .. } = &node.data else {
             return None;
         };
         let cached = self.texts.get(&node.id)?;
         let (content_x, content_y, offset) =
             self.input_text_origin(slot, cached.variants.base.size.height)?;
-        let position = cached.variants.base.caret(*caret);
+        let position = cached.variants.base.caret(edit.caret());
         let x = content_x.saturating_add(position.x);
         let y = content_y
             .saturating_add(position.y)
             .saturating_add(offset)
-            .saturating_sub(*scroll);
+            .saturating_sub(edit.scroll());
         Some(CaretArea {
             x,
             y,
@@ -54,10 +54,10 @@ impl WidgetTree {
         })
     }
 
-    pub fn caret_at_pixel(&self, id: WidgetId, x: i32, y: i32) -> Option<Position> {
+    pub fn caret_at_pixel(&self, id: WidgetId, x: i32, y: i32) -> Option<usize> {
         let slot = self.index.get(&id).copied()?;
         let node = &self.nodes[slot.index()];
-        let Content::Input { scroll, .. } = &node.data else {
+        let Content::Input { edit, .. } = &node.data else {
             return None;
         };
         let cached = self.texts.get(&id)?;
@@ -66,11 +66,8 @@ impl WidgetTree {
         let local_x = x.saturating_sub(content_x);
         let local_y = y
             .saturating_sub(content_y)
-            .saturating_add(*scroll)
+            .saturating_add(edit.scroll())
             .saturating_sub(offset);
-        Some(Position::new(
-            0,
-            cached.variants.base.caret_at(local_x, local_y),
-        ))
+        Some(cached.variants.base.caret_at(local_x, local_y))
     }
 }

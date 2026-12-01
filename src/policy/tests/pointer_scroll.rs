@@ -106,14 +106,14 @@ pub(super) fn pointer_press_and_drag_place_and_extend_the_caret() {
     ui.dispatch_raw(&[raw(id, RawEvent::press(60, 5, modifiers))])
         .expect("dispatch");
     let buffer = ui.tree.borrow().edit_buffer(id).expect("input");
-    assert_eq!(buffer.caret().offset, 2);
-    assert_eq!(buffer.selection().start.offset, 2);
+    assert_eq!(buffer.caret(), 2);
+    assert_eq!(buffer.selection().start, 2);
 
     ui.dispatch_raw(&[raw(id, RawEvent::pointer_move(0, 5, modifiers))])
         .expect("dispatch");
     let buffer = ui.tree.borrow().edit_buffer(id).expect("input");
     let selection = buffer.selection();
-    assert_eq!((selection.start.offset, selection.end.offset), (0, 2));
+    assert_eq!((selection.start, selection.end), (0, 2));
 }
 
 #[test]

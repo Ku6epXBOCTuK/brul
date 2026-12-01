@@ -26,10 +26,7 @@ pub(super) fn reveal_carets(
     for (slot, node) in nodes.iter_mut().enumerate() {
         let style = node.layout_style();
         let Content::Input {
-            caret,
-            wrap: true,
-            scroll,
-            ..
+            edit, wrap: true, ..
         } = &mut node.data
         else {
             continue;
@@ -41,10 +38,10 @@ pub(super) fn reveal_carets(
             continue;
         };
         let content_height = placed.height.saturating_sub(layout::inset_y(&style)) as i32;
-        let position = cached.variants.base.caret(*caret);
+        let position = cached.variants.base.caret(edit.caret());
         let height = cached.variants.base.size.height as i32;
         let max = height.saturating_sub(content_height);
-        let mut next = *scroll;
+        let mut next = edit.scroll();
         if position.y < next {
             next = position.y;
         }
@@ -54,7 +51,7 @@ pub(super) fn reveal_carets(
                 .saturating_add(position.height)
                 .saturating_sub(content_height);
         }
-        *scroll = next.clamp(0, max.max(0));
+        edit.set_scroll(next.clamp(0, max.max(0)));
     }
 }
 
@@ -217,27 +214,25 @@ pub(super) fn snapshot_node(
         _ => None,
     };
     let caret = match &node.data {
-        Content::Input { caret, .. } if focused == Some(slot) => {
-            texts.get(&node.id).map(|cached| {
-                let mut position = cached.variants.base.caret(*caret);
-                if let Some(preedit) = &cached.preedit {
-                    position.x += preedit.size.width as i32;
-                }
-                position
-            })
-        }
+        Content::Input { edit, .. } if focused == Some(slot) => texts.get(&node.id).map(|cached| {
+            let mut position = cached.variants.base.caret(edit.caret());
+            if let Some(preedit) = &cached.preedit {
+                position.x += preedit.size.width as i32;
+            }
+            position
+        }),
         _ => None,
     };
     let selection = match &node.data {
-        Content::Input { caret, anchor, .. } if focused == Some(slot) => {
+        Content::Input { edit, .. } if focused == Some(slot) => {
             texts.get(&node.id).map_or_else(Vec::new, |cached| {
-                cached.variants.base.selection(*anchor, *caret)
+                cached.variants.base.selection(edit.anchor(), edit.caret())
             })
         }
         _ => Vec::new(),
     };
     let scroll = match &node.data {
-        Content::Input { scroll, .. } => *scroll,
+        Content::Input { edit, .. } => edit.scroll(),
         _ => 0,
     };
     let image = match &node.data {

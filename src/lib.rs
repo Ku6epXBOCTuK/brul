@@ -33,7 +33,7 @@ pub use brul_codegen::runtime::{
 pub use brul_gpu::effect;
 pub use brul_gui as gui;
 pub use brul_gui::{
-    ClipboardData, DispatchEvent, EditBuffer, Event, EventKind, EventSet, EventTarget, Fragment,
+    ClipboardData, DispatchEvent, EditBuffer, EditError, Event, EventKind, EventSet, EventTarget,
     Position, RawUiEvent, Theme, UiEvent, UnknownTheme,
 };
 pub use brul_macros::{attach, command, effect, host, widget};

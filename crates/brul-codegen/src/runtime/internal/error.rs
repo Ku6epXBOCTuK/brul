@@ -7,6 +7,8 @@ pub enum ViewError {
     Script(#[from] ScriptError),
     #[error(transparent)]
     Style(#[from] brul_gui::style::StyleError),
+    #[error(transparent)]
+    Edit(#[from] brul_gui::EditError),
     #[error("{} expects {}, got {}", .target, .expected, .found)]
     Expected {
         target: String,

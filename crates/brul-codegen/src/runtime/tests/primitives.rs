@@ -113,25 +113,16 @@ fn attach_primitives_edit_the_field_and_query_focus_and_flags() {
     let element = context.element();
     assert_eq!(element.edit_buffer().expect("input").text(), "abc");
     let edited = element.with_edit(|buffer| {
-        buffer.insert_text(Position::new(0, 0), "x");
+        buffer.insert_text(0, "x");
         buffer.text().to_owned()
     });
-    assert_eq!(edited.as_deref(), Some("xabc"));
+    assert_eq!(edited, Ok(String::from("xabc")));
     assert_eq!(tree.borrow().edit_buffer(id).expect("input").text(), "xabc");
 
-    let rejected = element.with_edit(|buffer| {
-        buffer.insert_fragment(
-            Position::new(0, 1),
-            Fragment::Image(Image::from(Texture::empty())),
-        );
-    });
-    assert!(rejected.is_none());
-    assert_eq!(tree.borrow().edit_buffer(id).expect("input").text(), "xabc");
-    assert_eq!(element.caret(), Some(Position::new(0, 4)));
-    assert_eq!(
-        element.selection(),
-        Position::new(0, 4)..Position::new(0, 4)
-    );
+    let other = context.element_for(root_id).expect("row");
+    assert_eq!(other.with_edit(|_| ()), Err(EditError::NotInput(root_id)));
+    assert_eq!(element.caret(), Some(4));
+    assert_eq!(element.selection(), 4..4);
 
     assert_eq!(context.focused(), None);
     assert!(context.focus(Some(id)));
@@ -317,10 +308,7 @@ fn an_element_maps_pixels_to_a_caret_position() {
 
     let context = context(Rc::clone(&tree), EventTarget::Widget(id), "ten");
 
-    assert_eq!(
-        context.element().caret_at_pixel(1000, 5),
-        Some(Position::new(0, 2))
-    );
+    assert_eq!(context.element().caret_at_pixel(1000, 5), Some(2));
 }
 
 #[test]
