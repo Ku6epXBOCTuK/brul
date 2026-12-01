@@ -12,9 +12,7 @@ use app::{MonitorRect, attributes, centered_position, monitor_at_point};
 mod tests;
 
 use std::cell::{Cell, RefCell};
-use std::fmt;
 use std::rc::Rc;
-use std::str::FromStr;
 use std::sync::PoisonError;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,6 +28,9 @@ use winit::window::{Window, WindowAttributes, WindowId};
 use brul_gpu::effect::Effects;
 use brul_gui::{Color, DispatchEvent, Image, WidgetTree};
 use brul_ident::{FunctionName, TimerId, TimerKind, TimerOwner};
+use brul_window_config::{WindowConfigError, WindowSettings};
+
+pub(crate) use brul_window_config::Backend;
 
 use crate::input::{Input, event_input, window_input};
 use crate::platform::{PlatformError, PlatformSpec};
@@ -42,76 +43,16 @@ pub(crate) const CLEAR: wgpu::Color = wgpu::Color {
     a: 0.85,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WindowPosition {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum Backend {
-    #[default]
-    Software,
-    Gpu,
-}
-
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unknown backend: {0}")]
-pub struct UnknownBackend(pub String);
-
-impl FromStr for Backend {
-    type Err = UnknownBackend;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "software" => Ok(Self::Software),
-            "gpu" => Ok(Self::Gpu),
-            other => Err(UnknownBackend(other.to_owned())),
-        }
-    }
-}
-
-impl fmt::Display for Backend {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Software => f.write_str("software"),
-            Self::Gpu => f.write_str("gpu"),
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct WindowConfig {
-    pub title: String,
-    pub width: u32,
-    pub height: u32,
-    pub header_height: u32,
-    pub frameless: bool,
-    pub transparent: bool,
-    pub visible: bool,
-    pub centered: bool,
-    pub position: Option<WindowPosition>,
-    pub scroll: bool,
-    pub icon: Option<Arc<[u8]>>,
-    pub backend: Backend,
+    pub settings: WindowSettings,
     pub effects: Effects,
 }
 
-impl Default for WindowConfig {
-    fn default() -> Self {
+impl From<WindowSettings> for WindowConfig {
+    fn from(settings: WindowSettings) -> Self {
         Self {
-            title: String::from("BRUL"),
-            width: 960,
-            height: 640,
-            header_height: 48,
-            frameless: true,
-            transparent: true,
-            visible: true,
-            centered: false,
-            position: None,
-            scroll: true,
-            icon: None,
-            backend: Backend::Software,
+            settings,
             effects: Effects::default(),
         }
     }
@@ -124,23 +65,11 @@ impl WindowConfig {
     }
 
     pub fn validate(&self) -> Result<(), WindowError> {
-        if self.width == 0 || self.height == 0 {
-            return Err(WindowError::EmptySize);
-        }
-        if self.header_height > self.height {
-            return Err(WindowError::HeaderTooTall);
-        }
-        if self
-            .position
-            .is_some_and(|position| !position.x.is_finite() || !position.y.is_finite())
-        {
-            return Err(WindowError::InvalidPosition);
-        }
-        Ok(())
+        self.settings.validate().map_err(WindowError::from)
     }
 
     pub(crate) fn is_header(&self, y: f64, scale: f64) -> bool {
-        y >= 0.0 && y < f64::from(self.header_height) * scale
+        y >= 0.0 && y < f64::from(self.settings.header_height) * scale
     }
 }
 
@@ -240,6 +169,16 @@ pub enum WindowError {
     Platform(#[from] PlatformError),
     #[error("widgets: {0}")]
     Widgets(#[from] brul_gui::WidgetError),
+}
+
+impl From<WindowConfigError> for WindowError {
+    fn from(error: WindowConfigError) -> Self {
+        match error {
+            WindowConfigError::EmptySize => Self::EmptySize,
+            WindowConfigError::HeaderTooTall => Self::HeaderTooTall,
+            WindowConfigError::InvalidPosition => Self::InvalidPosition,
+        }
+    }
 }
 
 #[cfg(not(windows))]

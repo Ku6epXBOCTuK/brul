@@ -87,12 +87,12 @@ pub(crate) fn create_window(
 }
 
 fn placement(event_loop: &dyn ActiveEventLoop, config: &WindowConfig) -> Option<Position> {
-    if let Some(position) = config.position {
+    if let Some(position) = config.settings.position {
         return Some(Position::Logical(LogicalPosition::new(
             position.x, position.y,
         )));
     }
-    if !config.centered {
+    if !config.settings.centered {
         return None;
     }
     match center_on_monitor(event_loop, config) {
@@ -123,8 +123,11 @@ fn center_on_monitor(
     if !scale.is_finite() || scale <= 0.0 {
         return Err(PlacementError::InvalidScale(scale));
     }
-    let window =
-        LogicalSize::new(f64::from(config.width), f64::from(config.height)).to_physical(scale);
+    let window = LogicalSize::new(
+        f64::from(config.settings.width),
+        f64::from(config.settings.height),
+    )
+    .to_physical(scale);
     Ok(Position::Physical(centered_position(
         rect.origin,
         rect.size,
@@ -145,11 +148,11 @@ pub(super) fn centered_position(
 fn winit_transparent(config: &WindowConfig) -> bool {
     #[cfg(windows)]
     {
-        config.transparent && config.backend != Backend::Software
+        config.settings.transparent && config.settings.backend != Backend::Software
     }
     #[cfg(not(windows))]
     {
-        config.transparent
+        config.settings.transparent
     }
 }
 
@@ -168,16 +171,17 @@ fn window_icon(bytes: &[u8]) -> Option<Icon> {
 }
 
 pub(crate) fn attributes(config: &WindowConfig) -> WindowAttributes {
-    let size = LogicalSize::new(f64::from(config.width), f64::from(config.height));
+    let settings = &config.settings;
+    let size = LogicalSize::new(f64::from(settings.width), f64::from(settings.height));
     let mut attributes = WindowAttributes::default()
-        .with_title(config.title.clone())
+        .with_title(settings.title.clone())
         .with_surface_size(size)
-        .with_resizable(!config.frameless)
-        .with_decorations(!config.frameless)
+        .with_resizable(!settings.frameless)
+        .with_decorations(!settings.frameless)
         .with_transparent(winit_transparent(config))
         .with_visible(false)
-        .with_window_icon(config.icon.as_deref().and_then(window_icon));
-    if config.frameless {
+        .with_window_icon(settings.icon.as_deref().and_then(window_icon));
+    if settings.frameless {
         attributes = attributes
             .with_min_surface_size(size)
             .with_max_surface_size(size);
@@ -203,8 +207,11 @@ impl ApplicationHandler for App {
             Ok(window) => window,
             Err(error) => return self.fail(event_loop, error),
         };
-        let renderer = match create_renderer(self.config.backend, &window, self.config.transparent)
-        {
+        let renderer = match create_renderer(
+            self.config.settings.backend,
+            &window,
+            self.config.settings.transparent,
+        ) {
             Ok(renderer) => renderer,
             Err(error) => return self.fail(event_loop, error),
         };
@@ -272,7 +279,7 @@ impl App {
         }
         if !self.revealed {
             self.revealed = true;
-            window.set_visible(self.config.visible);
+            window.set_visible(self.config.settings.visible);
         }
     }
 }

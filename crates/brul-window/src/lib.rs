@@ -37,13 +37,13 @@ mod window;
 #[path = "internal/windows.rs"]
 mod windows;
 
+pub use brul_window_config::{Backend, UnknownBackend, WindowPosition, WindowSettings};
 pub use platform::{
     NoopPlatformBackendFactory, PlatformBackendFactory, PlatformCause, PlatformError,
     PlatformMessageHandler, PlatformResult, PlatformSpec, PlatformViewBackend, PlatformViewBounds,
     PlatformWindow,
 };
 pub use window::{
-    Backend, ColorScheme, ScopedCommand, TimerCommand, UnknownBackend, Waker, WindowCommand,
-    WindowConfig, WindowError, WindowKey, WindowPosition, WindowSpec, run, run_tree,
-    run_tree_themed, run_windows,
+    ColorScheme, ScopedCommand, TimerCommand, Waker, WindowCommand, WindowConfig, WindowError,
+    WindowKey, WindowSpec, run, run_tree, run_tree_themed, run_windows,
 };

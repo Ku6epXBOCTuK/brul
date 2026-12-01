@@ -1,7 +1,7 @@
 use brul_syntax::ast::{Expr, ExprKind, Position, UnaryOp};
 use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Declaration, Element};
-use brul_window::{WindowConfig, WindowPosition};
+use brul_window_config::{WindowPosition, WindowSettings};
 
 use crate::error_at;
 
@@ -23,16 +23,16 @@ pub struct AttachArg {
 }
 
 pub struct WindowArgs {
-    pub config: WindowConfig,
+    pub config: WindowSettings,
     pub handlers: Vec<HandlerArg>,
     pub attaches: Vec<AttachArg>,
 }
 
 pub fn arguments(declaration: &Declaration) -> Result<WindowArgs, Error> {
-    let mut config = WindowConfig {
+    let mut config = WindowSettings {
         frameless: false,
         transparent: false,
-        ..WindowConfig::default()
+        ..WindowSettings::default()
     };
     let mut handlers = Vec::new();
     let mut attaches = Vec::new();
@@ -123,7 +123,7 @@ fn coordinate(value: &Expr, name: &str) -> Result<f64, Error> {
     }
 }
 
-fn apply(config: &mut WindowConfig, name: &str, value: &Expr) -> Result<(), Error> {
+fn apply(config: &mut WindowSettings, name: &str, value: &Expr) -> Result<(), Error> {
     match name {
         "title" => config.title = string(value, "title")?,
         "width" => config.width = size(value, "width")?,
@@ -279,7 +279,7 @@ mod tests {
         let config = arguments(&window(args)).expect("arguments").config;
 
         assert!(!config.visible);
-        assert!(WindowConfig::default().visible);
+        assert!(WindowSettings::default().visible);
     }
 
     #[test]
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn apply_rejects_an_unknown_argument() {
-        let mut config = WindowConfig::default();
+        let mut config = WindowSettings::default();
         let value = Expr::new(ExprKind::Number(1.0), Position { line: 1, column: 1 });
         let error = apply(&mut config, "bogus", &value).unwrap_err();
         assert_eq!(error.message(), "unknown window argument 'bogus'");

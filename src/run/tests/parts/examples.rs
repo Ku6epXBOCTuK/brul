@@ -16,7 +16,7 @@ fn a_named_backend_reaches_every_window() {
     assert!(
         windows
             .iter()
-            .all(|window| window.config.backend == Backend::Gpu)
+            .all(|window| window.config.settings.backend == Backend::Gpu)
     );
 }
 
@@ -27,7 +27,7 @@ fn no_backend_leaves_the_windows_as_they_are() {
     assert!(
         windows
             .iter()
-            .all(|window| window.config.backend == Backend::default())
+            .all(|window| window.config.settings.backend == Backend::default())
     );
 }
 

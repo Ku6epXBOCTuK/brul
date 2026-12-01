@@ -185,8 +185,11 @@ where
                 };
             self.platform.set_backend(backend);
         }
-        let renderer = match create_renderer(self.config.backend, &window, self.config.transparent)
-        {
+        let renderer = match create_renderer(
+            self.config.settings.backend,
+            &window,
+            self.config.settings.transparent,
+        ) {
             Ok(renderer) => renderer,
             Err(error) => return self.fail(error.into()),
         };
@@ -219,7 +222,7 @@ where
         self.window = Some(Arc::clone(&window));
         self.renderer = Some(renderer);
         self.engine = Some(engine);
-        info!(title = %self.config.title, width = size.width, height = size.height, "window opened");
+        info!(title = %self.config.settings.title, width = size.width, height = size.height, "window opened");
         let commands = std::mem::take(&mut self.initial);
         let step = self.run_commands(&window, &commands);
         if !matches!(step, Step::Continue) {

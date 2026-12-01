@@ -33,7 +33,7 @@ pub(super) fn a_window_is_built_once_and_reused() {
         .expect("second window again");
 
     assert!(Rc::ptr_eq(&first.tree, &again.tree));
-    assert_eq!(first.config.title, again.config.title);
+    assert_eq!(first.config.settings.title, again.config.settings.title);
 }
 
 #[test]

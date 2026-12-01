@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use super::{Backend, PlatformError, WindowConfig, WindowError, WindowKey, WindowPosition};
+use super::{Backend, PlatformError, WindowConfig, WindowError, WindowKey, WindowSettings};
+use brul_window_config::WindowPosition;
 
 #[test]
 fn default_config_is_valid() {
@@ -9,7 +10,7 @@ fn default_config_is_valid() {
 
 #[test]
 fn the_default_backend_starts_without_a_gpu() {
-    assert_eq!(WindowConfig::default().backend, Backend::Software);
+    assert_eq!(WindowConfig::default().settings.backend, Backend::Software);
 }
 
 #[test]
@@ -22,10 +23,13 @@ fn a_backend_parses_from_its_name() {
 #[test]
 fn a_non_finite_position_is_rejected() {
     let config = WindowConfig {
-        position: Some(WindowPosition {
-            x: f64::INFINITY,
-            y: 0.0,
-        }),
+        settings: WindowSettings {
+            position: Some(WindowPosition {
+                x: f64::INFINITY,
+                y: 0.0,
+            }),
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
     assert!(matches!(
@@ -85,7 +89,10 @@ fn a_point_selects_the_monitor_it_falls_on() {
 #[test]
 fn zero_size_is_rejected() {
     let config = WindowConfig {
-        width: 0,
+        settings: WindowSettings {
+            width: 0,
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
     assert!(matches!(config.validate(), Err(WindowError::EmptySize)));
@@ -94,8 +101,11 @@ fn zero_size_is_rejected() {
 #[test]
 fn header_taller_than_window_is_rejected() {
     let config = WindowConfig {
-        height: 40,
-        header_height: 41,
+        settings: WindowSettings {
+            height: 40,
+            header_height: 41,
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
     assert!(matches!(config.validate(), Err(WindowError::HeaderTooTall)));
@@ -148,9 +158,12 @@ fn an_undeclared_key_names_the_window() {
 #[test]
 fn a_frameless_window_has_no_decorations_and_a_fixed_size() {
     let config = WindowConfig {
-        width: 488,
-        height: 800,
-        transparent: true,
+        settings: WindowSettings {
+            width: 488,
+            height: 800,
+            transparent: true,
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
 
@@ -170,8 +183,11 @@ fn a_frameless_window_has_no_decorations_and_a_fixed_size() {
 #[cfg(windows)]
 fn a_gpu_window_keeps_winit_transparency() {
     let config = WindowConfig {
-        transparent: true,
-        backend: Backend::Gpu,
+        settings: WindowSettings {
+            transparent: true,
+            backend: Backend::Gpu,
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
 
@@ -181,7 +197,10 @@ fn a_gpu_window_keeps_winit_transparency() {
 #[test]
 fn a_window_is_created_hidden_and_shown_with_its_first_frame() {
     let config = WindowConfig {
-        visible: false,
+        settings: WindowSettings {
+            visible: false,
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
 
@@ -193,7 +212,10 @@ fn a_window_is_created_hidden_and_shown_with_its_first_frame() {
 fn a_configured_icon_reaches_the_window_attributes() {
     let png = include_bytes!("../../../brul-gui/tests/fixtures/tint.png");
     let config = WindowConfig {
-        icon: Some(Arc::from(&png[..])),
+        settings: WindowSettings {
+            icon: Some(Arc::from(&png[..])),
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
 
@@ -203,11 +225,14 @@ fn a_configured_icon_reaches_the_window_attributes() {
 #[test]
 fn a_decorated_window_is_resizable_without_a_size_cap() {
     let config = WindowConfig {
-        title: "Settings".to_owned(),
-        width: 760,
-        height: 560,
-        frameless: false,
-        transparent: false,
+        settings: WindowSettings {
+            title: "Settings".to_owned(),
+            width: 760,
+            height: 560,
+            frameless: false,
+            transparent: false,
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
 
@@ -224,7 +249,10 @@ fn a_decorated_window_is_resizable_without_a_size_cap() {
 #[test]
 fn header_hit_test_uses_physical_pixels() {
     let config = WindowConfig {
-        header_height: 40,
+        settings: WindowSettings {
+            header_height: 40,
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
     assert!(config.is_header(0.0, 1.0));

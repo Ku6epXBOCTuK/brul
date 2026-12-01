@@ -173,12 +173,15 @@ fn run_case<C: Case>(name: &str) {
     let expected = expectation(name);
     if let Some(wanted) = &expected.config {
         let config = C::config().expect("window config");
-        assert_eq!(config.title, wanted.title, "{name}: title");
-        assert_eq!(config.width, wanted.width, "{name}: width");
-        assert_eq!(config.height, wanted.height, "{name}: height");
-        assert_eq!(config.frameless, wanted.frameless, "{name}: frameless");
+        assert_eq!(config.settings.title, wanted.title, "{name}: title");
+        assert_eq!(config.settings.width, wanted.width, "{name}: width");
+        assert_eq!(config.settings.height, wanted.height, "{name}: height");
         assert_eq!(
-            config.transparent, wanted.transparent,
+            config.settings.frameless, wanted.frameless,
+            "{name}: frameless"
+        );
+        assert_eq!(
+            config.settings.transparent, wanted.transparent,
             "{name}: transparent"
         );
     }

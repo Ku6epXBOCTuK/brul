@@ -5,7 +5,7 @@ use brul_gui::{
     Color, Dimension, DispatchEvent, Event, LayoutStyle, Padding, Paint, StyleSet, StyleState,
     UiEvent, Widget, WidgetStyle, WidgetTree,
 };
-use brul_window::{WindowCommand, WindowConfig, run_tree};
+use brul_window::{WindowCommand, WindowConfig, WindowSettings, run_tree};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reactive = brul_reactive::Reactive::new();
@@ -41,10 +41,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let config = WindowConfig {
-        title: String::from("BRUL reactive"),
-        width: 420,
-        height: 200,
-        header_height: 64,
+        settings: WindowSettings {
+            title: String::from("BRUL reactive"),
+            width: 420,
+            height: 200,
+            header_height: 64,
+            ..WindowSettings::default()
+        },
         ..WindowConfig::default()
     };
     let graph_for_events = graph.clone();

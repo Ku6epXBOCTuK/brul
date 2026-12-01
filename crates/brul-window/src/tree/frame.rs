@@ -119,7 +119,7 @@ where
             let started = Instant::now();
             self.presented =
                 renderer.render(surface, snapshot, engine.atlas(), &paint, info, &effects);
-            crate::perf::raster(self.config.backend, started.elapsed());
+            crate::perf::raster(self.config.settings.backend, started.elapsed());
             self.frames += 1;
             if !self.dumped
                 && self.frames >= 60
@@ -133,10 +133,15 @@ where
             }
         }
         let (width, height) = surface.size();
-        crate::perf::startup(self.config.backend, surface.scale_factor(), width, height);
+        crate::perf::startup(
+            self.config.settings.backend,
+            surface.scale_factor(),
+            width,
+            height,
+        );
         if !self.revealed {
             self.revealed = true;
-            surface.set_visible(self.config.visible);
+            surface.set_visible(self.config.settings.visible);
             crate::perf::first_frame();
         }
         Ok(())

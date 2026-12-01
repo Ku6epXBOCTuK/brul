@@ -210,7 +210,7 @@ fn backend_override(value: Result<String, VarError>) -> Result<Option<Backend>, 
 fn apply_backend<T: Theme>(windows: &mut [WindowDef<T>], backend: Option<Backend>) {
     if let Some(backend) = backend {
         for window in windows {
-            window.config.backend = backend;
+            window.config.settings.backend = backend;
         }
     }
 }
@@ -489,7 +489,7 @@ impl<T: Theme> Runtime<T> {
                 clipboard: None,
             },
             Rc::clone(&self.commands),
-            config.scroll,
+            config.settings.scroll,
         );
         if let Some(theme) = theme.filter(|theme| Some(*theme) != initial) {
             if self.theme.follows_system() {

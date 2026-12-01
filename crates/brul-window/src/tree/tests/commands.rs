@@ -1,4 +1,6 @@
 use super::*;
+use brul_window_config::WindowSettings;
+
 #[test]
 fn a_size_of_zero_is_ignored() {
     let surface = FakeSurface::new(2.0);
@@ -153,7 +155,10 @@ fn a_window_hidden_by_its_config_stays_hidden_after_the_first_frame() {
     let surface = FakeSurface::new(1.0);
     let mut app = super::super::tree_app(
         WindowConfig {
-            visible: false,
+            settings: WindowSettings {
+                visible: false,
+                ..WindowSettings::default()
+            },
             ..WindowConfig::default()
         },
         Rc::new(RefCell::new(WidgetTree::new(Widget::text("")))),

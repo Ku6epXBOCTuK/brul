@@ -320,7 +320,7 @@ dependencies = [
  "brul-style-gen",
  "brul-syntax",
  "brul-widget-schema",
- "brul-window",
+ "brul-window-config",
  "syn 2.0.119",
  "thiserror 2.0.21",
  "tracing",
@@ -515,6 +515,7 @@ dependencies = [
  "brul-gui",
  "brul-ident",
  "brul-reactive",
+ "brul-window-config",
  "objc2-core-graphics",
  "raw-window-handle",
  "softbuffer",
@@ -524,6 +525,13 @@ dependencies = [
  "windows 0.62.2",
  "winit",
  "x11rb 0.14.0",
+]
+
+[[package]]
+name = "brul-window-config"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]

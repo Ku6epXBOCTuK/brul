@@ -13,7 +13,7 @@ brul-gui = { workspace = true }
 brul-reactive = { workspace = true }
 brul-script = { workspace = true }
 brul-syntax = { workspace = true }
-brul-window = { workspace = true }
+brul-window-config = { workspace = true }
 brul-widget-schema = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

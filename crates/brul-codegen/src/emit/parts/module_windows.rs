@@ -8,6 +8,7 @@ use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Declaration, Member};
 use brul_syntax::style::Stylesheet;
 use brul_syntax::types::Type;
+use brul_window_config::WindowSettings;
 
 use crate::Resource;
 use crate::error_at;
@@ -145,7 +146,7 @@ pub(super) fn window_config(
     out: &mut String,
     base: &str,
     prefix: &str,
-    config: &brul_window::WindowConfig,
+    config: &WindowSettings,
     icon: Option<&str>,
 ) {
     let position = match config.position {
@@ -163,18 +164,20 @@ pub(super) fn window_config(
         out,
         "pub fn {base}_window() -> brul::WindowConfig {{
     brul::WindowConfig {{
-        title: {:?}.to_owned(),
-        width: {},
-        height: {},
-        frameless: {},
-        transparent: {},
-        visible: {},
-        centered: {},
-        scroll: {},
-        position: {position},
-        icon: {icon},
+        settings: brul::WindowSettings {{
+            title: {:?}.to_owned(),
+            width: {},
+            height: {},
+            frameless: {},
+            transparent: {},
+            visible: {},
+            centered: {},
+            scroll: {},
+            position: {position},
+            icon: {icon},
+            ..brul::WindowSettings::default()
+        }},
         effects: __brul_effects(),
-        ..brul::WindowConfig::default()
     }}
 }}
 ",

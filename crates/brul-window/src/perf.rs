@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::window::Backend;
+use brul_window_config::Backend;
 
 static AFTER_FIRST_FRAME: Mutex<Option<fn()>> = Mutex::new(None);
 static ON_EXIT: Mutex<Option<fn()>> = Mutex::new(None);
