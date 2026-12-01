@@ -1405,6 +1405,8 @@ name = "gallery"
 version = "0.1.0"
 dependencies = [
  "brul",
+ "brul-codegen",
+ "brul-syntax",
 ]
 
 [[package]]

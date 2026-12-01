@@ -18,7 +18,7 @@ mod run;
 mod ui;
 
 pub mod build {
-    pub use brul_codegen::build::{Error, app, gallery};
+    pub use brul_codegen::build::{Error, app, kit_palette_path, kit_sources};
 }
 
 pub use brul_codegen::runtime::{

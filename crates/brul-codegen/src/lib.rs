@@ -13,8 +13,6 @@ mod diagnostics;
 #[path = "internal/discovery.rs"]
 mod discovery;
 pub mod emit;
-#[path = "internal/gallery.rs"]
-mod gallery;
 mod generate;
 #[path = "internal/kit.rs"]
 mod kit;

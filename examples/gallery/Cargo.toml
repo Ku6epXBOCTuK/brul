@@ -13,3 +13,5 @@ brul = { workspace = true }
 
 [build-dependencies]
 brul = { workspace = true }
+brul-codegen = { workspace = true }
+brul-syntax = { workspace = true }

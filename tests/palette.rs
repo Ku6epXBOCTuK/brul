@@ -10,7 +10,7 @@ const CONSUMERS: [&str; 7] = [
     "tests/fixtures/display_brul/button_light/window.brul",
     "tests/fixtures/display_brul/input_checkbox/window.brul",
     "tests/fixtures/display_brul/card_dialog_tooltip/window.brul",
-    "crates/brul-codegen/src/internal/gallery.rs",
+    "examples/gallery/build.rs",
 ];
 
 #[test]
@@ -19,9 +19,9 @@ fn every_palette_consumer_uses_the_shared_source() {
     for relative in CONSUMERS {
         let path = root.join(relative);
         let text = fs::read_to_string(&path).expect("palette consumer source");
-        if relative.ends_with("gallery.rs") {
+        if relative.ends_with("gallery/build.rs") {
             assert!(
-                text.contains("use @palette from") && text.contains("crate::palette::PATH"),
+                text.contains("brul::build::kit_palette_path()"),
                 "{relative} does not use the shared palette path"
             );
         } else {

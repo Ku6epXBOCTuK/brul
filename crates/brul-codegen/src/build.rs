@@ -30,20 +30,12 @@ impl fmt::Debug for Error {
     }
 }
 
-pub fn gallery() -> Result<(), Error> {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let output = PathBuf::from(env::var("OUT_DIR")?);
-    let entry = output.join("gallery.brul");
-    fs::write(&entry, crate::gallery::source()?)?;
-    for name in crate::kit::names() {
-        println!(
-            "cargo:rerun-if-changed={}",
-            root.join("../../kit")
-                .join(format!("{name}.brul"))
-                .display()
-        );
-    }
-    app(entry)
+pub fn kit_sources() -> &'static [(&'static str, &'static str)] {
+    crate::kit::SOURCES
+}
+
+pub fn kit_palette_path() -> &'static str {
+    crate::palette::PATH
 }
 
 pub fn app(entry: impl AsRef<Path>) -> Result<(), Error> {
