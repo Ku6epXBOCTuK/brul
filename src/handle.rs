@@ -239,4 +239,30 @@ mod tests {
         );
         assert!(take(&queue).is_empty());
     }
+
+    #[test]
+    fn message_debug_covers_every_variant() {
+        use crate::{StateId, Value};
+
+        let (reply, _receiver) = mpsc::sync_channel(1);
+        let messages = [
+            Message::Set("name".to_owned(), Value::String("x".into())),
+            Message::Call("refresh".to_owned(), vec![Value::Bool(true)]),
+            Message::Invoke(Box::new(7_u32)),
+            Message::Widget {
+                state: StateId::source("test", "widget"),
+                event: "click".to_owned(),
+                arguments: vec![Value::Number(1.0)],
+            },
+            Message::Tracked {
+                message: Box::new(Message::Call("inner".to_owned(), Vec::new())),
+                reply,
+            },
+        ];
+
+        for message in messages {
+            let rendered = format!("{message:?}");
+            assert!(!rendered.is_empty());
+        }
+    }
 }

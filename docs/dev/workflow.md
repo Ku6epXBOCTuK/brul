@@ -69,39 +69,26 @@ Debt gate orchestration lives in `crates/brul-debt`. The
 [justfile](../../justfile) provides thin wrappers:
 
 - `just cov` writes coverage to `target/lcov.info`.
-- `just crap` runs coverage and CRAP, fails when CRAP exceeds the threshold in
-  `.cargo-crap.toml`, and writes `target/debt/crap.json`, `target/debt/crap.md`,
-  and `summary.*`.
+- `just debtmap` runs debtmap validation, fails when debt density exceeds the
+  configured threshold, and writes `target/debt/debtmap.json`,
+  `target/debt/debtmap.md`, and `summary.*`.
 - `just mutants [base]` runs mutation testing on the diff against `base` (`main`
   by default). An empty diff is an error.
-- `just debt [base]` runs CRAP and diff-based mutants and writes
+- `just debt [base]` runs debtmap and diff-based mutants and writes
   `target/debt/summary.json` and `target/debt/summary.md`.
 
 The Debt workflow (`.github/workflows/debt.yml`) runs on schedule and on manual
 dispatch. It installs pinned debt tools, runs the thin just wrappers, and
-publishes `lcov.info`, `target/debt/`, `mutants.out`, and `phase.diff` as
-artifacts. Manual dispatch can set the diff base and can skip mutants. Scheduled
-runs execute coverage and CRAP; diff-based mutants require a non-empty diff, so
-run them manually when you need the mutant gate.
+publishes `target/debt/`, `mutants.out`, and `phase.diff` as artifacts. Manual
+dispatch can set the diff base and can skip mutants. Scheduled runs execute
+debtmap; diff-based mutants require a non-empty diff, so run them manually when
+you need the mutant gate.
 
-- CRAP ≥ 15 means a function is complex and weakly covered. Split it or cover it
-  with a test. At full coverage CRAP equals cyclomatic complexity, so the
-  threshold is a complexity ceiling. A value of 15 keeps parse tables with a
-  match of 10 to 14 branches, where splitting is not useful. The first exception
-  is winit and wgpu entry points: `ApplicationHandler`, `Gpu::new`,
-  `Gpu::present_frame`, `run`, and `run_tree_themed`. They need a real window,
-  an event loop, and a GPU, so nothing can cover them. Keep logic outside them
-  in testable functions. CRAP findings on the entry points themselves are not
-  debt. The second exception is dispatcher tables over enums: `Error::fmt` with
-  18 variants and `eval_expression` with 15 expression kinds. Their complexity
-  equals the number of variants and grows only with it. They live in the `allow`
-  list of `.cargo-crap.toml`, not under the threshold. Raising the threshold for
-  them would require a new raise with every variant. Allow entries are matched
-  by function name across the workspace, so `*::fmt` covers all `Display`
-  implementations. That is intended: each error message stays a table of
-  strings. Build scripts are measured with `--include-build-script`. Without the
-  flag cargo does not pass `RUSTFLAGS` to them, and `build.rs` appears in the
-  report with zero coverage although every build runs it.
+- Debtmap ranks complexity and technical debt. Use its entropy and repetition
+  signals to distinguish repetitive dispatcher tables from genuinely complex
+  logic. A finding becomes a tracker task, not an immediate side fix.
+- `clippy::cognitive_complexity` is a cheap readability lint. Configure its
+  threshold in `clippy.toml` with `cognitive-complexity-threshold`.
 - A surviving mutation is a test that passes on broken code. Kill it with a test
   or remove the test.
 - Look for duplication where a form repeats three times: parsers, codegen,

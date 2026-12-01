@@ -60,6 +60,7 @@ resolver = "3"
 members = ["crates/*", "examples/*"]
 
 [workspace.lints.clippy]
+cognitive_complexity = "warn"
 non_ascii_literal = "deny"
 
 [profile.dev]

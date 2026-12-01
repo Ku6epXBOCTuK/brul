@@ -40,11 +40,8 @@ jobs:
       - name: Install just
         run: cargo install just@1.46.0 --locked
 
-      - name: Install cargo-llvm-cov
-        run: cargo install cargo-llvm-cov@0.9.1 --locked
-
-      - name: Install cargo-crap
-        run: cargo install cargo-crap@0.9.0 --locked
+      - name: Install debtmap
+        run: cargo install debtmap@0.24.1 --locked
 
       - name: Install cargo-mutants
         run: cargo install cargo-mutants@27.1.0 --locked
@@ -56,12 +53,12 @@ jobs:
           $dir = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json | ForEach-Object target_directory
           "dir=$dir" >> $env:GITHUB_OUTPUT
 
-      - name: Coverage and CRAP
-        id: crap
+      - name: Debtmap
+        id: debtmap
         shell: pwsh
         continue-on-error: true
         run: |
-          just crap
+          just debtmap
 
       - name: Mutants
         id: mutants
@@ -82,7 +79,6 @@ jobs:
           name: debt-report
           if-no-files-found: warn
           path: |
-            ${{ steps.target.outputs.dir }}/lcov.info
             ${{ steps.target.outputs.dir }}/debt/
             ${{ steps.target.outputs.dir }}/mutants.out/
             ${{ steps.target.outputs.dir }}/phase.diff
@@ -92,6 +88,6 @@ jobs:
         shell: pwsh
         run: |
           $failed = $false
-          if ("${{ steps.crap.outcome }}" -eq "failure") { [Console]::Error.WriteLine("CRAP gate failed"); $failed = $true }
+          if ("${{ steps.debtmap.outcome }}" -eq "failure") { [Console]::Error.WriteLine("Debtmap gate failed"); $failed = $true }
           if ("${{ steps.mutants.outcome }}" -eq "failure") { [Console]::Error.WriteLine("Mutants gate failed"); $failed = $true }
           if ($failed) { exit 1 }

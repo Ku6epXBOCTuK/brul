@@ -53,8 +53,8 @@ check-linux:
 cov:
     cargo llvm-cov --workspace --lcov --output-path {{target_dir}}/lcov.info --include-build-script
 
-crap:
-    cargo run -p brul-debt -q -- crap --target-dir {{target_dir}}
+debtmap:
+    cargo run -p brul-debt -q -- debtmap --target-dir {{target_dir}}
 
 mutants base="main":
     cargo run -p brul-debt -q -- mutants --base {{base}} --target-dir {{target_dir}}

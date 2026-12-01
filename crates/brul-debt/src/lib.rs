@@ -8,7 +8,7 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
-    Crap,
+    Debtmap,
     Mutants,
 }
 
@@ -76,7 +76,7 @@ impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, Clone)]
-pub struct CrapConfig {
+pub struct DebtmapConfig {
     pub target_dir: PathBuf,
     pub output_dir: PathBuf,
 }
@@ -88,7 +88,7 @@ pub struct MutantsConfig {
     pub base: String,
 }
 
-pub fn run_crap(config: &CrapConfig) -> Result<StepReport> {
+pub fn run_debtmap(config: &DebtmapConfig) -> Result<StepReport> {
     fs::create_dir_all(&config.output_dir).map_err(|err| {
         Error::new(format!(
             "failed to create output dir {}: {err}",
@@ -96,36 +96,16 @@ pub fn run_crap(config: &CrapConfig) -> Result<StepReport> {
         ))
     })?;
 
-    let lcov = config.target_dir.join("lcov.info");
-    let cov_status = Command::new("cargo")
-        .args(["llvm-cov", "--workspace", "--lcov", "--output-path"])
-        .arg(&lcov)
-        .arg("--include-build-script")
-        .status()
-        .map_err(|err| Error::new(format!("failed to run cargo llvm-cov: {err}")))?;
-    if !cov_status.success() {
-        return Ok(StepReport {
-            mode: Mode::Crap,
-            status: Status::Failed,
-            detail: format!("cargo llvm-cov failed with {cov_status}"),
-            artifacts: existing_artifacts([lcov.as_path()]),
-        });
-    }
-
-    let json_report = config.output_dir.join("crap.json");
-    let md_report = config.output_dir.join("crap.md");
-    let json_status = cargo_crap(&lcov, &json_report, "json", true)?;
-    let md_status = cargo_crap(&lcov, &md_report, "markdown", false)?;
+    let json_report = config.output_dir.join("debtmap.json");
+    let md_report = config.output_dir.join("debtmap.md");
+    let json_status = debtmap_cmd(&json_report, "json", true)?;
+    let md_status = debtmap_cmd(&md_report, "markdown", false)?;
     if !md_status.success() {
         return Ok(StepReport {
-            mode: Mode::Crap,
+            mode: Mode::Debtmap,
             status: Status::Failed,
-            detail: format!("cargo crap markdown report failed with {md_status}"),
-            artifacts: existing_artifacts([
-                lcov.as_path(),
-                json_report.as_path(),
-                md_report.as_path(),
-            ]),
+            detail: format!("debtmap markdown report failed with {md_status}"),
+            artifacts: existing_artifacts([json_report.as_path(), md_report.as_path()]),
         });
     }
 
@@ -135,35 +115,28 @@ pub fn run_crap(config: &CrapConfig) -> Result<StepReport> {
         Status::Failed
     };
     let detail = if json_status.success() {
-        "CRAP gate passed".to_string()
+        "debtmap gate passed".to_string()
     } else {
-        format!("CRAP gate failed with {json_status}")
+        format!("debtmap gate failed with {json_status}")
     };
     Ok(StepReport {
-        mode: Mode::Crap,
+        mode: Mode::Debtmap,
         status,
         detail,
-        artifacts: existing_artifacts([lcov.as_path(), json_report.as_path(), md_report.as_path()]),
+        artifacts: existing_artifacts([json_report.as_path(), md_report.as_path()]),
     })
 }
 
-fn cargo_crap(
-    lcov: &Path,
-    output: &Path,
-    format: &str,
-    fail_above: bool,
-) -> Result<std::process::ExitStatus> {
-    let mut cmd = Command::new("cargo");
-    cmd.args(["crap", "--lcov"]).arg(lcov).args(["--workspace"]);
-    if fail_above {
-        cmd.arg("--fail-above");
+fn debtmap_cmd(output: &Path, format: &str, gate: bool) -> Result<std::process::ExitStatus> {
+    let mut cmd = Command::new("debtmap");
+    if gate {
+        cmd.args(["validate", ".", "--max-debt-density", "60"]);
+    } else {
+        cmd.args(["analyze", "."]);
     }
-    cmd.args(["--format"])
-        .arg(format)
-        .arg("--output")
-        .arg(output)
-        .status()
-        .map_err(|err| Error::new(format!("failed to run cargo crap: {err}")))
+    cmd.args(["-f", format, "-o"]).arg(output);
+    cmd.status()
+        .map_err(|err| Error::new(format!("failed to run debtmap: {err}")))
 }
 
 pub fn run_mutants(config: &MutantsConfig) -> Result<StepReport> {
@@ -280,7 +253,7 @@ pub fn render_summary_markdown(summary: &Summary) -> String {
 
 fn mode_name(mode: Mode) -> &'static str {
     match mode {
-        Mode::Crap => "crap",
+        Mode::Debtmap => "debtmap",
         Mode::Mutants => "mutants",
     }
 }
@@ -301,7 +274,7 @@ mod tests {
     fn summary_fails_when_any_step_fails() {
         let summary = Summary::from_steps(vec![
             StepReport {
-                mode: Mode::Crap,
+                mode: Mode::Debtmap,
                 status: Status::Passed,
                 detail: "ok".to_string(),
                 artifacts: Vec::new(),
@@ -319,7 +292,7 @@ mod tests {
     #[test]
     fn summary_passes_when_no_step_fails() {
         let summary = Summary::from_steps(vec![StepReport {
-            mode: Mode::Crap,
+            mode: Mode::Debtmap,
             status: Status::Passed,
             detail: "ok".to_string(),
             artifacts: Vec::new(),
@@ -330,14 +303,14 @@ mod tests {
     #[test]
     fn markdown_renders_status_and_artifacts() {
         let summary = Summary::from_steps(vec![StepReport {
-            mode: Mode::Crap,
+            mode: Mode::Debtmap,
             status: Status::Passed,
-            detail: "CRAP gate passed".to_string(),
-            artifacts: vec![PathBuf::from("target/debt/crap.json")],
+            detail: "debtmap gate passed".to_string(),
+            artifacts: vec![PathBuf::from("target/debt/debtmap.json")],
         }]);
         let md = render_summary_markdown(&summary);
-        assert!(md.contains("`crap`: `passed` - CRAP gate passed"));
-        assert!(md.contains("target/debt/crap.json"));
+        assert!(md.contains("`debtmap`: `passed` - debtmap gate passed"));
+        assert!(md.contains("target/debt/debtmap.json"));
         assert!(md.contains("**passed**"));
     }
 

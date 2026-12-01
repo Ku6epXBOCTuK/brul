@@ -4,8 +4,8 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 use brul_debt::{
-    CrapConfig, MutantsConfig, Status, StepReport, Summary, render_summary_markdown, run_crap,
-    run_mutants, write_summary,
+    DebtmapConfig, MutantsConfig, Status, StepReport, Summary, render_summary_markdown,
+    run_debtmap, run_mutants, write_summary,
 };
 
 #[derive(Parser)]
@@ -17,7 +17,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    Crap {
+    Debtmap {
         #[arg(long)]
         target_dir: Option<PathBuf>,
         #[arg(long)]
@@ -54,13 +54,13 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> brul_debt::Result<ExitCode> {
     let (target_dir, output_dir, steps) = match cli.command {
-        Command::Crap {
+        Command::Debtmap {
             target_dir: td,
             output_dir: od,
         } => {
             let target_dir = resolve_target_dir(td)?;
             let output_dir = resolve_output_dir(od, &target_dir);
-            let steps = vec![run_crap(&CrapConfig {
+            let steps = vec![run_debtmap(&DebtmapConfig {
                 target_dir: target_dir.clone(),
                 output_dir: output_dir.clone(),
             })?];
@@ -87,7 +87,7 @@ fn run(cli: Cli) -> brul_debt::Result<ExitCode> {
         } => {
             let target_dir = resolve_target_dir(td)?;
             let output_dir = resolve_output_dir(od, &target_dir);
-            let crap = run_crap(&CrapConfig {
+            let debtmap = run_debtmap(&DebtmapConfig {
                 target_dir: target_dir.clone(),
                 output_dir: output_dir.clone(),
             })?;
@@ -104,7 +104,7 @@ fn run(cli: Cli) -> brul_debt::Result<ExitCode> {
                     artifacts: Vec::new(),
                 },
             };
-            (target_dir, output_dir, vec![crap, mutants])
+            (target_dir, output_dir, vec![debtmap, mutants])
         }
     };
 
