@@ -1,0 +1,97 @@
+name: Debt
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Base ref for diff-based mutants
+        default: main
+        required: false
+        type: string
+      run_mutants:
+        description: Run diff-based mutants
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: debt-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  debt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - run: rustup show
+
+      - run: rustup component add llvm-tools-preview
+
+      - name: Install just
+        run: cargo install just@1.46.0 --locked
+
+      - name: Install cargo-llvm-cov
+        run: cargo install cargo-llvm-cov@0.9.1 --locked
+
+      - name: Install cargo-crap
+        run: cargo install cargo-crap@0.9.0 --locked
+
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants@27.1.0 --locked
+
+      - name: Resolve target dir
+        id: target
+        shell: pwsh
+        run: |
+          $dir = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json | ForEach-Object target_directory
+          "dir=$dir" >> $env:GITHUB_OUTPUT
+
+      - name: Coverage and CRAP
+        id: crap
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          just crap
+
+      - name: Mutants
+        id: mutants
+        if: github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.run_mutants)
+        shell: pwsh
+        continue-on-error: true
+        env:
+          BASE: ${{ github.event_name == 'workflow_dispatch' && inputs.base || 'main' }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          git fetch --no-tags origin $env:BASE
+          just mutants "origin/$env:BASE"
+
+      - name: Upload debt artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debt-report
+          if-no-files-found: warn
+          path: |
+            ${{ steps.target.outputs.dir }}/lcov.info
+            ${{ steps.target.outputs.dir }}/debt/
+            ${{ steps.target.outputs.dir }}/mutants.out/
+            ${{ steps.target.outputs.dir }}/phase.diff
+
+      - name: Fail if debt gates failed
+        if: always()
+        shell: pwsh
+        run: |
+          $failed = $false
+          if ("${{ steps.crap.outcome }}" -eq "failure") { [Console]::Error.WriteLine("CRAP gate failed"); $failed = $true }
+          if ("${{ steps.mutants.outcome }}" -eq "failure") { [Console]::Error.WriteLine("Mutants gate failed"); $failed = $true }
+          if ($failed) { exit 1 }

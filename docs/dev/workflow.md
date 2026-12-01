@@ -65,12 +65,24 @@ workaround does not replace the report, and the report names what was bypassed.
 
 Do not fix debt in passing. A side cleanup is a second sweep in one review.
 
-Recipes for measurements are in the [justfile](../../justfile):
+Debt gate orchestration lives in `crates/brul-debt`. The
+[justfile](../../justfile) provides thin wrappers:
 
 - `just cov` writes coverage to `target/lcov.info`.
-- `just crap` recomputes coverage and compares CRAP with the threshold of 15.
-- `just mutants` runs mutation testing on the diff from `main`.
-- `just debt` runs all of them.
+- `just crap` runs coverage and CRAP, fails when CRAP exceeds the threshold in
+  `.cargo-crap.toml`, and writes `target/debt/crap.json`, `target/debt/crap.md`,
+  and `summary.*`.
+- `just mutants [base]` runs mutation testing on the diff against `base` (`main`
+  by default). An empty diff is an error.
+- `just debt [base]` runs CRAP and diff-based mutants and writes
+  `target/debt/summary.json` and `target/debt/summary.md`.
+
+The Debt workflow (`.github/workflows/debt.yml`) runs on schedule and on manual
+dispatch. It installs pinned debt tools, runs the thin just wrappers, and
+publishes `lcov.info`, `target/debt/`, `mutants.out`, and `phase.diff` as
+artifacts. Manual dispatch can set the diff base and can skip mutants. Scheduled
+runs execute coverage and CRAP; diff-based mutants require a non-empty diff, so
+run them manually when you need the mutant gate.
 
 - CRAP ≥ 15 means a function is complex and weakly covered. Split it or cover it
   with a test. At full coverage CRAP equals cyclomatic complexity, so the

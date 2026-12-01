@@ -53,11 +53,11 @@ check-linux:
 cov:
     cargo llvm-cov --workspace --lcov --output-path {{target_dir}}/lcov.info --include-build-script
 
-crap: cov
-    cargo crap --lcov {{target_dir}}/lcov.info --workspace --threshold 15
+crap:
+    cargo run -p brul-debt -q -- crap --target-dir {{target_dir}}
 
-mutants:
-    git diff main > {{target_dir}}/phase.diff
-    cargo mutants --workspace -D {{target_dir}}/phase.diff
+mutants base="main":
+    cargo run -p brul-debt -q -- mutants --base {{base}} --target-dir {{target_dir}}
 
-debt: crap mutants
+debt base="main":
+    cargo run -p brul-debt -q -- all --base {{base}} --target-dir {{target_dir}}
