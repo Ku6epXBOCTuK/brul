@@ -113,11 +113,24 @@ The tree's `focusables()` applies the modal area. The `keyboard`, `pointer`, and
 `scroll` policies call `enter_modal_scope()`, send `dismiss` on Escape, and
 limit the wheel to the area. Focus is saved and restored when the layer hides.
 
-`Frame` draws the snapshot. It is an RGBA8 premultiplied CPU frame. A full frame
+`brul_gui::Frame` is the RGBA8 premultiplied CPU snapshot renderer. A full frame
 clears everything and walks the snapshot. A partial frame takes the bounding box
-of dirty nodes, clears it, and redraws intersecting nodes in walk order. The
-frame goes to the wgpu surface as one texture. There is no separate GPU pipeline
-for primitives and text. A size, DPI, or layout change produces a full frame.
+of dirty nodes, clears it, and redraws intersecting nodes in walk order. A size,
+DPI, or layout change produces a full frame.
+
+`brul-window` presents the snapshot through one of two backends. The backend is
+selected by `WindowSettings.backend` (`brul_window_config::Backend`). The
+backends are equal in use, not in capabilities. Each has its own trade-offs.
+
+- `Software` (default). It renders into `brul_gui::Frame` and presents the
+  pixels to the window surface. It starts fast. It is the default for historical
+  reasons: the first goal was an application that starts quickly.
+- `Gpu`. It renders the same snapshot through `brul-gpu` instance buffers, WGSL
+  shaders, and wgpu pipelines directly to the surface. It is faster after
+  startup.
+
+Both backends consume the same snapshot, atlas, and dirty state. Capability
+differences are backend properties, not different snapshot semantics.
 
 The snapshot is built once. A state, class, or hover change edits only the dirty
 node records in place. The vector and geometry stay as they are. A structural
@@ -194,13 +207,13 @@ The surface is created in `can_create_surfaces`. The alpha mode comes from
 surface capabilities in this order: PreMultiplied, PostMultiplied, Inherit,
 Auto. Frame latency is set to 1.
 
-`run` clears the background. `run_tree` draws the snapshot and hands the
-finished CPU frame to the surface. There is no separate GPU renderer for
-primitives.
+`run` clears the background. `run_tree` draws the snapshot through the selected
+backend. `Software` renders a CPU `Frame` and presents its pixels. `Gpu` renders
+through the GPU pipeline.
 
-The frame texture goes to the surface only when there is something to show:
-non-empty dirty after a rebuild, first display, a size change, or a lost frame.
-Waking the loop without changes copies no RGBA buffer and performs no blit.
+The backend presents only when there is something to show: non-empty dirty after
+a rebuild, first display, a size change, or a lost frame. A wake-up without
+changes does not render or present a frame.
 
 Each window creates its own `wgpu::Instance` and device. A shared context is a
 separate task.
