@@ -39,14 +39,6 @@ impl From<String> for KeyPress {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct CaretArea {
-    pub x: i32,
-    pub y: i32,
-    pub width: u32,
-    pub height: u32,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ImeKind {
     Enabled,
