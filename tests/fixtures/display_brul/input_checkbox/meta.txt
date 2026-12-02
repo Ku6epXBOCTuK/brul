@@ -1,4 +1,3 @@
-size 320x140
 theme dark
 shot base
 press 20 110

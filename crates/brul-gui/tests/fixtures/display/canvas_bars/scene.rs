@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use brul_gui::{
     CanvasPainter, CanvasSpec, Color, Dimension, LayoutStyle, Paint, PaintCommand, PaintCtx,
-    PaintRect, StyleSet, Widget, WidgetId, WidgetStyle, WidgetTree,
+    PaintRect, Size, StyleSet, Widget, WidgetId, WidgetStyle, WidgetTree,
 };
 
 use super::DisplayScene;
@@ -34,6 +34,13 @@ impl CanvasPainter for Bars {
 }
 
 impl DisplayScene for Scene {
+    fn size() -> Size {
+        Size {
+            width: 120,
+            height: 60,
+        }
+    }
+
     fn root() -> Widget {
         let canvas = Widget::canvas(CanvasSpec::new())
             .with_id(CANVAS)
@@ -48,9 +55,10 @@ impl DisplayScene for Scene {
                 border_radius: 4,
                 ..WidgetStyle::default()
             }));
+        let size = Self::size();
         Widget::column(vec![canvas]).with_layout(LayoutStyle {
-            width: Dimension::Px(120),
-            height: Dimension::Px(60),
+            width: Dimension::Px(size.width),
+            height: Dimension::Px(size.height),
             ..LayoutStyle::default()
         })
     }

@@ -1,5 +1,5 @@
 use brul_gui::{
-    Color, Dimension, LayoutStyle, Paint, StyleSet, StyleState, TextEngine, TextStyle,
+    Color, Dimension, LayoutStyle, Paint, Size, StyleSet, StyleState, TextEngine, TextStyle,
     TextStyleSet, Widget, WidgetId, WidgetStyle, WidgetStylePatch, WidgetTree,
 };
 
@@ -24,6 +24,13 @@ fn text() -> TextStyleSet {
 }
 
 impl DisplayScene for Scene {
+    fn size() -> Size {
+        Size {
+            width: 120,
+            height: 48,
+        }
+    }
+
     fn root() -> Widget {
         let button = Widget::row(vec![Widget::text_with_styles("OK", text())])
             .with_id(BUTTON)
@@ -72,7 +79,8 @@ impl DisplayScene for Scene {
                     },
                 ),
             );
-        Widget::column(vec![button]).with_layout(fixed(120, 48))
+        let size = Self::size();
+        Widget::column(vec![button]).with_layout(fixed(size.width, size.height))
     }
 
     fn prepare(_tree: &mut WidgetTree, _engine: &mut TextEngine) {}

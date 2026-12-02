@@ -1,4 +1,3 @@
-size 120x48
 shot base
 hover 30 12
 shot hover

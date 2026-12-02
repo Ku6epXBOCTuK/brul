@@ -1,4 +1,3 @@
-size 480x220
 theme dark
 shot open
 key Escape

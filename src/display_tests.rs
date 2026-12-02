@@ -4,7 +4,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use brul_display_test::{Action, Display, Meta};
-use brul_gui::{KeyModifiers, KeyPress, RawEvent, RawUiEvent};
+use brul_gui::{KeyModifiers, KeyPress, RawEvent, RawUiEvent, Size};
 use brul_window::WindowCommand;
 
 use crate::ui::AssemblyParts;
@@ -47,7 +47,13 @@ fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_pa
         .expect("generated component");
     let services = Services::default();
     let mut build = Build::new(services.clone());
-    let view = G::windows()[0].view;
+    let windows = G::windows();
+    let window = &windows[0];
+    let size = Size {
+        width: window.config.settings.width,
+        height: window.config.settings.height,
+    };
+    let view = window.view;
     let built = view(theme, &mut build, &component).expect("generated view");
     let BuildParts {
         queue,
@@ -76,10 +82,10 @@ fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_pa
     ui.dispatch(&[]).expect("dispatch");
     ui.settle().expect("settle");
 
-    let mut display = Display::new(meta.size);
+    let mut display = Display::new(size);
     ui.tree
         .borrow_mut()
-        .layout(display.engine_mut(), meta.size, 1.0)
+        .layout(display.engine_mut(), size, 1.0)
         .expect("layout");
 
     for action in &meta.actions {
@@ -196,4 +202,29 @@ display_cases! {
     button_light,
     input_checkbox,
     card_dialog_tooltip,
+}
+
+#[test]
+fn display_meta_has_no_size_line() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for dir in [
+        "tests/fixtures/display_brul",
+        "crates/brul-gui/tests/fixtures/display",
+    ] {
+        for entry in std::fs::read_dir(root.join(dir)).expect("display fixture dir") {
+            let entry = entry.expect("display fixture entry");
+            let meta = entry.path().join("meta.txt");
+            if !meta.is_file() {
+                continue;
+            }
+            let source = std::fs::read_to_string(&meta).expect("meta");
+            assert!(
+                !source
+                    .lines()
+                    .any(|line| { line.split_whitespace().next() == Some("size") }),
+                "{}: size must come from the fixture owner, not meta.txt",
+                meta.display()
+            );
+        }
+    }
 }

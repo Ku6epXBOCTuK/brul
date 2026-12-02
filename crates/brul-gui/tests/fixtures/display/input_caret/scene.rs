@@ -1,6 +1,6 @@
 use brul_gui::{
-    Color, Dimension, LayoutStyle, Paint, StyleSet, TextEngine, TextStyle, TextStyleSet, Widget,
-    WidgetId, WidgetStyle, WidgetTree,
+    Color, Dimension, LayoutStyle, Paint, Size, StyleSet, TextEngine, TextStyle, TextStyleSet,
+    Widget, WidgetId, WidgetStyle, WidgetTree,
 };
 
 use super::DisplayScene;
@@ -24,6 +24,13 @@ fn text() -> TextStyleSet {
 }
 
 impl DisplayScene for Scene {
+    fn size() -> Size {
+        Size {
+            width: 120,
+            height: 48,
+        }
+    }
+
     fn root() -> Widget {
         let input = Widget::input("ab")
             .with_id(INPUT)
@@ -35,7 +42,8 @@ impl DisplayScene for Scene {
                 border_radius: 2,
                 ..WidgetStyle::default()
             }));
-        Widget::column(vec![input]).with_layout(fixed(120, 48))
+        let size = Self::size();
+        Widget::column(vec![input]).with_layout(fixed(size.width, size.height))
     }
 
     fn prepare(_tree: &mut WidgetTree, _engine: &mut TextEngine) {}

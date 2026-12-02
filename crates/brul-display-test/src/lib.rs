@@ -12,6 +12,8 @@ const FONT: &[u8] = include_bytes!("../fixtures/font/FiraMono-Medium.ttf");
 pub trait DisplayScene {
     fn root() -> Widget;
 
+    fn size() -> Size;
+
     fn prepare(_tree: &mut WidgetTree, _engine: &mut TextEngine) {}
 }
 
@@ -31,14 +33,12 @@ pub enum Action {
 
 #[derive(Debug)]
 pub struct Meta {
-    pub size: Size,
     pub theme: Option<String>,
     pub actions: Vec<Action>,
 }
 
 impl Meta {
     pub fn parse(source: &str) -> Result<Self, String> {
-        let mut size = None;
         let mut theme = None;
         let mut actions = Vec::new();
         for (index, line) in source.lines().enumerate() {
@@ -49,17 +49,6 @@ impl Meta {
             let mut parts = line.split_whitespace();
             let verb = parts.next().expect("non-empty line");
             let action = match verb {
-                "size" => {
-                    let value = parts.next().ok_or_else(|| missing(index, verb))?;
-                    let (width, height) = value
-                        .split_once('x')
-                        .ok_or_else(|| format!("line {}: expected WxH, got {value}", index + 1))?;
-                    size = Some(Size {
-                        width: width.parse().map_err(|_| number(index, width))?,
-                        height: height.parse().map_err(|_| number(index, height))?,
-                    });
-                    continue;
-                }
                 "theme" => {
                     theme = Some(parts.next().ok_or_else(|| missing(index, verb))?.to_owned());
                     continue;
@@ -111,12 +100,7 @@ impl Meta {
             }
             actions.push(action);
         }
-        let size = size.ok_or_else(|| "no size line".to_owned())?;
-        Ok(Self {
-            size,
-            theme,
-            actions,
-        })
+        Ok(Self { theme, actions })
     }
 }
 
@@ -244,10 +228,11 @@ impl Display {
 
 pub fn run<S: DisplayScene>(name: &str, meta: &str, expected: &[u8], expected_path: &str) {
     let meta = Meta::parse(meta).unwrap_or_else(|error| panic!("{name}: {error}"));
-    let mut display = Display::new(meta.size);
+    let size = S::size();
+    let mut display = Display::new(size);
     let mut tree = WidgetTree::new(S::root());
     S::prepare(&mut tree, display.engine_mut());
-    tree.layout(display.engine_mut(), meta.size, 1.0)
+    tree.layout(display.engine_mut(), size, 1.0)
         .expect("layout");
 
     for action in &meta.actions {
@@ -312,19 +297,19 @@ mod tests {
 
     #[test]
     fn meta_rejects_an_unknown_action() {
-        let error = Meta::parse("size 8x8\nteleport 1 2\n").expect_err("unknown action");
-        assert_eq!(error, "line 2: unknown action teleport");
+        let error = Meta::parse("teleport 1 2\n").expect_err("unknown action");
+        assert_eq!(error, "line 1: unknown action teleport");
     }
 
     #[test]
-    fn meta_requires_a_size() {
-        let error = Meta::parse("shot base\n").expect_err("missing size");
-        assert_eq!(error, "no size line");
+    fn meta_rejects_a_size_line() {
+        let error = Meta::parse("size 8x8\nshot base\n").expect_err("size action");
+        assert_eq!(error, "line 1: unknown action size");
     }
 
     #[test]
     fn meta_keeps_the_theme() {
-        let meta = Meta::parse("size 8x8\ntheme light\nshot base\n").expect("meta");
+        let meta = Meta::parse("theme light\nshot base\n").expect("meta");
         assert_eq!(meta.theme.as_deref(), Some("light"));
     }
 
