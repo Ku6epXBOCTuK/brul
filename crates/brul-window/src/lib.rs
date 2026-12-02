@@ -41,7 +41,8 @@ pub use brul_window_config::{Backend, UnknownBackend, WindowPosition, WindowSett
 pub use platform::{
     NoopPlatformBackendFactory, PlatformBackendFactory, PlatformCause, PlatformError,
     PlatformMessageHandler, PlatformResult, PlatformSpec, PlatformViewBackend, PlatformViewBounds,
-    PlatformWindow,
+    PlatformViewDriver, PlatformViewState, PlatformViewTarget, PlatformWindow,
+    StatefulPlatformBackend,
 };
 pub use window::{
     ColorScheme, ScopedCommand, TimerCommand, Waker, WindowCommand, WindowConfig, WindowError,

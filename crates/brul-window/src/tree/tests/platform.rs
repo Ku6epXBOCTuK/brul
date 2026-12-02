@@ -1,4 +1,5 @@
 use super::*;
+
 struct RecordingPlatform {
     calls: Rc<RefCell<Vec<String>>>,
 }
@@ -10,60 +11,35 @@ impl RecordingPlatform {
 }
 
 impl PlatformViewBackend for RecordingPlatform {
-    fn create(
+    fn apply(
         &mut self,
-        id: PlatformViewId,
-        source: &str,
-        bounds: PlatformViewBounds,
+        targets: &[crate::platform::PlatformViewTarget<'_>],
         scale: f64,
     ) -> PlatformResult {
-        self.push(format!(
-            "create {} {} {},{},{}x{} @{}",
-            id.state_id().path(),
-            source,
-            bounds.x,
-            bounds.y,
-            bounds.width,
-            bounds.height,
-            scale as u32
-        ));
+        for target in targets {
+            self.push(format!(
+                "view {} {} {},{},{}x{} visible={} @{}",
+                target.id.state_id().path(),
+                target.source,
+                target.bounds.x,
+                target.bounds.y,
+                target.bounds.width,
+                target.bounds.height,
+                target.visible,
+                scale as u32
+            ));
+        }
+        if targets.is_empty() {
+            self.push(format!("apply empty @{}", scale as u32));
+        }
         Ok(())
     }
-    fn set_bounds(
-        &mut self,
-        id: PlatformViewId,
-        bounds: PlatformViewBounds,
-        scale: f64,
-    ) -> PlatformResult {
-        self.push(format!(
-            "bounds {} {},{},{}x{} @{}",
-            id.state_id().path(),
-            bounds.x,
-            bounds.y,
-            bounds.width,
-            bounds.height,
-            scale as u32
-        ));
-        Ok(())
-    }
-    fn set_source(&mut self, id: PlatformViewId, source: &str) -> PlatformResult {
-        self.push(format!("source {} {}", id.state_id().path(), source));
-        Ok(())
-    }
-    fn set_visible(&mut self, id: PlatformViewId, visible: bool) -> PlatformResult {
-        self.push(format!("visible {} {visible}", id.state_id().path()));
-        Ok(())
-    }
-    fn focus(&mut self, id: PlatformViewId) -> PlatformResult {
-        self.push(format!("focus {}", id.state_id().path()));
-        Ok(())
-    }
-    fn blur(&mut self) -> PlatformResult {
-        self.push("blur".to_owned());
-        Ok(())
-    }
-    fn remove(&mut self, id: PlatformViewId) -> PlatformResult {
-        self.push(format!("remove {}", id.state_id().path()));
+
+    fn set_focus(&mut self, id: Option<PlatformViewId>) -> PlatformResult {
+        match id {
+            Some(id) => self.push(format!("focus {}", id.state_id().path())),
+            None => self.push("blur".to_owned()),
+        }
         Ok(())
     }
 }
@@ -77,31 +53,11 @@ impl FailingPlatform {
 }
 
 impl PlatformViewBackend for FailingPlatform {
-    fn create(
-        &mut self,
-        _: PlatformViewId,
-        _: &str,
-        _: PlatformViewBounds,
-        _: f64,
-    ) -> PlatformResult {
+    fn apply(&mut self, _: &[crate::platform::PlatformViewTarget<'_>], _: f64) -> PlatformResult {
         Err(Self::error())
     }
-    fn set_bounds(&mut self, _: PlatformViewId, _: PlatformViewBounds, _: f64) -> PlatformResult {
-        Err(Self::error())
-    }
-    fn set_source(&mut self, _: PlatformViewId, _: &str) -> PlatformResult {
-        Err(Self::error())
-    }
-    fn set_visible(&mut self, _: PlatformViewId, _: bool) -> PlatformResult {
-        Err(Self::error())
-    }
-    fn focus(&mut self, _: PlatformViewId) -> PlatformResult {
-        Err(Self::error())
-    }
-    fn blur(&mut self) -> PlatformResult {
-        Err(Self::error())
-    }
-    fn remove(&mut self, _: PlatformViewId) -> PlatformResult {
+
+    fn set_focus(&mut self, _: Option<PlatformViewId>) -> PlatformResult {
         Err(Self::error())
     }
 }
@@ -109,32 +65,15 @@ impl PlatformViewBackend for FailingPlatform {
 struct FailingBlur;
 
 impl PlatformViewBackend for FailingBlur {
-    fn create(
-        &mut self,
-        _: PlatformViewId,
-        _: &str,
-        _: PlatformViewBounds,
-        _: f64,
-    ) -> PlatformResult {
+    fn apply(&mut self, _: &[crate::platform::PlatformViewTarget<'_>], _: f64) -> PlatformResult {
         Ok(())
     }
-    fn set_bounds(&mut self, _: PlatformViewId, _: PlatformViewBounds, _: f64) -> PlatformResult {
-        Ok(())
-    }
-    fn set_source(&mut self, _: PlatformViewId, _: &str) -> PlatformResult {
-        Ok(())
-    }
-    fn set_visible(&mut self, _: PlatformViewId, _: bool) -> PlatformResult {
-        Ok(())
-    }
-    fn focus(&mut self, _: PlatformViewId) -> PlatformResult {
-        Ok(())
-    }
-    fn blur(&mut self) -> PlatformResult {
-        Err(FailingPlatform::error())
-    }
-    fn remove(&mut self, _: PlatformViewId) -> PlatformResult {
-        Ok(())
+
+    fn set_focus(&mut self, id: Option<PlatformViewId>) -> PlatformResult {
+        match id {
+            Some(_) => Ok(()),
+            None => Err(FailingPlatform::error()),
+        }
     }
 }
 
@@ -189,7 +128,7 @@ fn platform_views_follow_the_snapshot_geometry() {
     assert!(
         calls
             .borrow()
-            .contains(&"create view about:blank 0,0,4x2 @1".to_owned()),
+            .contains(&"view view about:blank 0,0,4x2 visible=true @1".to_owned()),
         "{calls:?}"
     );
 }
@@ -254,7 +193,7 @@ fn a_focused_platform_view_swallows_keyboard_input() {
 }
 
 #[test]
-fn a_failed_create_reaches_the_app() {
+fn a_failed_apply_reaches_the_app() {
     let (mut app, surface, _) = platform_app();
     app.set_platform_backend(Box::new(FailingPlatform));
 

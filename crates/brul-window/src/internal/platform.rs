@@ -56,25 +56,195 @@ pub struct PlatformViewBounds {
     pub height: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlatformViewTarget<'a> {
+    pub id: PlatformViewId,
+    pub source: &'a str,
+    pub bounds: PlatformViewBounds,
+    pub visible: bool,
+}
+
 pub trait PlatformViewBackend {
-    fn create(
-        &mut self,
-        id: PlatformViewId,
-        source: &str,
-        bounds: PlatformViewBounds,
-        scale: f64,
-    ) -> PlatformResult;
+    fn apply(&mut self, targets: &[PlatformViewTarget<'_>], scale: f64) -> PlatformResult;
+    fn set_focus(&mut self, id: Option<PlatformViewId>) -> PlatformResult;
+}
+
+pub trait PlatformViewDriver {
+    fn create(&mut self, target: &PlatformViewTarget<'_>, scale: f64) -> PlatformResult;
+    fn set_source(&mut self, id: PlatformViewId, source: &str) -> PlatformResult;
     fn set_bounds(
         &mut self,
         id: PlatformViewId,
         bounds: PlatformViewBounds,
         scale: f64,
     ) -> PlatformResult;
-    fn set_source(&mut self, id: PlatformViewId, source: &str) -> PlatformResult;
     fn set_visible(&mut self, id: PlatformViewId, visible: bool) -> PlatformResult;
+    fn remove(&mut self, id: PlatformViewId) -> PlatformResult;
     fn focus(&mut self, id: PlatformViewId) -> PlatformResult;
     fn blur(&mut self) -> PlatformResult;
-    fn remove(&mut self, id: PlatformViewId) -> PlatformResult;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Entry {
+    source: String,
+    bounds: PlatformViewBounds,
+    scale_bits: u64,
+    visible: bool,
+}
+
+impl Entry {
+    fn from_target(target: &PlatformViewTarget<'_>, scale: f64) -> Self {
+        Self {
+            source: target.source.to_owned(),
+            bounds: target.bounds,
+            scale_bits: scale.to_bits(),
+            visible: target.visible,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct PlatformViewState {
+    entries: HashMap<PlatformViewId, Entry>,
+    focused: Option<PlatformViewId>,
+}
+
+impl PlatformViewState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn contains(&self, id: PlatformViewId) -> bool {
+        self.entries.contains_key(&id)
+    }
+
+    pub fn focused(&self) -> Option<PlatformViewId> {
+        self.focused
+    }
+
+    pub fn reconcile(
+        &mut self,
+        targets: &[PlatformViewTarget<'_>],
+        scale: f64,
+        driver: &mut impl PlatformViewDriver,
+    ) -> PlatformResult {
+        let current: HashSet<PlatformViewId> = targets.iter().map(|target| target.id).collect();
+        let removed = self
+            .entries
+            .keys()
+            .copied()
+            .filter(|id| !current.contains(id))
+            .collect::<Vec<_>>();
+        for id in removed {
+            if self.focused == Some(id) {
+                driver.blur()?;
+                self.focused = None;
+            }
+            driver.remove(id)?;
+            self.entries.remove(&id);
+        }
+
+        for target in targets {
+            match self.entries.get(&target.id) {
+                Some(entry) => {
+                    if entry.source != target.source {
+                        driver.set_source(target.id, target.source)?;
+                        self.entries
+                            .get_mut(&target.id)
+                            .expect("entry exists")
+                            .source = target.source.to_owned();
+                    }
+                    let entry = self.entries.get(&target.id).expect("entry exists");
+                    if entry.bounds != target.bounds || entry.scale_bits != scale.to_bits() {
+                        driver.set_bounds(target.id, target.bounds, scale)?;
+                        let entry = self.entries.get_mut(&target.id).expect("entry exists");
+                        entry.bounds = target.bounds;
+                        entry.scale_bits = scale.to_bits();
+                    }
+                    let entry = self.entries.get(&target.id).expect("entry exists");
+                    if entry.visible != target.visible {
+                        driver.set_visible(target.id, target.visible)?;
+                        self.entries
+                            .get_mut(&target.id)
+                            .expect("entry exists")
+                            .visible = target.visible;
+                    }
+                }
+                None => {
+                    driver.create(target, scale)?;
+                    if !target.visible {
+                        driver.set_visible(target.id, false)?;
+                    }
+                    self.entries
+                        .insert(target.id, Entry::from_target(target, scale));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_focus(
+        &mut self,
+        id: Option<PlatformViewId>,
+        driver: &mut impl PlatformViewDriver,
+    ) -> PlatformResult {
+        match id {
+            Some(id) => {
+                if !self.entries.contains_key(&id) {
+                    return Err(PlatformError::Missing(id));
+                }
+                if self.focused == Some(id) {
+                    return Ok(());
+                }
+                driver.focus(id)?;
+                self.focused = Some(id);
+                Ok(())
+            }
+            None => {
+                if self.focused.is_some() {
+                    driver.blur()?;
+                    self.focused = None;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+pub struct StatefulPlatformBackend<D> {
+    state: PlatformViewState,
+    driver: D,
+}
+
+impl<D> StatefulPlatformBackend<D> {
+    pub fn new(driver: D) -> Self {
+        Self {
+            state: PlatformViewState::new(),
+            driver,
+        }
+    }
+
+    pub fn state(&self) -> &PlatformViewState {
+        &self.state
+    }
+
+    pub fn driver(&self) -> &D {
+        &self.driver
+    }
+
+    pub fn driver_mut(&mut self) -> &mut D {
+        &mut self.driver
+    }
+}
+
+impl<D: PlatformViewDriver> PlatformViewBackend for StatefulPlatformBackend<D> {
+    fn apply(&mut self, targets: &[PlatformViewTarget<'_>], scale: f64) -> PlatformResult {
+        self.state.reconcile(targets, scale, &mut self.driver)
+    }
+
+    fn set_focus(&mut self, id: Option<PlatformViewId>) -> PlatformResult {
+        self.state.set_focus(id, &mut self.driver)
+    }
 }
 
 pub type PlatformMessageHandler = Arc<dyn Fn(PlatformViewId, String) + Send + Sync + 'static>;
@@ -107,6 +277,24 @@ pub trait PlatformBackendFactory {
     ) -> PlatformResult<Box<dyn PlatformViewBackend>>;
 }
 
+#[derive(Clone)]
+pub struct PlatformSpec {
+    pub factory: Arc<dyn PlatformBackendFactory>,
+    pub messages: PlatformMessageHandler,
+}
+
+struct NoopBackend;
+
+impl PlatformViewBackend for NoopBackend {
+    fn apply(&mut self, _: &[PlatformViewTarget<'_>], _: f64) -> PlatformResult {
+        Ok(())
+    }
+
+    fn set_focus(&mut self, _: Option<PlatformViewId>) -> PlatformResult {
+        Ok(())
+    }
+}
+
 pub struct NoopPlatformBackendFactory;
 
 impl PlatformBackendFactory for NoopPlatformBackendFactory {
@@ -119,56 +307,8 @@ impl PlatformBackendFactory for NoopPlatformBackendFactory {
     }
 }
 
-#[derive(Clone)]
-pub struct PlatformSpec {
-    pub factory: Arc<dyn PlatformBackendFactory>,
-    pub messages: PlatformMessageHandler,
-}
-
-struct NoopBackend;
-
-impl PlatformViewBackend for NoopBackend {
-    fn create(
-        &mut self,
-        _: PlatformViewId,
-        _: &str,
-        _: PlatformViewBounds,
-        _: f64,
-    ) -> PlatformResult {
-        Ok(())
-    }
-    fn set_bounds(&mut self, _: PlatformViewId, _: PlatformViewBounds, _: f64) -> PlatformResult {
-        Ok(())
-    }
-    fn set_source(&mut self, _: PlatformViewId, _: &str) -> PlatformResult {
-        Ok(())
-    }
-    fn set_visible(&mut self, _: PlatformViewId, _: bool) -> PlatformResult {
-        Ok(())
-    }
-    fn focus(&mut self, _: PlatformViewId) -> PlatformResult {
-        Ok(())
-    }
-    fn blur(&mut self) -> PlatformResult {
-        Ok(())
-    }
-    fn remove(&mut self, _: PlatformViewId) -> PlatformResult {
-        Ok(())
-    }
-}
-
-#[derive(Clone)]
-struct Entry {
-    source: String,
-    bounds: PlatformViewBounds,
-    scale: f64,
-    visible: bool,
-}
-
 pub(crate) struct PlatformViews {
     backend: Box<dyn PlatformViewBackend>,
-    views: HashMap<PlatformViewId, Entry>,
-    focused: Option<PlatformViewId>,
 }
 
 impl Default for PlatformViews {
@@ -179,34 +319,15 @@ impl Default for PlatformViews {
 
 impl PlatformViews {
     pub(crate) fn new(backend: Box<dyn PlatformViewBackend>) -> Self {
-        Self {
-            backend,
-            views: HashMap::new(),
-            focused: None,
-        }
+        Self { backend }
     }
 
     pub(crate) fn set_backend(&mut self, backend: Box<dyn PlatformViewBackend>) {
-        self.views.clear();
-        self.focused = None;
         self.backend = backend;
     }
 
-    pub(crate) fn focus(&mut self, id: PlatformViewId) -> PlatformResult {
-        if self.focused == Some(id) {
-            return Ok(());
-        }
-        self.backend.focus(id)?;
-        self.focused = Some(id);
-        Ok(())
-    }
-
-    pub(crate) fn blur(&mut self) -> PlatformResult {
-        if self.focused.is_some() {
-            self.backend.blur()?;
-            self.focused = None;
-        }
-        Ok(())
+    pub(crate) fn set_focus(&mut self, id: Option<PlatformViewId>) -> PlatformResult {
+        self.backend.set_focus(id)
     }
 
     pub(crate) fn sync(
@@ -214,70 +335,27 @@ impl PlatformViews {
         snapshot: &WidgetSnapshot,
         scale: f64,
     ) -> Result<(), WindowError> {
-        let fresh: Vec<(PlatformViewId, String, PlatformViewBounds, bool)> = snapshot
+        let targets = snapshot
             .nodes
             .iter()
             .filter(|node| node.kind == WidgetKind::PlatformView)
             .filter_map(|node| {
                 let spec = node.platform_view.as_ref()?;
-                Some((
-                    spec.id,
-                    spec.source.clone(),
-                    PlatformViewBounds {
-                        x: node.x,
-                        y: node.y,
-                        width: node.width,
-                        height: node.height,
-                    },
-                    node.state.visible,
-                ))
+                let bounds = PlatformViewBounds {
+                    x: node.x,
+                    y: node.y,
+                    width: node.width,
+                    height: node.height,
+                };
+                Some(PlatformViewTarget {
+                    id: spec.id,
+                    source: spec.source.as_str(),
+                    bounds,
+                    visible: node.state.visible && bounds.width > 0 && bounds.height > 0,
+                })
             })
-            .collect();
-        let current: HashSet<PlatformViewId> = fresh.iter().map(|view| view.0).collect();
-        for id in self.views.keys().copied().collect::<Vec<_>>() {
-            if !current.contains(&id) {
-                if self.focused == Some(id) {
-                    self.blur()?;
-                }
-                self.backend.remove(id)?;
-                self.views.remove(&id);
-            }
-        }
-        for (id, source, bounds, wanted) in fresh {
-            let visible = wanted && bounds.width > 0 && bounds.height > 0;
-            match self.views.get_mut(&id) {
-                Some(entry) => {
-                    if entry.source != source {
-                        self.backend.set_source(id, &source)?;
-                        entry.source = source;
-                    }
-                    if entry.bounds != bounds || entry.scale != scale {
-                        self.backend.set_bounds(id, bounds, scale)?;
-                        entry.bounds = bounds;
-                        entry.scale = scale;
-                    }
-                    if entry.visible != visible {
-                        self.backend.set_visible(id, visible)?;
-                        entry.visible = visible;
-                    }
-                }
-                None => {
-                    self.backend.create(id, &source, bounds, scale)?;
-                    if !visible {
-                        self.backend.set_visible(id, false)?;
-                    }
-                    self.views.insert(
-                        id,
-                        Entry {
-                            source,
-                            bounds,
-                            scale,
-                            visible,
-                        },
-                    );
-                }
-            }
-        }
+            .collect::<Vec<_>>();
+        self.backend.apply(&targets, scale)?;
         Ok(())
     }
 }
@@ -293,64 +371,36 @@ mod tests {
 
     #[derive(Clone, Debug, PartialEq)]
     enum Call {
-        Create(PlatformViewId, String, PlatformViewBounds, u32),
-        Bounds(PlatformViewId, PlatformViewBounds, u32),
-        Source(PlatformViewId, String),
-        Visible(PlatformViewId, bool),
-        Focus(PlatformViewId),
-        Blur,
-        Remove(PlatformViewId),
+        Apply(Vec<(PlatformViewId, String, PlatformViewBounds, bool)>, u32),
+        Focus(Option<PlatformViewId>),
     }
 
     #[derive(Default)]
-    struct Recorder {
+    struct RecordingBackend {
         calls: Rc<RefCell<Vec<Call>>>,
     }
 
-    impl Recorder {
-        fn push(&self, call: Call) {
-            self.calls.borrow_mut().push(call);
+    impl PlatformViewBackend for RecordingBackend {
+        fn apply(&mut self, targets: &[PlatformViewTarget<'_>], scale: f64) -> PlatformResult {
+            self.calls.borrow_mut().push(Call::Apply(
+                targets
+                    .iter()
+                    .map(|target| {
+                        (
+                            target.id,
+                            target.source.to_owned(),
+                            target.bounds,
+                            target.visible,
+                        )
+                    })
+                    .collect(),
+                scale as u32,
+            ));
+            Ok(())
         }
-    }
 
-    impl PlatformViewBackend for Recorder {
-        fn create(
-            &mut self,
-            id: PlatformViewId,
-            source: &str,
-            bounds: PlatformViewBounds,
-            scale: f64,
-        ) -> PlatformResult {
-            self.push(Call::Create(id, source.to_owned(), bounds, scale as u32));
-            Ok(())
-        }
-        fn set_bounds(
-            &mut self,
-            id: PlatformViewId,
-            bounds: PlatformViewBounds,
-            scale: f64,
-        ) -> PlatformResult {
-            self.push(Call::Bounds(id, bounds, scale as u32));
-            Ok(())
-        }
-        fn set_source(&mut self, id: PlatformViewId, source: &str) -> PlatformResult {
-            self.push(Call::Source(id, source.to_owned()));
-            Ok(())
-        }
-        fn set_visible(&mut self, id: PlatformViewId, visible: bool) -> PlatformResult {
-            self.push(Call::Visible(id, visible));
-            Ok(())
-        }
-        fn focus(&mut self, id: PlatformViewId) -> PlatformResult {
-            self.push(Call::Focus(id));
-            Ok(())
-        }
-        fn blur(&mut self) -> PlatformResult {
-            self.push(Call::Blur);
-            Ok(())
-        }
-        fn remove(&mut self, id: PlatformViewId) -> PlatformResult {
-            self.push(Call::Remove(id));
+        fn set_focus(&mut self, id: Option<PlatformViewId>) -> PlatformResult {
+            self.calls.borrow_mut().push(Call::Focus(id));
             Ok(())
         }
     }
@@ -377,37 +427,214 @@ mod tests {
         tree.snapshot().expect("snapshot").clone()
     }
 
-    fn empty_snapshot() -> WidgetSnapshot {
-        let mut engine = TextEngine::new();
-        let mut tree = WidgetTree::new(Widget::text(""));
-        tree.layout(
-            &mut engine,
-            Size {
-                width: 40,
-                height: 40,
-            },
-            2.0,
-        )
-        .expect("layout");
-        tree.snapshot().expect("snapshot").clone()
-    }
-
     #[test]
-    fn a_platform_view_is_created_from_the_snapshot() {
+    fn sync_passes_the_full_desired_set() {
         let calls = Rc::new(RefCell::new(Vec::new()));
-        let mut views = PlatformViews::new(Box::new(Recorder {
+        let mut views = PlatformViews::new(Box::new(RecordingBackend {
             calls: Rc::clone(&calls),
         }));
         views.sync(&snapshot("about:blank", 10), 2.0).expect("sync");
+        views.sync(&snapshot("about:blank", 12), 2.0).expect("sync");
+        let calls = calls.borrow();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(
+            calls[1],
+            Call::Apply(
+                vec![(
+                    PlatformViewId::new(StateId::source("test", "view")),
+                    "about:blank".to_owned(),
+                    PlatformViewBounds {
+                        x: 0,
+                        y: 0,
+                        width: 12,
+                        height: 8,
+                    },
+                    true,
+                )],
+                2,
+            )
+        );
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    enum DriverCall {
+        Create(PlatformViewId, String),
+        Bounds(PlatformViewId, PlatformViewBounds, u32),
+        Source(PlatformViewId, String),
+        Visible(PlatformViewId, bool),
+        Focus(PlatformViewId),
+        Blur,
+        Remove(PlatformViewId),
+    }
+
+    #[derive(Default)]
+    struct RecordingDriver {
+        calls: Rc<RefCell<Vec<DriverCall>>>,
+        fail: Rc<RefCell<Option<DriverCall>>>,
+    }
+
+    impl RecordingDriver {
+        fn check(&self, call: &DriverCall) -> PlatformResult {
+            let fail = self.fail.borrow();
+            if fail.as_ref() == Some(call) {
+                return Err(PlatformError::op("test", std::io::Error::other("boom")));
+            }
+            Ok(())
+        }
+    }
+
+    impl PlatformViewDriver for RecordingDriver {
+        fn create(&mut self, target: &PlatformViewTarget<'_>, _: f64) -> PlatformResult {
+            let call = DriverCall::Create(target.id, target.source.to_owned());
+            self.check(&call)?;
+            self.calls.borrow_mut().push(call);
+            Ok(())
+        }
+        fn set_bounds(
+            &mut self,
+            id: PlatformViewId,
+            bounds: PlatformViewBounds,
+            scale: f64,
+        ) -> PlatformResult {
+            let call = DriverCall::Bounds(id, bounds, scale as u32);
+            self.check(&call)?;
+            self.calls.borrow_mut().push(call);
+            Ok(())
+        }
+        fn set_source(&mut self, id: PlatformViewId, source: &str) -> PlatformResult {
+            let call = DriverCall::Source(id, source.to_owned());
+            self.check(&call)?;
+            self.calls.borrow_mut().push(call);
+            Ok(())
+        }
+        fn set_visible(&mut self, id: PlatformViewId, visible: bool) -> PlatformResult {
+            let call = DriverCall::Visible(id, visible);
+            self.check(&call)?;
+            self.calls.borrow_mut().push(call);
+            Ok(())
+        }
+        fn focus(&mut self, id: PlatformViewId) -> PlatformResult {
+            let call = DriverCall::Focus(id);
+            self.check(&call)?;
+            self.calls.borrow_mut().push(call);
+            Ok(())
+        }
+        fn blur(&mut self) -> PlatformResult {
+            let call = DriverCall::Blur;
+            self.check(&call)?;
+            self.calls.borrow_mut().push(call);
+            Ok(())
+        }
+        fn remove(&mut self, id: PlatformViewId) -> PlatformResult {
+            let call = DriverCall::Remove(id);
+            self.check(&call)?;
+            self.calls.borrow_mut().push(call);
+            Ok(())
+        }
+    }
+
+    fn target(
+        id: PlatformViewId,
+        source: &str,
+        width: u32,
+        visible: bool,
+    ) -> PlatformViewTarget<'_> {
+        PlatformViewTarget {
+            id,
+            source,
+            bounds: PlatformViewBounds {
+                x: 0,
+                y: 0,
+                width,
+                height: 8,
+            },
+            visible,
+        }
+    }
+
+    #[test]
+    fn stateful_backend_reconciles_create_update_and_remove() {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let fail = Rc::new(RefCell::new(None));
+        let mut backend = StatefulPlatformBackend::new(RecordingDriver {
+            calls: Rc::clone(&calls),
+            fail,
+        });
+        let id = PlatformViewId::new(StateId::source("test", "view"));
+        backend
+            .apply(&[target(id, "about:blank", 10, true)], 2.0)
+            .expect("create");
+        backend
+            .apply(&[target(id, "about:blank", 10, true)], 2.0)
+            .expect("no-op");
+        backend
+            .apply(&[target(id, "about:blank", 12, true)], 2.0)
+            .expect("bounds");
+        backend
+            .apply(&[target(id, "other", 12, true)], 2.0)
+            .expect("source");
+        backend.apply(&[], 2.0).expect("remove");
         assert_eq!(
             calls.borrow().as_slice(),
-            &[Call::Create(
-                PlatformViewId::new(StateId::source("test", "view")),
-                "about:blank".to_owned(),
+            &[
+                DriverCall::Create(id, "about:blank".to_owned()),
+                DriverCall::Bounds(
+                    id,
+                    PlatformViewBounds {
+                        x: 0,
+                        y: 0,
+                        width: 12,
+                        height: 8,
+                    },
+                    2,
+                ),
+                DriverCall::Source(id, "other".to_owned()),
+                DriverCall::Remove(id),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_apply_does_not_commit_the_failed_change() {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let fail = Rc::new(RefCell::new(None));
+        let mut backend = StatefulPlatformBackend::new(RecordingDriver {
+            calls: Rc::clone(&calls),
+            fail: Rc::clone(&fail),
+        });
+        let id = PlatformViewId::new(StateId::source("test", "view"));
+        backend
+            .apply(&[target(id, "about:blank", 10, true)], 2.0)
+            .expect("create");
+        calls.borrow_mut().clear();
+        fail.replace(Some(DriverCall::Bounds(
+            id,
+            PlatformViewBounds {
+                x: 0,
+                y: 0,
+                width: 12,
+                height: 8,
+            },
+            2,
+        )));
+        assert!(
+            backend
+                .apply(&[target(id, "about:blank", 12, true)], 2.0)
+                .is_err()
+        );
+        fail.replace(None);
+        calls.borrow_mut().clear();
+        backend
+            .apply(&[target(id, "about:blank", 12, true)], 2.0)
+            .expect("retry");
+        assert_eq!(
+            calls.borrow().as_slice(),
+            &[DriverCall::Bounds(
+                id,
                 PlatformViewBounds {
                     x: 0,
                     y: 0,
-                    width: 10,
+                    width: 12,
                     height: 8,
                 },
                 2,
@@ -416,166 +643,53 @@ mod tests {
     }
 
     #[test]
-    fn only_changed_geometry_is_pushed_to_the_backend() {
+    fn focus_is_owned_by_backend_state() {
         let calls = Rc::new(RefCell::new(Vec::new()));
-        let mut views = PlatformViews::new(Box::new(Recorder {
+        let fail = Rc::new(RefCell::new(None));
+        let mut backend = StatefulPlatformBackend::new(RecordingDriver {
             calls: Rc::clone(&calls),
-        }));
-        views.sync(&snapshot("about:blank", 10), 2.0).expect("sync");
-        calls.borrow_mut().clear();
-        views.sync(&snapshot("about:blank", 10), 2.0).expect("sync");
-        assert!(calls.borrow().is_empty());
-        views.sync(&snapshot("about:blank", 12), 2.0).expect("sync");
-        assert_eq!(calls.borrow().len(), 1);
-    }
-
-    #[test]
-    fn a_removed_node_releases_the_backend_view() {
-        let calls = Rc::new(RefCell::new(Vec::new()));
-        let mut views = PlatformViews::new(Box::new(Recorder {
-            calls: Rc::clone(&calls),
-        }));
-        views.sync(&snapshot("about:blank", 10), 2.0).expect("sync");
-        views
-            .focus(PlatformViewId::new(StateId::source("test", "view")))
-            .expect("focus");
-        calls.borrow_mut().clear();
-        views.sync(&empty_snapshot(), 2.0).expect("sync");
-        assert_eq!(
-            calls.borrow().as_slice(),
-            &[
-                Call::Blur,
-                Call::Remove(PlatformViewId::new(StateId::source("test", "view")))
-            ]
-        );
-    }
-
-    #[test]
-    fn focus_and_blur_are_forwarded_once() {
-        let calls = Rc::new(RefCell::new(Vec::new()));
-        let mut views = PlatformViews::new(Box::new(Recorder {
-            calls: Rc::clone(&calls),
-        }));
-        views
-            .focus(PlatformViewId::new(StateId::source("test", "view")))
-            .expect("focus");
-        views
-            .focus(PlatformViewId::new(StateId::source("test", "view")))
-            .expect("focus");
-        views.blur().expect("blur");
-        views.blur().expect("blur");
-        assert_eq!(
-            calls.borrow().as_slice(),
-            &[
-                Call::Focus(PlatformViewId::new(StateId::source("test", "view"))),
-                Call::Blur
-            ]
-        );
-    }
-
-    #[derive(Clone, Copy, PartialEq)]
-    enum Fail {
-        Create,
-        Bounds,
-        Source,
-        Visible,
-        Remove,
-        Focus,
-        Blur,
-    }
-
-    struct Failing {
-        fail: Rc<RefCell<Option<Fail>>>,
-    }
-
-    impl Failing {
-        fn check(&self, operation: Fail) -> PlatformResult {
-            if *self.fail.borrow() == Some(operation) {
-                Err(PlatformError::op("test", std::io::Error::other("boom")))
-            } else {
-                Ok(())
-            }
-        }
-    }
-
-    impl PlatformViewBackend for Failing {
-        fn create(
-            &mut self,
-            _: PlatformViewId,
-            _: &str,
-            _: PlatformViewBounds,
-            _: f64,
-        ) -> PlatformResult {
-            self.check(Fail::Create)
-        }
-        fn set_bounds(
-            &mut self,
-            _: PlatformViewId,
-            _: PlatformViewBounds,
-            _: f64,
-        ) -> PlatformResult {
-            self.check(Fail::Bounds)
-        }
-        fn set_source(&mut self, _: PlatformViewId, _: &str) -> PlatformResult {
-            self.check(Fail::Source)
-        }
-        fn set_visible(&mut self, _: PlatformViewId, _: bool) -> PlatformResult {
-            self.check(Fail::Visible)
-        }
-        fn focus(&mut self, _: PlatformViewId) -> PlatformResult {
-            self.check(Fail::Focus)
-        }
-        fn blur(&mut self) -> PlatformResult {
-            self.check(Fail::Blur)
-        }
-        fn remove(&mut self, _: PlatformViewId) -> PlatformResult {
-            self.check(Fail::Remove)
-        }
-    }
-
-    #[test]
-    fn every_backend_method_propagates_its_error() {
-        let fail = Rc::new(RefCell::new(Some(Fail::Create)));
-        let mut views = PlatformViews::new(Box::new(Failing {
             fail: Rc::clone(&fail),
-        }));
+        });
         let id = PlatformViewId::new(StateId::source("test", "view"));
+        backend
+            .apply(&[target(id, "about:blank", 10, true)], 2.0)
+            .expect("create");
+        calls.borrow_mut().clear();
+        backend.set_focus(Some(id)).expect("focus");
+        backend.set_focus(Some(id)).expect("dedupe");
+        backend.set_focus(None).expect("blur");
+        backend.set_focus(None).expect("dedupe blur");
+        assert_eq!(
+            calls.borrow().as_slice(),
+            &[DriverCall::Focus(id), DriverCall::Blur]
+        );
 
-        assert!(views.sync(&snapshot("about:blank", 10), 2.0).is_err());
+        fail.replace(Some(DriverCall::Blur));
+        backend.set_focus(Some(id)).expect("focus again");
+        assert!(backend.set_focus(None).is_err());
+        assert_eq!(backend.state().focused(), Some(id));
         fail.replace(None);
-        views
-            .sync(&snapshot("about:blank", 10), 2.0)
-            .expect("a failed create is not cached");
+        backend.set_focus(None).expect("blur after failure");
+        assert_eq!(backend.state().focused(), None);
+    }
 
-        fail.replace(Some(Fail::Source));
-        assert!(views.sync(&snapshot("other", 10), 2.0).is_err());
-        fail.replace(None);
-        views.sync(&snapshot("other", 10), 2.0).expect("source");
-
-        fail.replace(Some(Fail::Bounds));
-        assert!(views.sync(&snapshot("other", 12), 2.0).is_err());
-        fail.replace(None);
-        views.sync(&snapshot("other", 12), 2.0).expect("bounds");
-
-        fail.replace(Some(Fail::Visible));
-        assert!(views.sync(&snapshot("other", 0), 2.0).is_err());
-        fail.replace(None);
-        views.sync(&snapshot("other", 0), 2.0).expect("visibility");
-
-        fail.replace(Some(Fail::Focus));
-        assert!(views.focus(id).is_err());
-        assert_eq!(views.focused, None);
-        fail.replace(None);
-        views.focus(id).expect("focus");
-
-        fail.replace(Some(Fail::Blur));
-        assert!(views.blur().is_err());
-        assert_eq!(views.focused, Some(id));
-        fail.replace(None);
-        views.blur().expect("blur");
-
-        fail.replace(Some(Fail::Remove));
-        assert!(views.sync(&empty_snapshot(), 2.0).is_err());
-        assert!(views.views.contains_key(&id));
+    #[test]
+    fn removing_a_focused_view_blurs_before_remove() {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let mut backend = StatefulPlatformBackend::new(RecordingDriver {
+            calls: Rc::clone(&calls),
+            fail: Rc::new(RefCell::new(None)),
+        });
+        let id = PlatformViewId::new(StateId::source("test", "view"));
+        backend
+            .apply(&[target(id, "about:blank", 10, true)], 2.0)
+            .expect("create");
+        backend.set_focus(Some(id)).expect("focus");
+        calls.borrow_mut().clear();
+        backend.apply(&[], 2.0).expect("remove");
+        assert_eq!(
+            calls.borrow().as_slice(),
+            &[DriverCall::Blur, DriverCall::Remove(id)]
+        );
     }
 }

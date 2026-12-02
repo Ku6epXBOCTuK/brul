@@ -19,7 +19,8 @@ mod wry_backend {
     use brul_gui::PlatformViewId;
     use brul_window::{
         PlatformBackendFactory, PlatformError, PlatformMessageHandler, PlatformResult,
-        PlatformViewBackend, PlatformViewBounds, PlatformWindow,
+        PlatformViewBounds, PlatformViewDriver, PlatformViewTarget, PlatformWindow,
+        StatefulPlatformBackend,
     };
     use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
     use wry::dpi::{PhysicalPosition, PhysicalSize};
@@ -32,29 +33,29 @@ mod wry_backend {
             &self,
             window: &PlatformWindow<'_>,
             messages: PlatformMessageHandler,
-        ) -> PlatformResult<Box<dyn PlatformViewBackend>> {
-            Ok(Box::new(WryBackend {
+        ) -> PlatformResult<Box<dyn brul_window::PlatformViewBackend>> {
+            Ok(Box::new(StatefulPlatformBackend::new(WryDriver {
                 raw: window.handle().as_raw(),
                 views: HashMap::new(),
                 messages,
-            }))
+            })))
         }
     }
 
-    struct WryBackend {
+    struct WryDriver {
         raw: RawWindowHandle,
         views: HashMap<PlatformViewId, WebView>,
         messages: PlatformMessageHandler,
     }
 
-    impl HasWindowHandle for WryBackend {
+    impl HasWindowHandle for WryDriver {
         fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
             // NOTE: TreeApp drops this backend before the window it borrows
             Ok(unsafe { WindowHandle::borrow_raw(self.raw) })
         }
     }
 
-    impl WryBackend {
+    impl WryDriver {
         fn view(&self, id: PlatformViewId) -> Result<&WebView, PlatformError> {
             self.views.get(&id).ok_or(PlatformError::Missing(id))
         }
@@ -64,18 +65,13 @@ mod wry_backend {
         result.map_err(|error| PlatformError::webview(operation, error))
     }
 
-    impl PlatformViewBackend for WryBackend {
-        fn create(
-            &mut self,
-            id: PlatformViewId,
-            source: &str,
-            bounds: PlatformViewBounds,
-            _: f64,
-        ) -> PlatformResult {
+    impl PlatformViewDriver for WryDriver {
+        fn create(&mut self, target: &PlatformViewTarget<'_>, _: f64) -> PlatformResult {
+            let id = target.id;
             let messages = Arc::clone(&self.messages);
             let webview = WebViewBuilder::new()
-                .with_url(source)
-                .with_bounds(rect(bounds))
+                .with_url(target.source)
+                .with_bounds(rect(target.bounds))
                 .with_ipc_handler(move |request| messages(id, request.body().to_owned()))
                 .build_as_child(self);
             self.views.insert(id, op("create", webview)?);

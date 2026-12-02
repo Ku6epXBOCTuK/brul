@@ -248,12 +248,12 @@ where
             };
             match (&event.event, view) {
                 (Event::Focus { .. }, Some(id)) => {
-                    if let Err(error) = self.platform.focus(id) {
+                    if let Err(error) = self.platform.set_focus(Some(id)) {
                         return self.fail(WindowError::Platform(error).into());
                     }
                 }
                 (Event::Blur { .. }, Some(_)) => {
-                    if let Err(error) = self.platform.blur() {
+                    if let Err(error) = self.platform.set_focus(None) {
                         return self.fail(WindowError::Platform(error).into());
                     }
                 }
