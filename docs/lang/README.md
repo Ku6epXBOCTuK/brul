@@ -14,8 +14,13 @@ fixtures.
 ## Location
 
 The canon lives here: `markup.ebnf`, `style.ebnf`, `script.ebnf`, `use.ebnf`.
-Markdown specs include these files through mdBook include. No copies appear. The
-parser moves the files to `crates/brul-syntax/lang/` without edits.
+Markdown specs include these files through mdBook include. No copies appear.
+`cargo run -p brul-syntax --bin rules` reads these grammars and writes
+`crates/brul-syntax/src/markup/rule.rs`, `crates/brul-syntax/src/style/rule.rs`,
+`crates/brul-syntax/src/script/rule.rs`, and
+`crates/brul-syntax/src/uses/rule.rs`.
+`crates/brul-syntax/tests/rules_generated.rs` checks that the generated files
+match the grammars.
 
 ## Shared conventions
 

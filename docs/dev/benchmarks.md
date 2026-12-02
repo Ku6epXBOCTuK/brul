@@ -42,29 +42,24 @@ the file history.
 
 `cargo bench -p brul --bench read`
 
-| Scenario                  |    Time |
-| ------------------------- | ------: |
-| read/property_string      | 32.6 ns |
-| read/property_string_id   | 20.9 ns |
-| read/property_scalar      | 46.1 ns |
-| read/property_scalar_id   | 25.6 ns |
-| read/variable_in_frame    | 41.7 ns |
-| read/variable_in_frame_id | 24.5 ns |
-| binding/props_read        |  138 ns |
-| binding/props_read_id     | 87.9 ns |
-| binding/frame_only        | 12.4 ns |
+| Scenario                |    Time |
+| ----------------------- | ------: |
+| read/property_string    | 32.6 ns |
+| read/property_string_id | 20.9 ns |
+| read/property_scalar    | 46.1 ns |
+| read/property_scalar_id | 25.6 ns |
+| binding/props_read      |  138 ns |
+| binding/props_read_id   | 87.9 ns |
 
 `cargo bench -p brul --bench each`
 
-| Scenario                   |    Time |
-| -------------------------- | ------: |
-| each_row/scopes_6_bindings | 1.16 µs |
-| each_row/widgets           |  888 ns |
-| build_scopes/depth_1       | 10.0 ns |
-| build_scopes/depth_3       | 9.73 ns |
-| apply_row/declares         | 12.8 ns |
-| row_match/keyed_100        | 27.4 µs |
-| row_match/keyed_1000       |  296 µs |
+| Scenario                  |    Time |
+| ------------------------- | ------: |
+| each_row/scope_6_bindings | 1.16 µs |
+| each_row/widgets          |  888 ns |
+| scope_depth/depth_1       | 10.0 ns |
+| scope_depth/depth_3       | 9.73 ns |
+| apply_row/scope_swap      | 12.8 ns |
 
 `cargo bench -p brul --bench layout`
 
@@ -73,28 +68,20 @@ the file history.
 | layout/window        | 83.4 µs |
 | layout/synthetic-500 |  551 µs |
 
-`row_match/keyed_N` builds a `RowMatcher` over N rows and makes one lookup per
-row. That is 0.27 µs per row at 100 rows and 0.30 µs at 1000 rows. The cost does
-not depend on N. The hash uses the row key. Equality checks the element only in
-the found bucket.
-
 What changed since the last snapshot:
 
 - BRUL-415: a property is read through its own signal, not through a shared
   component revision. `chain/1000` went from 182 to 55.6 µs. `diamond` went from
   0.99 to 0.26 µs. `batched_writes/100` went from 16.5 to 3.69 µs. The cost is
   an environment variable read. It subscribes to the coarse `external` signal,
-  so the read became a signal read. `read/variable_in_frame_id` went from 10.3
-  to 24.5 ns. The control `binding/frame_only` grew by 10%. Do not read
-  differences below 3 ns.
+  so the read became a signal read. Do not read differences below 3 ns.
 - BRUL-416, BRUL-485, and BRUL-489: the arena reuses slots. Marking uses its own
   stack and queue. The dependency list does not lose capacity. The bench does
   not allocate a push. `brul-reactive/tests/alloc_notify.rs` and the rebuild
   section below hold that guarantee.
 - BRUL-419 and BRUL-118: a matching `each` row is not built at all. The key is
-  hashed separately from the element. For `row_match`, 100 rows went from 81.0
-  to 27.4 µs and 1000 rows went from 765 to 296 µs. Earlier `each_row/*` results
-  stayed as they were.
+  hashed separately from the element. Earlier `each_row/*` results stayed as
+  they were.
 
 Two runs of `read` and `each` differ by up to 15% across rows. Run noise is
 above a difference of a few nanoseconds.
