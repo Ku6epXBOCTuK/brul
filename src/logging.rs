@@ -40,14 +40,20 @@ pub fn init_with(crates: &[&str]) {
             .filter(|path| !path.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| default_path(&stem));
-        let Ok(file) = open(&path) else {
-            return;
+        let file = match open(&path) {
+            Ok(file) => file,
+            Err(err) => {
+                eprintln!("brul: failed to open log file {}: {err}", path.display());
+                return;
+            }
         };
         let file = fmt::layer()
             .with_writer(Mutex::new(file))
             .with_ansi(false)
             .with_filter(targets(level, &stem, &crates));
-        let _ = tracing_subscriber::registry().with(file).try_init();
+        if let Err(err) = tracing_subscriber::registry().with(file).try_init() {
+            eprintln!("brul: failed to install log subscriber: {err}");
+        }
     });
 }
 
@@ -188,5 +194,49 @@ mod tests {
         let _ = fs::remove_file(&path);
         assert!(!text.contains("a debug line"));
         assert!(text.contains("a warning line"));
+    }
+
+    #[test]
+    fn bad_log_path_reports_to_stderr() {
+        const CHILD: &str = "BRUL_TEST_BAD_LOG_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            init();
+            return;
+        }
+
+        let dir = std::env::temp_dir().join(format!(
+            "brul-bad-log-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("time")
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).expect("dir");
+        let blocker = dir.join("not_a_dir");
+        fs::write(&blocker, "").expect("blocker");
+        let bad_path = blocker.join("app.log");
+
+        let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "logging::tests::bad_log_path_reports_to_stderr",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("BRUL_LOG_FILE", &bad_path)
+            .output()
+            .expect("child process");
+
+        let _ = fs::remove_dir_all(&dir);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("failed to open log file"),
+            "stderr: {stderr}"
+        );
+        assert!(
+            stderr.contains(&*bad_path.to_string_lossy()),
+            "stderr: {stderr}"
+        );
     }
 }
