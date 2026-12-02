@@ -200,7 +200,7 @@ fn element_expression(
     }
     if let Some(rule) = style.effect {
         out.push(format_args!(
-            ".effect(brul::gui::EffectSpec {{ name: {:?}, params: [[0.0; 4]; 16], animated: false }})",
+            ".effect(brul::gui::EffectSpec {{ name: {:?}, params: [[0.0; 4]; brul::gui::EFFECT_SLOTS], animated: false }})",
             rule.name
         ));
     }
