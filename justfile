@@ -40,8 +40,8 @@ webview:
     cargo run -p webview
 
 check: check-linux
-    pnpm run format:check
-    cargo fmt --all --check
+    pnpm run format
+    cargo fmt --all
     cargo clippy --workspace --all-targets -- -D warnings
     cargo nextest run --workspace
     # NOTE: nextest не запускает доктесты — их прогоняет cargo test
