@@ -17,7 +17,10 @@ mod tests;
 mod text;
 mod tree;
 
-pub use crate::edit::{ClipboardData, EditBuffer, EditError, Position};
+pub use crate::edit::{
+    ClipboardData, EditBuffer, EditError, ImeApplyOutcome, LineBreakMode, Position, apply_ime,
+    normalize_paste,
+};
 pub use crate::text::TextStylePatch;
 pub use brul_event::{
     Event, EventKind, EventSet, ImeKind, KeyCode, KeyModifiers, KeyPress, NamedKey,

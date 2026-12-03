@@ -1,6 +1,9 @@
 use crate::{
     CapabilityContext, Dispatch, Event, RawEvent, RawUiEvent, UiEvent, ViewError,
-    gui::{EventTarget, ImeKind, KeyCode, KeyModifiers, NamedKey},
+    gui::{
+        EventTarget, ImeApplyOutcome, ImeKind, KeyCode, KeyModifiers, LineBreakMode, NamedKey,
+        apply_ime, normalize_paste,
+    },
 };
 
 pub struct PlainEditor;
@@ -85,39 +88,11 @@ fn focused_input(build: &CapabilityContext) -> Option<(crate::gui::WidgetId, boo
     element.is_input().then_some((id, element.wrap()))
 }
 
-fn normalize_paste(text: &str, single_line: bool) -> String {
-    if single_line {
-        text.chars()
-            .filter(|character| !character.is_control())
-            .collect()
+fn line_breaks(wrap: bool) -> LineBreakMode {
+    if wrap {
+        LineBreakMode::Keep
     } else {
-        text.replace("\r\n", "\n")
-            .replace('\r', "\n")
-            .chars()
-            .filter(|character| *character == '\n' || !character.is_control())
-            .collect()
-    }
-}
-
-enum ImeAction {
-    Preedit(String),
-    Commit(String),
-    DeleteSurrounding { before: usize, after: usize },
-    Pass,
-}
-
-fn ime_action(kind: &ImeKind, single_line: bool) -> ImeAction {
-    match kind {
-        ImeKind::Enabled | ImeKind::Disabled => ImeAction::Pass,
-        ImeKind::Preedit(text) => ImeAction::Preedit(text.clone()),
-        ImeKind::Commit(text) => ImeAction::Commit(normalize_paste(text, single_line)),
-        ImeKind::DeleteSurrounding {
-            before_bytes,
-            after_bytes,
-        } => ImeAction::DeleteSurrounding {
-            before: *before_bytes,
-            after: *after_bytes,
-        },
+        LineBreakMode::Strip
     }
 }
 
@@ -128,14 +103,13 @@ fn editor_paste(build: &CapabilityContext, target: EventTarget, text: &str) -> D
     let Some((id, wrap)) = focused_input(build) else {
         return Dispatch::CONTINUE;
     };
-    let text = normalize_paste(text, !wrap);
+    let text = normalize_paste(text, line_breaks(wrap));
     if text.is_empty() {
         return Dispatch::CONTINUE;
     }
 
     let edited = with_build(build, id, |edit| {
-        let (start, _) = replace_selection(edit);
-        edit.insert_text(start, &text);
+        edit.insert_replacing_selection(&text);
         Some((edit.text().to_owned(), edit.caret()))
     });
     if let Some(Some((value, caret))) = edited {
@@ -150,63 +124,16 @@ fn editor_ime(build: &CapabilityContext, target: EventTarget, kind: &ImeKind) ->
     let Some((id, wrap)) = focused_input(build) else {
         return Dispatch::CONTINUE;
     };
-    match ime_action(kind, !wrap) {
-        ImeAction::Pass => Dispatch::CONTINUE,
-        ImeAction::Preedit(text) => {
-            let edited = with_build(build, id, |edit| {
-                let changed = edit.preedit() != text;
-                edit.set_preedit(text);
-                changed
-            });
-            if matches!(edited, Some(true)) {
-                Dispatch::handled()
-            } else {
-                Dispatch::CONTINUE
-            }
-        }
-        ImeAction::Commit(text) => {
-            let edited = with_build(build, id, |edit| {
-                let had_preedit = !edit.preedit().is_empty();
-                edit.set_preedit("");
-                let before = edit.text().to_owned();
-                if !text.is_empty() {
-                    let (start, _) = replace_selection(edit);
-                    edit.insert_text(start, &text);
-                }
-                let after = edit.text().to_owned();
-                let caret = edit.caret();
-                let changed = after != before;
-                (changed || had_preedit, (changed).then_some((after, caret)))
-            });
-            let Some((changed, value)) = edited else {
-                return Dispatch::CONTINUE;
-            };
-            if let Some((value, caret)) = value {
-                build.emit_event(UiEvent::at(target, Event::input(value, caret)));
-            }
-            if changed {
-                Dispatch::handled()
-            } else {
-                Dispatch::CONTINUE
-            }
-        }
-        ImeAction::DeleteSurrounding { before, after } => {
-            let edited = with_build(build, id, |edit| {
-                let before_text = edit.text().to_owned();
-                let (_, removed) = replace_selection(edit);
-                if !removed {
-                    edit.delete_surrounding(before, after);
-                }
-                let value = edit.text().to_owned();
-                let caret = edit.caret();
-                (removed || value != before_text, value, caret)
-            });
-            let Some((true, value, caret)) = edited else {
-                return Dispatch::CONTINUE;
-            };
+    let outcome = with_build(build, id, |edit| apply_ime(edit, kind, line_breaks(wrap)));
+    match outcome {
+        Some(ImeApplyOutcome::TextChanged { value, caret }) => {
             build.emit_event(UiEvent::at(target, Event::input(value, caret)));
             Dispatch::handled()
         }
+        Some(ImeApplyOutcome::PreeditChanged | ImeApplyOutcome::PreeditCleared) => {
+            Dispatch::handled()
+        }
+        Some(ImeApplyOutcome::Ignored) | None => Dispatch::CONTINUE,
     }
 }
 
@@ -327,8 +254,7 @@ fn dispatch(
     match action {
         Action::Insert(text) => {
             let edited = with_build(build, id, |edit| {
-                let (start, _) = replace_selection(edit);
-                edit.insert_text(start, &text);
+                edit.insert_replacing_selection(&text);
                 Some((edit.text().to_owned(), edit.caret()))
             });
             if let Some((value, caret)) = edited.flatten() {
@@ -341,7 +267,7 @@ fn dispatch(
         Action::DeleteBackward | Action::DeleteForward => {
             let backward = matches!(action, Action::DeleteBackward);
             let edited = with_build(build, id, |edit| {
-                let (_, removed) = replace_selection(edit);
+                let (_, removed) = edit.replace_selection();
                 let byte = edit.caret();
                 let before = backward && byte > 0;
                 let after = !backward && byte < edit.text().len();
@@ -411,7 +337,7 @@ fn dispatch(
                 .and_then(|element| element.edit_buffer())
                 .and_then(|buffer| buffer.selected_text().map(str::to_owned));
             let edited = with_build(build, id, |edit| {
-                let (start, _) = replace_selection(edit);
+                let (start, _) = edit.replace_selection();
                 Some((edit.text().to_owned(), edit.caret().max(start)))
             });
             if let (Some(text), Some((value, caret))) = (value, edited.flatten()) {
@@ -438,16 +364,4 @@ fn with_build<T>(
     edit: impl FnOnce(&mut crate::EditBuffer) -> T,
 ) -> Option<T> {
     build.element_for(id)?.with_edit(edit).ok()
-}
-
-fn replace_selection(edit: &mut crate::EditBuffer) -> (usize, bool) {
-    let selection = edit.selection();
-    if selection.start == selection.end {
-        return (edit.caret(), false);
-    }
-    let start = selection.start;
-    edit.remove(selection);
-    edit.set_caret(start);
-    edit.set_anchor(start);
-    (start, true)
 }

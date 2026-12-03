@@ -244,6 +244,14 @@ impl Element<'_> {
         self.tree.borrow().caret_at_pixel(self.id, x, y)
     }
 
+    pub fn text_layout(&self) -> Option<std::rc::Rc<brul_gui::TextLayout>> {
+        self.tree.borrow().text_layout(self.id)
+    }
+
+    pub fn selection_rects(&self, anchor: usize, caret: usize) -> Vec<brul_gui::SelectionRect> {
+        self.tree.borrow().selection_rects(self.id, anchor, caret)
+    }
+
     pub fn wrap(&self) -> bool {
         self.tree.borrow().wrap(self.id)
     }
@@ -308,7 +316,11 @@ impl Element<'_> {
     }
 
     pub fn caret_area(&self) -> Option<brul_gui::CaretArea> {
-        self.tree.borrow().caret_area()
+        self.caret().and_then(|byte| self.caret_area_at(byte))
+    }
+
+    pub fn caret_area_at(&self, byte: usize) -> Option<brul_gui::CaretArea> {
+        self.tree.borrow().caret_area_at(self.id, byte)
     }
 }
 

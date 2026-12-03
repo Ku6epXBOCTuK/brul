@@ -27,7 +27,8 @@ pub use binding::{
 };
 pub use brul_event::{Event, EventKind, EventSet, RawEvent, RawEventSet, RawKind};
 pub use brul_gui::{
-    ClipboardData, DispatchEvent, EditBuffer, EditError, EventTarget, Position, RawUiEvent, UiEvent,
+    ClipboardData, DispatchEvent, EditBuffer, EditError, EventTarget, ImeApplyOutcome,
+    LineBreakMode, Position, RawUiEvent, UiEvent, apply_ime, normalize_paste,
 };
 pub use build::{Build, BuildParts, Services};
 pub use capability::Capability;

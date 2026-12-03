@@ -132,12 +132,42 @@ impl EditBuffer {
         self.anchor().min(self.caret)..self.anchor().max(self.caret)
     }
 
+    pub fn has_selection(&self) -> bool {
+        self.anchor != self.caret
+    }
+
+    pub fn set_selection(&mut self, anchor: usize, caret: usize) {
+        self.anchor = self.clamp(anchor);
+        self.caret = self.clamp(caret);
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.anchor = self.caret;
+    }
+
     pub fn selected_text(&self) -> Option<&str> {
         let range = self.selection();
         if range.is_empty() {
             return None;
         }
         Some(&self.value[range])
+    }
+
+    pub fn replace_selection(&mut self) -> (usize, bool) {
+        let selection = self.selection();
+        if selection.is_empty() {
+            return (self.caret, false);
+        }
+        let start = selection.start;
+        self.remove(selection);
+        self.caret = start;
+        self.anchor = start;
+        (start, true)
+    }
+
+    pub fn insert_replacing_selection(&mut self, text: &str) {
+        let (start, _) = self.replace_selection();
+        self.insert_text(start, text);
     }
 
     pub fn delete_surrounding(&mut self, before_bytes: usize, after_bytes: usize) {
@@ -171,6 +201,89 @@ impl EditBuffer {
             offset -= 1;
         }
         offset
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LineBreakMode {
+    Keep,
+    Strip,
+}
+
+pub fn normalize_paste(text: &str, line_breaks: LineBreakMode) -> String {
+    match line_breaks {
+        LineBreakMode::Strip => text
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect(),
+        LineBreakMode::Keep => text
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .chars()
+            .filter(|character| *character == '\n' || !character.is_control())
+            .collect(),
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ImeApplyOutcome {
+    Ignored,
+    PreeditChanged,
+    TextChanged { value: String, caret: usize },
+    PreeditCleared,
+}
+
+pub fn apply_ime(
+    buffer: &mut EditBuffer,
+    kind: &crate::ImeKind,
+    line_breaks: LineBreakMode,
+) -> ImeApplyOutcome {
+    match kind {
+        crate::ImeKind::Enabled | crate::ImeKind::Disabled => ImeApplyOutcome::Ignored,
+        crate::ImeKind::Preedit(text) => {
+            let changed = buffer.preedit() != text;
+            buffer.set_preedit(text.clone());
+            if changed {
+                ImeApplyOutcome::PreeditChanged
+            } else {
+                ImeApplyOutcome::Ignored
+            }
+        }
+        crate::ImeKind::Commit(text) => {
+            let text = normalize_paste(text, line_breaks);
+            let had_preedit = !buffer.preedit().is_empty();
+            buffer.set_preedit(String::new());
+            let before = buffer.text().to_owned();
+            if !text.is_empty() {
+                buffer.insert_replacing_selection(&text);
+            }
+            let value = buffer.text().to_owned();
+            let caret = buffer.caret();
+            if value != before {
+                ImeApplyOutcome::TextChanged { value, caret }
+            } else if had_preedit {
+                ImeApplyOutcome::PreeditCleared
+            } else {
+                ImeApplyOutcome::Ignored
+            }
+        }
+        crate::ImeKind::DeleteSurrounding {
+            before_bytes,
+            after_bytes,
+        } => {
+            let before = buffer.text().to_owned();
+            let (_, removed) = buffer.replace_selection();
+            if !removed {
+                buffer.delete_surrounding(*before_bytes, *after_bytes);
+            }
+            let value = buffer.text().to_owned();
+            let caret = buffer.caret();
+            if value != before {
+                ImeApplyOutcome::TextChanged { value, caret }
+            } else {
+                ImeApplyOutcome::Ignored
+            }
+        }
     }
 }
 
@@ -247,6 +360,78 @@ mod tests {
     fn a_clipboard_from_a_string_holds_text() {
         let clipboard = ClipboardData::from(String::from("copied"));
         assert!(matches!(clipboard, ClipboardData::Text(text) if text == "copied"));
+    }
+
+    #[test]
+    fn replace_selection_removes_selected_text_and_collapses_caret() {
+        let mut buffer = EditBuffer::from_text("hello");
+        buffer.set_selection(1, 4);
+        let (start, removed) = buffer.replace_selection();
+        assert_eq!((start, removed), (1, true));
+        assert_eq!(buffer.text(), "ho");
+        assert_eq!(buffer.caret(), 1);
+        assert_eq!(buffer.anchor(), 1);
+    }
+
+    #[test]
+    fn insert_replacing_selection_replaces_selection() {
+        let mut buffer = EditBuffer::from_text("hello");
+        buffer.set_selection(1, 4);
+        buffer.insert_replacing_selection("a");
+        assert_eq!(buffer.text(), "hao");
+        assert_eq!(buffer.caret(), 2);
+        assert_eq!(buffer.anchor(), 2);
+    }
+
+    #[test]
+    fn normalize_paste_strips_control_chars_in_single_line_mode() {
+        assert_eq!(normalize_paste("a\r\nb\tc", LineBreakMode::Strip), "abc");
+    }
+
+    #[test]
+    fn normalize_paste_keeps_newlines_in_multiline_mode() {
+        assert_eq!(normalize_paste("a\r\nb\rc", LineBreakMode::Keep), "a\nb\nc");
+    }
+
+    #[test]
+    fn apply_ime_commit_replaces_selection_and_clears_preedit() {
+        let mut buffer = EditBuffer::from_text("hello");
+        buffer.set_selection(1, 4);
+        buffer.set_preedit("x");
+        let outcome = apply_ime(
+            &mut buffer,
+            &crate::ImeKind::Commit("Z".into()),
+            LineBreakMode::Strip,
+        );
+        assert_eq!(
+            outcome,
+            ImeApplyOutcome::TextChanged {
+                value: "hZo".into(),
+                caret: 2
+            }
+        );
+        assert_eq!(buffer.preedit(), "");
+    }
+
+    #[test]
+    fn apply_ime_delete_surrounding_respects_selection_first() {
+        let mut buffer = EditBuffer::from_text("hello");
+        buffer.set_selection(1, 3);
+        let outcome = apply_ime(
+            &mut buffer,
+            &crate::ImeKind::DeleteSurrounding {
+                before_bytes: 1,
+                after_bytes: 1,
+            },
+            LineBreakMode::Strip,
+        );
+        assert_eq!(
+            outcome,
+            ImeApplyOutcome::TextChanged {
+                value: "hlo".into(),
+                caret: 1
+            }
+        );
     }
 
     #[test]

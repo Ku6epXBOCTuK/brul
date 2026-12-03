@@ -125,6 +125,10 @@ impl WidgetTree {
         Some(edit.caret())
     }
 
+    pub fn text_layout(&self, id: WidgetId) -> Option<std::rc::Rc<crate::text::TextLayout>> {
+        Some(self.texts.get(&id)?.variants.base.clone())
+    }
+
     pub fn line_start(&self, id: WidgetId, byte: usize) -> Option<usize> {
         Some(self.texts.get(&id)?.variants.base.line_start(byte))
     }
@@ -139,6 +143,17 @@ impl WidgetTree {
 
     pub fn caret_below(&self, id: WidgetId, byte: usize) -> Option<usize> {
         self.texts.get(&id)?.variants.base.caret_below(byte)
+    }
+
+    pub fn selection_rects(
+        &self,
+        id: WidgetId,
+        anchor: usize,
+        caret: usize,
+    ) -> Vec<crate::text::SelectionRect> {
+        self.texts.get(&id).map_or_else(Vec::new, |cached| {
+            cached.variants.base.selection(anchor, caret)
+        })
     }
 
     pub fn set_caret_position(&mut self, id: WidgetId, offset: usize) -> bool {

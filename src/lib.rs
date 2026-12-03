@@ -34,7 +34,8 @@ pub use brul_gpu::effect;
 pub use brul_gui as gui;
 pub use brul_gui::{
     ClipboardData, DispatchEvent, EditBuffer, EditError, Event, EventKind, EventSet, EventTarget,
-    Position, RawUiEvent, Theme, UiEvent, UnknownTheme,
+    ImeApplyOutcome, LineBreakMode, Position, RawUiEvent, Theme, UiEvent, UnknownTheme, apply_ime,
+    normalize_paste,
 };
 pub use brul_macros::{attach, command, effect, host, widget};
 pub use brul_reactive::{Effect, EffectScope, Reactive, ReactiveHandle, Signal};
