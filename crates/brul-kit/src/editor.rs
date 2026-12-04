@@ -1,20 +1,38 @@
 use crate::{
     CapabilityContext, Dispatch, Event, RawEvent, RawUiEvent, UiEvent, ViewError,
     gui::{
-        EventTarget, ImeApplyOutcome, ImeKind, KeyCode, KeyModifiers, LineBreakMode, NamedKey,
-        apply_ime, normalize_paste,
+        EditBuffer, EventTarget, ImeApplyOutcome, ImeKind, InputGeometry, KeyCode, KeyModifiers,
+        LineBreakMode, NamedKey, TextStyle, WidgetId, apply_ime, normalize_paste,
     },
 };
 
-pub struct PlainEditor;
+pub struct PlainEditor {
+    buffer: EditBuffer,
+    geometry: InputGeometry,
+    wrap: bool,
+    seeded: bool,
+}
+
+impl Default for PlainEditor {
+    fn default() -> Self {
+        Self {
+            buffer: EditBuffer::from_text(""),
+            geometry: InputGeometry::new(TextStyle::default(), 1.0),
+            wrap: false,
+            seeded: false,
+        }
+    }
+}
 
 #[brul::attach(
     name = "editor",
     raw_events(Key, Ime, Paste),
     raw_event = editor_raw
 )]
-pub fn editor(_build: &CapabilityContext) -> Result<PlainEditor, ViewError> {
-    Ok(PlainEditor)
+pub fn editor(build: &CapabilityContext) -> Result<PlainEditor, ViewError> {
+    let mut state = PlainEditor::default();
+    seed(&mut state, build);
+    Ok(state)
 }
 
 enum Action {
@@ -37,55 +55,68 @@ struct Lines {
     below: Option<usize>,
 }
 
-fn editor_raw(_state: &mut PlainEditor, build: &CapabilityContext, event: &RawUiEvent) -> Dispatch {
+fn seed(state: &mut PlainEditor, build: &CapabilityContext) -> Option<WidgetId> {
+    let id = build.focused()?;
+    if !state.seeded
+        && let Some(element) = build.element_for(id)
+    {
+        if let Some(text) = element.input_text() {
+            state.buffer = EditBuffer::from_text(text);
+        }
+        state.wrap = element.wrap();
+        state.seeded = true;
+    }
+    Some(id)
+}
+
+fn editor_raw(state: &mut PlainEditor, build: &CapabilityContext, event: &RawUiEvent) -> Dispatch {
     if build.handled() {
         return Dispatch::CONTINUE;
     }
+    let Some(id) = seed(state, build) else {
+        return Dispatch::CONTINUE;
+    };
     match &event.event {
-        RawEvent::Key { key, modifiers } => editor_key(build, event.target, key, *modifiers),
+        RawEvent::Key { key, modifiers } => {
+            editor_key(state, build, id, event.target, key, *modifiers)
+        }
         RawEvent::KeyNoop { .. } => Dispatch::CONTINUE,
-        RawEvent::Paste { text } => editor_paste(build, event.target, text),
-        RawEvent::Ime { kind } => editor_ime(build, event.target, kind),
+        RawEvent::Paste { text } => editor_paste(state, build, id, event.target, text),
+        RawEvent::Ime { kind } => editor_ime(state, build, id, event.target, kind),
         _ => Dispatch::CONTINUE,
     }
 }
 
+fn lines(state: &mut PlainEditor) -> Lines {
+    let text = state.buffer.text().to_owned();
+    let byte = state.buffer.caret();
+    let Some(layout) = state.geometry.layout(&text).ok() else {
+        return Lines {
+            start: 0,
+            end: text.len(),
+            above: None,
+            below: None,
+        };
+    };
+    Lines {
+        start: layout.line_start(byte),
+        end: layout.line_end(byte),
+        above: layout.caret_above(byte),
+        below: layout.caret_below(byte),
+    }
+}
+
 fn editor_key(
+    state: &mut PlainEditor,
     build: &CapabilityContext,
+    id: WidgetId,
     target: EventTarget,
     key: &crate::gui::KeyPress,
     modifiers: KeyModifiers,
 ) -> Dispatch {
-    let Some(id) = build.focused() else {
-        return Dispatch::CONTINUE;
-    };
-    let action = {
-        let Some(element) = build.element_for(id) else {
-            return Dispatch::CONTINUE;
-        };
-        if !element.is_input() {
-            return Dispatch::CONTINUE;
-        }
-        let Some(buffer) = element.edit_buffer() else {
-            return Dispatch::CONTINUE;
-        };
-        let byte = buffer.caret();
-        let lines = Lines {
-            start: element.line_start(byte).unwrap_or(0),
-            end: element.line_end(byte).unwrap_or(buffer.text().len()),
-            above: element.caret_above(byte),
-            below: element.caret_below(byte),
-        };
-        classify(&key.code, modifiers, &buffer, &lines, element.wrap())
-    };
-
-    dispatch(build, id, target, key, modifiers, action)
-}
-
-fn focused_input(build: &CapabilityContext) -> Option<(crate::gui::WidgetId, bool)> {
-    let id = build.focused()?;
-    let element = build.element_for(id)?;
-    element.is_input().then_some((id, element.wrap()))
+    let lines = lines(state);
+    let action = classify(&key.code, modifiers, &state.buffer, &lines, state.wrap);
+    dispatch(state, build, id, target, key, modifiers, action)
 }
 
 fn line_breaks(wrap: bool) -> LineBreakMode {
@@ -96,44 +127,45 @@ fn line_breaks(wrap: bool) -> LineBreakMode {
     }
 }
 
-fn editor_paste(build: &CapabilityContext, target: EventTarget, text: &str) -> Dispatch {
+fn editor_paste(
+    state: &mut PlainEditor,
+    build: &CapabilityContext,
+    id: WidgetId,
+    target: EventTarget,
+    text: &str,
+) -> Dispatch {
     if text.is_empty() {
         return Dispatch::CONTINUE;
     }
-    let Some((id, wrap)) = focused_input(build) else {
-        return Dispatch::CONTINUE;
-    };
-    let text = normalize_paste(text, line_breaks(wrap));
+    let text = normalize_paste(text, line_breaks(state.wrap));
     if text.is_empty() {
         return Dispatch::CONTINUE;
     }
-
-    let edited = with_build(build, id, |edit| {
-        edit.insert_replacing_selection(&text);
-        Some((edit.text().to_owned(), edit.caret()))
-    });
-    if let Some(Some((value, caret))) = edited {
-        build.emit_event(UiEvent::at(target, Event::input(value, caret)));
-        Dispatch::handled()
-    } else {
-        Dispatch::CONTINUE
-    }
+    state.buffer.insert_replacing_selection(&text);
+    mirror(build, id, &state.buffer);
+    emit_input(build, target, &state.buffer);
+    Dispatch::handled()
 }
 
-fn editor_ime(build: &CapabilityContext, target: EventTarget, kind: &ImeKind) -> Dispatch {
-    let Some((id, wrap)) = focused_input(build) else {
-        return Dispatch::CONTINUE;
-    };
-    let outcome = with_build(build, id, |edit| apply_ime(edit, kind, line_breaks(wrap)));
+fn editor_ime(
+    state: &mut PlainEditor,
+    build: &CapabilityContext,
+    id: WidgetId,
+    target: EventTarget,
+    kind: &ImeKind,
+) -> Dispatch {
+    let outcome = apply_ime(&mut state.buffer, kind, line_breaks(state.wrap));
     match outcome {
-        Some(ImeApplyOutcome::TextChanged { value, caret }) => {
-            build.emit_event(UiEvent::at(target, Event::input(value, caret)));
+        ImeApplyOutcome::TextChanged { .. } => {
+            mirror(build, id, &state.buffer);
+            emit_input(build, target, &state.buffer);
             Dispatch::handled()
         }
-        Some(ImeApplyOutcome::PreeditChanged | ImeApplyOutcome::PreeditCleared) => {
+        ImeApplyOutcome::PreeditChanged | ImeApplyOutcome::PreeditCleared => {
+            mirror(build, id, &state.buffer);
             Dispatch::handled()
         }
-        Some(ImeApplyOutcome::Ignored) | None => Dispatch::CONTINUE,
+        ImeApplyOutcome::Ignored => Dispatch::CONTINUE,
     }
 }
 
@@ -244,8 +276,9 @@ fn movement_right(text: &str, byte: usize, buffer: &crate::EditBuffer) -> usize 
 }
 
 fn dispatch(
+    state: &mut PlainEditor,
     build: &CapabilityContext,
-    id: crate::gui::WidgetId,
+    id: WidgetId,
     target: EventTarget,
     key: &crate::gui::KeyPress,
     modifiers: KeyModifiers,
@@ -253,97 +286,63 @@ fn dispatch(
 ) -> Dispatch {
     match action {
         Action::Insert(text) => {
-            let edited = with_build(build, id, |edit| {
-                edit.insert_replacing_selection(&text);
-                Some((edit.text().to_owned(), edit.caret()))
-            });
-            if let Some((value, caret)) = edited.flatten() {
-                build.emit_event(UiEvent::at(target, Event::input(value, caret)));
-                Dispatch::handled()
-            } else {
-                Dispatch::CONTINUE
-            }
+            state.buffer.insert_replacing_selection(&text);
+            mirror(build, id, &state.buffer);
+            emit_input(build, target, &state.buffer);
+            Dispatch::handled()
         }
         Action::DeleteBackward | Action::DeleteForward => {
             let backward = matches!(action, Action::DeleteBackward);
-            let edited = with_build(build, id, |edit| {
-                let (_, removed) = edit.replace_selection();
-                let byte = edit.caret();
-                let before = backward && byte > 0;
-                let after = !backward && byte < edit.text().len();
-                if before {
-                    edit.delete_surrounding(1, 0);
-                } else if after {
-                    edit.delete_surrounding(0, 1);
+            let (_, removed) = state.buffer.replace_selection();
+            let byte = state.buffer.caret();
+            let before = backward && byte > 0;
+            let after = !backward && byte < state.buffer.text().len();
+            if removed || before || after {
+                if !removed {
+                    if before {
+                        state.buffer.delete_surrounding(1, 0);
+                    } else {
+                        state.buffer.delete_surrounding(0, 1);
+                    }
                 }
-                removed || before || after
-            });
-            if let Some(true) = edited {
-                let value = with_build(build, id, |edit| {
-                    Some((edit.text().to_owned(), edit.caret()))
-                });
-                if let Some((value, caret)) = value.flatten() {
-                    build.emit_event(UiEvent::at(target, Event::input(value, caret)));
-                }
-                Dispatch::handled()
+                mirror(build, id, &state.buffer);
+                emit_input(build, target, &state.buffer);
             } else {
                 build.emit_raw_event(RawUiEvent::at(
                     target,
                     RawEvent::key_noop(key.clone(), modifiers),
                 ));
-                Dispatch::handled()
             }
+            Dispatch::handled()
         }
         Action::Move { byte, extend } => {
-            let edited = with_build(build, id, |edit| {
-                edit.set_caret(byte);
-                if !extend {
-                    edit.set_anchor(byte);
-                }
-                true
-            });
-            if edited.is_some() {
-                Dispatch::handled()
-            } else {
-                Dispatch::CONTINUE
+            state.buffer.set_caret(byte);
+            if !extend {
+                state.buffer.set_anchor(byte);
             }
+            mirror(build, id, &state.buffer);
+            Dispatch::handled()
         }
         Action::SelectAll => {
-            let edited = with_build(build, id, |edit| {
-                let end = edit.text().len();
-                edit.set_anchor(0);
-                edit.set_caret(end);
-                true
-            });
-            if edited.is_some() {
-                Dispatch::handled()
-            } else {
-                Dispatch::CONTINUE
-            }
+            let end = state.buffer.text().len();
+            state.buffer.set_selection(0, end);
+            mirror(build, id, &state.buffer);
+            Dispatch::handled()
         }
         Action::Copy => {
-            let value = build
-                .element_for(id)
-                .and_then(|element| element.edit_buffer())
-                .and_then(|buffer| buffer.selected_text().map(str::to_owned));
-            if let Some(text) = value {
-                build.emit_event(UiEvent::at(target, Event::copy(text)));
+            if let Some(text) = state.buffer.selected_text() {
+                build.emit_event(UiEvent::at(target, Event::copy(text.to_owned())));
             }
             Dispatch::handled()
         }
         Action::Cut => {
-            let value = build
-                .element_for(id)
-                .and_then(|element| element.edit_buffer())
-                .and_then(|buffer| buffer.selected_text().map(str::to_owned));
-            let edited = with_build(build, id, |edit| {
-                let (start, _) = edit.replace_selection();
-                Some((edit.text().to_owned(), edit.caret().max(start)))
-            });
-            if let (Some(text), Some((value, caret))) = (value, edited.flatten()) {
-                build.emit_event(UiEvent::at(target, Event::input(value, caret)));
-                build.emit_event(UiEvent::at(target, Event::copy(text)));
-            }
+            let Some(text) = state.buffer.selected_text().map(str::to_owned) else {
+                return Dispatch::CONTINUE;
+            };
+            state.buffer.replace_selection();
+            mirror(build, id, &state.buffer);
+            emit_input(build, target, &state.buffer);
+            build.emit_event(UiEvent::at(target, Event::copy(text)));
             Dispatch::handled()
         }
         Action::Paste => {
@@ -358,10 +357,19 @@ fn dispatch(
     }
 }
 
-fn with_build<T>(
-    build: &CapabilityContext,
-    id: crate::gui::WidgetId,
-    edit: impl FnOnce(&mut crate::EditBuffer) -> T,
-) -> Option<T> {
-    build.element_for(id)?.with_edit(edit).ok()
+fn mirror(build: &CapabilityContext, id: WidgetId, buffer: &crate::EditBuffer) {
+    let Some(element) = build.element_for(id) else {
+        return;
+    };
+    element.set_input(buffer.text());
+    element.set_selection(buffer.anchor(), buffer.caret());
+    element.set_input_preedit(buffer.preedit());
+    element.invalidate();
+}
+
+fn emit_input(build: &CapabilityContext, target: EventTarget, buffer: &crate::EditBuffer) {
+    build.emit_event(UiEvent::at(
+        target,
+        Event::input(buffer.text().to_owned(), buffer.caret()),
+    ));
 }

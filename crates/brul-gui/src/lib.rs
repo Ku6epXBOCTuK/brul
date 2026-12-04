@@ -113,8 +113,8 @@ pub use layout::{
 pub use paint::Frame;
 pub use rect::{ClipRect, Rect, RectSample, Shadow};
 pub use text::{
-    CaretPosition, CaretStop, PlacedGlyph, SelectionRect, TextAlign, TextEngine, TextError,
-    TextLayout, TextShaper, TextSize, TextStyle, VerticalAlign,
+    CaretPosition, CaretStop, InputGeometry, PlacedGlyph, SelectionRect, TextAlign, TextEngine,
+    TextError, TextLayout, TextShaper, TextSize, TextStyle, VerticalAlign,
 };
 pub use texture::{
     Advance, ExternalTexture, Revision, Texture, TextureError, TextureFrame, TextureSnapshot,

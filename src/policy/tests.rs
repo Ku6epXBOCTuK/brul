@@ -10,12 +10,12 @@ use crate::policy::{
 };
 use crate::ui::AssemblyParts;
 use crate::{
-    Build, Built, CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventKind,
-    EventQueue, EventSet, EventTarget, Hooks, RawEvent, RawEventSet, RawKind, RawUiEvent, StateId,
-    TestTheme, Ui, UiEvent, ViewError,
+    Build, Built, CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, EditBuffer, Event,
+    EventKind, EventQueue, EventSet, EventTarget, Hooks, RawEvent, RawEventSet, RawKind,
+    RawUiEvent, StateId, TestTheme, Ui, UiEvent, ViewError,
     gui::{
-        Dimension, ImeKind, KeyModifiers, KeyPress, LayoutStyle, Size, StyleSet, TextEngine,
-        Widget, WidgetId, WidgetStyle,
+        Dimension, ImeKind, KeyCode, KeyModifiers, KeyPress, LayoutStyle, NamedKey, Size, StyleSet,
+        TextEngine, Widget, WidgetId, WidgetStyle,
     },
 };
 
@@ -101,6 +101,106 @@ fn answer_paste(build: &CapabilityContext, event: &RawUiEvent) -> Dispatch {
     };
     build.emit_raw_event(RawUiEvent::at(event.target, RawEvent::paste(text)));
     Dispatch::handled()
+}
+
+struct VimEditor {
+    buffer: EditBuffer,
+    insert: bool,
+    seeded: bool,
+}
+
+impl Default for VimEditor {
+    fn default() -> Self {
+        Self {
+            buffer: EditBuffer::from_text(""),
+            insert: false,
+            seeded: false,
+        }
+    }
+}
+
+fn vim_state(build: &CapabilityContext) -> Option<Rc<RefCell<VimEditor>>> {
+    if build.get_state::<VimEditor>().is_none() {
+        build.set_state(VimEditor::default());
+    }
+    build.get_state()
+}
+
+fn vim_seed(build: &CapabilityContext, editor: &mut VimEditor) -> Option<WidgetId> {
+    let id = build.focused()?;
+    if !editor.seeded {
+        if let Some(element) = build.element_for(id)
+            && let Some(text) = element.input_text()
+        {
+            editor.buffer = EditBuffer::from_text(text);
+        }
+        editor.seeded = true;
+    }
+    Some(id)
+}
+
+fn vim_mirror(build: &CapabilityContext, id: WidgetId, buffer: &EditBuffer) {
+    let Some(element) = build.element_for(id) else {
+        return;
+    };
+    element.set_input(buffer.text());
+    element.set_selection(buffer.anchor(), buffer.caret());
+    element.invalidate();
+}
+
+fn vim_raw(build: &CapabilityContext, event: &RawUiEvent) -> Dispatch {
+    if build.handled() {
+        return Dispatch::CONTINUE;
+    }
+    let RawEvent::Key { key, .. } = &event.event else {
+        return Dispatch::CONTINUE;
+    };
+    let Some(state) = vim_state(build) else {
+        return Dispatch::CONTINUE;
+    };
+    let mut editor = state.borrow_mut();
+    let Some(id) = vim_seed(build, &mut editor) else {
+        return Dispatch::CONTINUE;
+    };
+    match &key.code {
+        KeyCode::Character(text) if text == "i" && !editor.insert => {
+            editor.insert = true;
+            Dispatch::handled()
+        }
+        KeyCode::Named(NamedKey::Escape) => {
+            editor.insert = false;
+            Dispatch::handled()
+        }
+        KeyCode::Character(text)
+            if editor.insert
+                && text.chars().count() == 1
+                && !text.chars().next().is_some_and(char::is_control) =>
+        {
+            editor.buffer.insert_replacing_selection(text);
+            vim_mirror(build, id, &editor.buffer);
+            build.emit_event(UiEvent::at(
+                event.target,
+                Event::input(editor.buffer.text().to_owned(), editor.buffer.caret()),
+            ));
+            Dispatch::handled()
+        }
+        _ => Dispatch::CONTINUE,
+    }
+}
+
+fn vim(component: &ComponentHandle) -> Hooks {
+    Hooks {
+        target: EventTarget::Window,
+        state: StateId::source("test", "vim"),
+        component: Rc::clone(component),
+        params: Vec::new(),
+        apply: noop_apply,
+        event: ignore_event,
+        raw_event: vim_raw,
+        cleanup: noop_cleanup,
+        events: EventSet::empty(),
+        raw_events: RawEventSet::from([RawKind::Key]),
+    }
 }
 
 fn clipboard(component: &ComponentHandle) -> Hooks {

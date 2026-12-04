@@ -184,8 +184,28 @@ impl Element<'_> {
         self.tree.borrow_mut().set_text(self.id, text.into())
     }
 
+    pub fn input_text(&self) -> Option<String> {
+        self.tree.borrow().input_text(self.id)
+    }
+
     pub fn set_input(&self, text: impl Into<String>) -> bool {
         self.tree.borrow_mut().set_input_text(self.id, text.into())
+    }
+
+    pub fn set_caret_position(&self, byte: usize) -> bool {
+        self.tree.borrow_mut().set_caret_position(self.id, byte)
+    }
+
+    pub fn set_selection(&self, anchor: usize, caret: usize) -> bool {
+        self.tree
+            .borrow_mut()
+            .set_selection_range(self.id, anchor, caret)
+    }
+
+    pub fn set_input_preedit(&self, text: impl Into<String>) -> bool {
+        self.tree
+            .borrow_mut()
+            .set_input_preedit(self.id, text.into())
     }
 
     pub fn set_checked(&self, checked: bool) -> bool {

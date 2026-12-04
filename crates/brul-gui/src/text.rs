@@ -342,6 +342,34 @@ impl Default for TextEngine {
     }
 }
 
+pub struct InputGeometry {
+    engine: TextEngine,
+    style: TextStyle,
+    max_width: Option<f32>,
+    scale: f32,
+}
+
+impl InputGeometry {
+    pub fn new(style: TextStyle, scale: f32) -> Self {
+        Self {
+            engine: TextEngine::new(),
+            style,
+            max_width: None,
+            scale,
+        }
+    }
+
+    pub fn with_max_width(mut self, max_width: Option<f32>) -> Self {
+        self.max_width = max_width;
+        self
+    }
+
+    pub fn layout(&mut self, text: &str) -> Result<TextLayout, TextError> {
+        self.engine
+            .layout(text, &self.style, self.max_width, self.scale)
+    }
+}
+
 fn place_glyphs(
     font_system: &mut FontSystem,
     swash: &mut SwashCache,
@@ -421,7 +449,9 @@ fn ceil_pixels(value: f32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{CaretStop, SelectionRect, TextError, TextLayout, TextSize};
+    use super::{
+        CaretStop, InputGeometry, SelectionRect, TextError, TextLayout, TextSize, TextStyle,
+    };
 
     fn stop(byte: usize, x: i32, y: i32) -> CaretStop {
         CaretStop {
@@ -448,6 +478,15 @@ mod tests {
                 stop(2, 20, 0),
             ],
         )
+    }
+
+    #[test]
+    fn input_geometry_lays_out_text_without_a_widget_tree() {
+        let mut geometry = InputGeometry::new(TextStyle::new(16.0), 1.0);
+        let layout = geometry.layout("abc").expect("layout");
+        assert!(layout.caret_at(0, 0) <= 3);
+        assert_eq!(layout.line_start(2), 0);
+        assert_eq!(layout.line_end(2), 3);
     }
 
     #[test]

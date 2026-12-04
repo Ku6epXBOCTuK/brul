@@ -465,3 +465,55 @@ pub(super) fn a_click_on_the_second_line_places_the_caret_there() {
 
     assert_eq!(caret_of(&ui, id), 5);
 }
+
+fn vim_ui(text: &str) -> (Ui<TestTheme>, WidgetId) {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let input = Widget::input(text).focusable(true);
+    let id = input.id();
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
+    let ui = assemble(input, vec![vim(&component), observer(&component)]);
+    {
+        let mut tree = ui.tree.borrow_mut();
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 200,
+                height: 100,
+            },
+            1.0,
+        )
+        .expect("layout");
+        tree.set_focused(Some(id));
+    }
+    SEEN.with(|seen| seen.borrow_mut().clear());
+    (ui, id)
+}
+
+#[test]
+pub(super) fn an_attach_can_own_the_buffer_and_switch_keymap() {
+    let (mut ui, id) = vim_ui("ab");
+    let plain = KeyModifiers::default();
+
+    ui.dispatch_raw(&[key_at(id, "x", plain)])
+        .expect("dispatch");
+    assert_eq!(text_of(&ui, id), "ab");
+    assert!(seen().is_empty());
+
+    ui.dispatch_raw(&[key_at(id, "i", plain)])
+        .expect("dispatch");
+    ui.dispatch_raw(&[key_at(id, "x", plain)])
+        .expect("dispatch");
+    assert_eq!(text_of(&ui, id), "abx");
+    assert_eq!(caret_of(&ui, id), 3);
+    assert_eq!(seen(), ["input:abx@3"]);
+
+    SEEN.with(|seen| seen.borrow_mut().clear());
+    ui.dispatch_raw(&[key_at(id, "Escape", plain)])
+        .expect("dispatch");
+    ui.dispatch_raw(&[key_at(id, "y", plain)])
+        .expect("dispatch");
+    assert_eq!(text_of(&ui, id), "abx");
+    assert!(seen().is_empty());
+}
