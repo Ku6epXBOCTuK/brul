@@ -154,11 +154,14 @@ pub fn apply(context: &CapabilityContext, params: &[Param], apply: Apply) -> Res
 pub struct PainterGuard {
     tree: Rc<RefCell<WidgetTree>>,
     id: WidgetId,
+    token: u64,
 }
 
 impl Drop for PainterGuard {
     fn drop(&mut self) {
-        self.tree.borrow_mut().remove_painter(self.id);
+        self.tree
+            .borrow_mut()
+            .remove_painter_token(self.id, self.token);
     }
 }
 
@@ -237,11 +240,28 @@ impl Element<'_> {
     }
 
     pub fn set_painter(&self, painter: Rc<dyn CanvasPainter>) -> PainterGuard {
-        self.tree.borrow_mut().set_painter(self.id, painter);
+        let token = self.tree.borrow_mut().set_painter(self.id, painter);
         PainterGuard {
             tree: Rc::clone(self.tree),
             id: self.id,
+            token,
         }
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.tree.borrow().scale()
+    }
+
+    pub fn rect(&self) -> Option<brul_gui::Rect> {
+        self.tree.borrow().rect(self.id)
+    }
+
+    pub fn content_origin(&self) -> Option<(i32, i32)> {
+        self.tree.borrow().content_origin(self.id)
+    }
+
+    pub fn local_point(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        self.tree.borrow().local_point(self.id, x, y)
     }
 
     pub fn edit_buffer(&self) -> Option<EditBuffer> {

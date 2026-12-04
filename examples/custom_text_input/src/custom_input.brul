@@ -9,11 +9,12 @@
         event input(ev: Object);
         event escape();
 
-        TextInput (
+        Canvas (
             field,
-            use: masked_editor(value: value, mode: mode),
+            focusable: true,
+            use: canvas_editor(value: value, mode: mode),
             use: custom_keys(),
             on input: changed
-        ) { "" }
+        )
     }
 </markup>

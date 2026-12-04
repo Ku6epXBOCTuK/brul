@@ -89,6 +89,10 @@ impl CapabilityContext {
         Some(Element::new(id, &self.tree))
     }
 
+    pub fn scale(&self) -> f32 {
+        self.tree.borrow().scale()
+    }
+
     pub fn hit(&self, x: i32, y: i32) -> Option<WidgetId> {
         self.tree.borrow().hit_active(x, y).ok().flatten()
     }

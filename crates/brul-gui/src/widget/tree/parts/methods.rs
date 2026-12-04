@@ -20,6 +20,8 @@ impl WidgetTree {
             modifiers: KeyModifiers::default(),
             dirty: HashSet::new(),
             painters: HashMap::new(),
+            painter_tokens: HashMap::new(),
+            next_painter_token: 1,
             ime_caret_areas: HashMap::new(),
             stale: HashSet::new(),
             full_dirty: true,
@@ -332,18 +334,30 @@ impl WidgetTree {
         self.index.contains_key(&id)
     }
 
-    pub fn set_painter(&mut self, id: WidgetId, painter: Rc<dyn CanvasPainter>) {
+    pub fn set_painter(&mut self, id: WidgetId, painter: Rc<dyn CanvasPainter>) -> u64 {
         if !self.index.contains_key(&id) {
-            return;
+            return 0;
         }
+        let token = self.next_painter_token;
+        self.next_painter_token = self.next_painter_token.wrapping_add(1);
         self.painters.insert(id, painter);
+        self.painter_tokens.insert(id, token);
         self.mark_dirty(id);
+        token
     }
 
     pub fn remove_painter(&mut self, id: WidgetId) {
+        self.painter_tokens.remove(&id);
         if self.painters.remove(&id).is_some() {
             self.mark_dirty(id);
         }
+    }
+
+    pub fn remove_painter_token(&mut self, id: WidgetId, token: u64) {
+        if self.painter_tokens.get(&id) != Some(&token) {
+            return;
+        }
+        self.remove_painter(id);
     }
 
     fn invalidate(&mut self) {

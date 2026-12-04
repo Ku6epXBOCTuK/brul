@@ -132,6 +132,23 @@ pub(crate) fn builtins() -> CapabilityTable {
         };
         table.insert(spec.name().to_owned(), spec);
     }
+    let name = "canvas_editor";
+    let spec = CapabilitySpec::Hooks {
+        name: name.to_owned(),
+        params: vec![
+            CapabilityParam {
+                name: "value".to_owned(),
+            },
+            CapabilityParam {
+                name: "mode".to_owned(),
+            },
+        ],
+        descriptor: format!(
+            "{POLICY_PREFIX}{}",
+            brul_capability::attach_policy_spec(name)
+        ),
+    };
+    table.insert(spec.name().to_owned(), spec);
     table
 }
 
@@ -145,7 +162,8 @@ fn view(widget: Widget) -> Option<&'static str> {
 }
 
 fn default(widget: Widget, prop: Prop) -> Option<ExprKind> {
-    (widget == Widget::Canvas && prop == Prop::Animated).then_some(ExprKind::Bool(false))
+    (widget == Widget::Canvas && matches!(prop, Prop::Animated | Prop::Focusable))
+        .then_some(ExprKind::Bool(false))
 }
 
 pub(crate) fn collect_into(

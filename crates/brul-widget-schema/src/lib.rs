@@ -82,12 +82,14 @@ impl Widget {
 
     pub fn events(self) -> &'static [Event] {
         match self {
-            Self::Container | Self::Text | Self::TextInput | Self::Image | Self::Layer => {
-                COMMON_EVENTS
-            }
+            Self::Container
+            | Self::Text
+            | Self::TextInput
+            | Self::Image
+            | Self::Layer
+            | Self::Canvas => COMMON_EVENTS,
             Self::Video => VIDEO_EVENTS,
             Self::WebView => WEBVIEW_EVENTS,
-            Self::Canvas => &[],
         }
     }
 }
@@ -283,7 +285,7 @@ const VIDEO_PROPS: &[Prop] = &[Prop::Source, Prop::Playing];
 const VIDEO_EVENTS: &[Event] = &[Event::Ended, Event::Error];
 const WEBVIEW_PROPS: &[Prop] = &[Prop::Source, Prop::Visible];
 const WEBVIEW_EVENTS: &[Event] = &[Event::Message];
-const CANVAS_PROPS: &[Prop] = &[Prop::Animated];
+const CANVAS_PROPS: &[Prop] = &[Prop::Animated, Prop::Focusable];
 
 #[cfg(test)]
 mod tests {

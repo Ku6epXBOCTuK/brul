@@ -1,6 +1,7 @@
 use cosmic_text::{Align, Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
 
 use crate::atlas::{Atlas, AtlasSlot};
+use crate::widget::CaretArea;
 
 include!(concat!(env!("OUT_DIR"), "/style_text.rs"));
 
@@ -124,6 +125,16 @@ impl TextLayout {
                 y: stop.y,
                 height: stop.height,
             })
+    }
+
+    pub fn caret_area(&self, byte: usize) -> CaretArea {
+        let position = self.caret(byte);
+        CaretArea {
+            x: position.x,
+            y: position.y,
+            width: 1,
+            height: position.height.max(1) as u32,
+        }
     }
 
     pub fn caret_at(&self, x: i32, y: i32) -> usize {

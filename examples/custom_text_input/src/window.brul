@@ -27,6 +27,11 @@
         mode = "digest";
         status = "digest";
     }
+
+    function usePin(): Void {
+        mode = "pin";
+        status = "pin";
+    }
 </script>
 
 <use>
@@ -43,6 +48,7 @@
                 Button (label: "mask", on clicked: useMask) { }
                 Button (label: "reverse", on clicked: useReverse) { }
                 Button (label: "digest", on clicked: useDigest) { }
+                Button (label: "pin", on clicked: usePin) { }
             }
             CustomTextInput (
                 value: secret,
@@ -50,7 +56,7 @@
                 on input: changed,
                 on escape: escaped
             ) { }
-            TextInput (other) { "" }
+            Canvas (other, focusable: true)
             Text (raw) { secret }
             Text (position) { caret }
             Text (hint) { status }

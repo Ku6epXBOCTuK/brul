@@ -12,8 +12,11 @@ pub fn view(
     let animated = component
         .borrow_mut()
         .seed::<bool>("animated", Position::default())?;
+    let focusable = component
+        .borrow_mut()
+        .seed::<bool>("focusable", Position::default())?;
     Ok(Built {
-        widget: Widget::canvas(CanvasSpec::new().animated(animated)),
+        widget: Widget::canvas(CanvasSpec::new().animated(animated)).focusable(focusable),
         bindings: Vec::new(),
         handlers: Vec::new(),
         props: Vec::new(),

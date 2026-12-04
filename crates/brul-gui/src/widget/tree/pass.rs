@@ -118,6 +118,32 @@ impl WidgetTree {
         Some(Rect::new(bounds.x, bounds.y, bounds.width, bounds.height))
     }
 
+    pub fn scale(&self) -> f32 {
+        self.geometry
+            .as_ref()
+            .map_or(1.0, |geometry| geometry.scale)
+    }
+
+    pub fn content_origin(&self, id: WidgetId) -> Option<(i32, i32)> {
+        let geometry = self.geometry.as_ref()?;
+        let slot = self.index.get(&id)?;
+        let bounds = geometry.boxes.get(slot.index())?;
+        let style = self.nodes[slot.index()].layout_style();
+        Some((
+            bounds
+                .x
+                .saturating_add((style.border_width.left + style.padding.left) as i32),
+            bounds
+                .y
+                .saturating_add((style.border_width.top + style.padding.top) as i32),
+        ))
+    }
+
+    pub fn local_point(&self, id: WidgetId, x: i32, y: i32) -> Option<(i32, i32)> {
+        let (origin_x, origin_y) = self.content_origin(id)?;
+        Some((x - origin_x, y - origin_y))
+    }
+
     pub fn snapshot(&mut self) -> Result<&WidgetSnapshot, WidgetError> {
         if self.snapshot.is_none() || (self.snapshot_stale && !self.patch_snapshot()) {
             let geometry = self.geometry.as_ref().ok_or(WidgetError::NoLayout)?;

@@ -179,6 +179,29 @@ fn removing_painter_drops_canvas_commands() {
 }
 
 #[test]
+fn replacing_a_painter_does_not_remove_the_new_one_when_the_old_guard_drops() {
+    let canvas = canvas(CanvasSpec::new(), 1.0);
+    let id = canvas.id();
+    let mut tree = tree(Widget::column(vec![canvas]));
+    let first = tree.set_painter(id, Rc::new(Probe));
+    let second = tree.set_painter(id, Rc::new(ShapingPainter));
+
+    tree.remove_painter_token(id, first);
+    let snapshot = tree.snapshot().expect("snapshot");
+    let commands = draw(snapshot, &Dirty::all());
+    assert_eq!(commands.len(), 2);
+    assert!(
+        commands
+            .iter()
+            .all(|command| matches!(command, DrawCommand::Glyph(_)))
+    );
+
+    tree.remove_painter_token(id, second);
+    let snapshot = tree.snapshot().expect("snapshot");
+    assert!(draw(snapshot, &Dirty::all()).is_empty());
+}
+
+#[test]
 fn a_focusable_canvas_can_report_its_own_ime_caret_area() {
     let canvas = canvas(CanvasSpec::new(), 1.0).focusable(true);
     let id = canvas.id();
