@@ -1,0 +1,15 @@
+[package]
+name = "brul-kit"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/Ku6epXBOCTuK/brul"
+
+[dependencies]
+brul-codegen = { workspace = true }
+brul-gui = { workspace = true }
+brul-macros = { workspace = true }
+brul-script = { workspace = true }
+
+[lints]
+workspace = true

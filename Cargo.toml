@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 brul-codegen = { workspace = true }
 brul-ident = { workspace = true }
+brul-kit = { workspace = true }
 brul-gui = { workspace = true }
 brul-gpu = { workspace = true }
 brul-macros = { workspace = true }
@@ -84,6 +85,7 @@ brul-event = { path = 'crates/brul-event' }
 brul-gpu = { path = 'crates/brul-gpu' }
 brul-gui = { path = 'crates/brul-gui' }
 brul-ident = { path = 'crates/brul-ident' }
+brul-kit = { path = 'crates/brul-kit' }
 brul-layout = { path = 'crates/brul-layout' }
 brul-lang-gen = { path = 'crates/brul-lang-gen' }
 brul-lang-schema = { path = 'crates/brul-lang-schema' }

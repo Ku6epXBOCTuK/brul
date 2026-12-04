@@ -12,6 +12,7 @@ mod event;
 mod handle;
 pub mod policy;
 
+pub use brul_kit as kit;
 pub use handle::Message;
 pub mod logging;
 mod run;

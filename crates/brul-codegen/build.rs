@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let dir = root.join("..").join("..").join("kit");
+    let dir = root.join("..").join("brul-kit").join("kit");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut sources = Vec::new();
     for entry in fs::read_dir(&dir).expect("cannot read the kit directory") {

@@ -19,8 +19,8 @@
 </use>
 ```
 
-`brul:` — имя файла кита, а не путь: исходник зашит в `brul-codegen` из каталога
-`kit/` этого репозитория.
+`brul:` — имя файла кита, а не путь: исходник лежит в `crates/brul-kit/kit/`
+этого репозитория и зашивается в `brul-codegen` при сборке.
 
 ```brul
 Button (label: "Открыть", variant: "primary", on clicked: open) { }

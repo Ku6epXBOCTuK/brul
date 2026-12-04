@@ -315,6 +315,7 @@ dependencies = [
  "brul-gpu",
  "brul-gui",
  "brul-ident",
+ "brul-kit",
  "brul-lang-gen",
  "brul-macros",
  "brul-reactive",
@@ -435,6 +436,16 @@ dependencies = [
 [[package]]
 name = "brul-ident"
 version = "0.1.0"
+
+[[package]]
+name = "brul-kit"
+version = "0.1.0"
+dependencies = [
+ "brul-codegen",
+ "brul-gui",
+ "brul-macros",
+ "brul-script",
+]
 
 [[package]]
 name = "brul-lang-gen"

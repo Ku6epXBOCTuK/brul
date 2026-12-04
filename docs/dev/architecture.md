@@ -8,7 +8,8 @@ render HTML. A WebView attaches as a platform view.
 ## Crates
 
 ```sh
-brul                   facade: `Ui`, startup, bindings, and built-in input policies (`src/policy`)
+brul                   facade: `Ui`, startup, bindings, and shared input policies (`src/policy`)
+brul-kit               ui kit: `.brul` components and the reference editor attach
 brul-codegen           DSL loading and codegen: resolve/import, styles, Rust emission
 brul-event             dictionary of raw and semantic events
 brul-gui               primitives, text, and widgets
@@ -254,7 +255,7 @@ for each included `.brul` file, and its `<script>` source as a sibling `.script`
 file into `OUT_DIR`. The build includes them in the binary.
 
 Kit components such as `brul:button` come from a table embedded in codegen when
-BRUL is built. The application has no `kit/` copy.
+BRUL is built. The application has no `crates/brul-kit/kit/` copy.
 
 `main.rs` starts generated code through `brul::run_generated`. Initial values
 arrive as seed objects. Window actions arrive as host commands marked with

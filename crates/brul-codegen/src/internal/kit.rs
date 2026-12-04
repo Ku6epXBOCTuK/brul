@@ -4,7 +4,7 @@ include!(concat!(env!("OUT_DIR"), "/kit.rs"));
 
 pub const PREFIX: &str = "brul:";
 
-const DIR: &str = "kit";
+const DIR: &str = "crates/brul-kit/kit";
 
 pub fn source(name: &str) -> Option<&'static str> {
     SOURCES

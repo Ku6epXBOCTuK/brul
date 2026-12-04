@@ -306,7 +306,10 @@ pub(super) fn builtin_hook_masks_match_the_attach_attributes() {
     let graph = reactive.handle();
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     for (source, hooks) in [
-        (include_str!("../editor.rs"), editor(&component)),
+        (
+            include_str!("../../../crates/brul-kit/src/editor.rs"),
+            editor(&component),
+        ),
         (include_str!("../keyboard.rs"), keyboard(&component)),
         (include_str!("../pointer.rs"), pointer(&component)),
         (include_str!("../scroll.rs"), scroll(&component)),
