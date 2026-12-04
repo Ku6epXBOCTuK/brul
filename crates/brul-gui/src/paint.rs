@@ -4,7 +4,7 @@ use crate::draw::{
 };
 use crate::rect::{ClipRect, Rect};
 use crate::widget::Dirty;
-use crate::{Color, Shadow, WidgetSnapshot, WidgetSnapshotNode};
+use crate::{Color, Shadow, TextEngine, WidgetSnapshot, WidgetSnapshotNode};
 
 #[derive(Clone, Debug)]
 pub struct Frame {
@@ -59,19 +59,32 @@ impl Frame {
         self.pixels.fill(0);
     }
 
-    pub fn paint(&mut self, snapshot: &WidgetSnapshot, atlas: &Atlas, dirty: &Dirty) {
-        self.paint_impl(snapshot, atlas, dirty, true, true);
+    pub fn paint(
+        &mut self,
+        snapshot: &WidgetSnapshot,
+        engine: &mut TextEngine,
+        dirty: &Dirty,
+        scale: f32,
+    ) {
+        self.paint_impl(snapshot, engine, dirty, scale, true, true);
     }
 
-    pub fn paint_content(&mut self, snapshot: &WidgetSnapshot, atlas: &Atlas, dirty: &Dirty) {
-        self.paint_impl(snapshot, atlas, dirty, false, false);
+    pub fn paint_content(
+        &mut self,
+        snapshot: &WidgetSnapshot,
+        engine: &mut TextEngine,
+        dirty: &Dirty,
+        scale: f32,
+    ) {
+        self.paint_impl(snapshot, engine, dirty, scale, false, false);
     }
 
     fn paint_impl(
         &mut self,
         snapshot: &WidgetSnapshot,
-        atlas: &Atlas,
+        engine: &mut TextEngine,
         dirty: &Dirty,
+        scale: f32,
         shapes: bool,
         content: bool,
     ) {
@@ -99,7 +112,8 @@ impl Frame {
         }
 
         let mut commands = Vec::new();
-        draw_commands(snapshot, dirty, &mut commands);
+        draw_commands(snapshot, dirty, engine, scale, &mut commands);
+        let atlas = engine.atlas();
         for command in &commands {
             match command {
                 DrawCommand::Shape(shape) if shapes => self.paint_shape(snapshot, shape, clip),

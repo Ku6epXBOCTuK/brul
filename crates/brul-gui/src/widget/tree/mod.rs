@@ -110,6 +110,7 @@ pub struct WidgetTree {
     modifiers: KeyModifiers,
     dirty: HashSet<WidgetId>,
     painters: HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    ime_caret_areas: HashMap<WidgetId, CaretArea>,
     stale: HashSet<Slot>,
     full_dirty: bool,
     layout_dirty: bool,

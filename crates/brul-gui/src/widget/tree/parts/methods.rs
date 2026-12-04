@@ -20,6 +20,7 @@ impl WidgetTree {
             modifiers: KeyModifiers::default(),
             dirty: HashSet::new(),
             painters: HashMap::new(),
+            ime_caret_areas: HashMap::new(),
             stale: HashSet::new(),
             full_dirty: true,
             layout_dirty: true,
@@ -177,12 +178,14 @@ impl WidgetTree {
             source: node.source,
         };
         self.index.remove(&widget.id);
+        self.ime_caret_areas.remove(&widget.id);
         self.free.push(slot);
         widget
     }
 
     fn remove(&mut self, slot: Slot) {
         let id = self.nodes[slot.index()].id;
+        self.ime_caret_areas.remove(&id);
         if self.focused == Some(id) {
             self.focused = None;
         }
@@ -251,6 +254,7 @@ impl WidgetTree {
         self.nodes.clear();
         self.index.clear();
         self.painters.clear();
+        self.ime_caret_areas.clear();
         self.free.clear();
         self.stale.clear();
         self.active_transitions = 0;

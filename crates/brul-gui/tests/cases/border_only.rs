@@ -30,7 +30,7 @@ fn a_border_only_widget_is_drawn() {
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
     let mut commands = Vec::new();
-    draw_commands(snapshot, &Dirty::all(), &mut commands);
+    draw_commands(snapshot, &Dirty::all(), &mut engine, 1.0, &mut commands);
 
     assert!(
         commands

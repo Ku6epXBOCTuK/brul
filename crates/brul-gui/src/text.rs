@@ -226,6 +226,34 @@ pub enum TextError {
     AtlasFull,
 }
 
+mod sealed {
+    pub trait Sealed {}
+}
+
+pub trait TextShaper: sealed::Sealed {
+    fn layout(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        max_width: Option<f32>,
+        scale: f32,
+    ) -> Result<TextLayout, TextError>;
+}
+
+impl sealed::Sealed for TextEngine {}
+
+impl TextShaper for TextEngine {
+    fn layout(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        max_width: Option<f32>,
+        scale: f32,
+    ) -> Result<TextLayout, TextError> {
+        TextEngine::layout(self, text, style, max_width, scale)
+    }
+}
+
 pub struct TextEngine {
     font_system: FontSystem,
     swash: SwashCache,

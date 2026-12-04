@@ -21,6 +21,13 @@ fn input_node(snapshot: &mut WidgetSnapshot) -> &mut WidgetSnapshotNode {
     snapshot.nodes.last_mut().expect("input")
 }
 
+fn draw(snapshot: &WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> {
+    let mut engine = TextEngine::new();
+    let mut commands = Vec::new();
+    draw_commands(snapshot, dirty, &mut engine, 1.0, &mut commands);
+    commands
+}
+
 #[test]
 fn vertical_offset_and_scroll_apply_to_glyphs_and_selection() {
     let mut snapshot = input_snapshot();
@@ -40,8 +47,7 @@ fn vertical_offset_and_scroll_apply_to_glyphs_and_selection() {
     let first = text.glyphs[0];
     let height = text.size.height;
 
-    let mut commands = Vec::new();
-    draw_commands(&snapshot, &Dirty::all(), &mut commands);
+    let commands = draw(&snapshot, &Dirty::all());
 
     let offset = crate::VerticalAlign::Center.offset(40, height) as i32 - 3;
     let glyph = commands
@@ -82,8 +88,7 @@ fn preedit_shift_uses_the_caret_x() {
     let last = preedit.glyphs.last().expect("preedit glyph");
     let shift = 30 - preedit.size.width as i32;
 
-    let mut commands = Vec::new();
-    draw_commands(&snapshot, &Dirty::all(), &mut commands);
+    let commands = draw(&snapshot, &Dirty::all());
 
     let glyph = commands
         .iter()
@@ -119,8 +124,7 @@ fn caret_without_text_uses_a_clamped_height() {
         height: 6,
     });
 
-    let mut commands = Vec::new();
-    draw_commands(&snapshot, &Dirty::all(), &mut commands);
+    let commands = draw(&snapshot, &Dirty::all());
 
     let caret = commands
         .iter()
@@ -146,8 +150,7 @@ fn preedit_without_caret_emits_no_composition_commands() {
     node.caret = None;
     let glyph_count = node.text.as_ref().expect("text").glyphs.len();
 
-    let mut commands = Vec::new();
-    draw_commands(&snapshot, &Dirty::all(), &mut commands);
+    let commands = draw(&snapshot, &Dirty::all());
 
     assert_eq!(
         commands
@@ -172,8 +175,7 @@ fn dirty_limits_commands_to_the_listed_node() {
         ids: vec![first],
     };
 
-    let mut commands = Vec::new();
-    draw_commands(&snapshot, &dirty, &mut commands);
+    let commands = draw(&snapshot, &dirty);
 
     assert!(commands.iter().all(|command| match command {
         DrawCommand::Shape(shape) => shape.node == 0,
@@ -196,8 +198,7 @@ fn image_tint_is_resolved_once() {
     node.style.tint = Some(Color::rgb(40, 50, 60));
     node.image = Some(Image::from(texture));
 
-    let mut commands = Vec::new();
-    draw_commands(&snapshot, &Dirty::all(), &mut commands);
+    let commands = draw(&snapshot, &Dirty::all());
 
     let image = commands
         .iter()

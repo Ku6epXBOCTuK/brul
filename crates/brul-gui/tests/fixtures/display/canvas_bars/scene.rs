@@ -14,8 +14,8 @@ pub struct Scene;
 struct Bars;
 
 impl CanvasPainter for Bars {
-    fn paint(&self, ctx: &PaintCtx<'_>) -> Vec<PaintCommand> {
-        let rect = ctx.rect;
+    fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
+        let rect = ctx.rect();
         let height = rect.height.saturating_sub(4) as i32;
         (0..12)
             .map(|index| {

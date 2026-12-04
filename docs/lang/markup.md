@@ -672,10 +672,17 @@ Canvas (plot, animated: true, use: waveform)
 `ctx.element().set_painter(..)` it registers a `brul::gui::CanvasPainter` and
 stores the returned `brul::PainterGuard`.
 
-The painter receives a `PaintCtx` with the content rectangle and the element
-style. It returns `Vec<PaintCommand>`. Commands turn into ordinary draw commands
-with clip and node opacity. When data changes, the attach calls
-`element.invalidate()`.
+The painter receives a mutable `PaintCtx`. It exposes `rect()`, `style()`,
+`scale()` and `layout(text, style, max_width)`. `layout()` shapes text through
+the engine shaper and returns `TextLayout` with glyphs, caret positions and
+selection rectangles. A painter can use these helpers to draw a custom text
+input without `TextInput`. It returns `Vec<PaintCommand>`. Commands turn into
+ordinary draw commands with clip and node opacity. When data changes, the attach
+calls `element.invalidate()`.
+
+A custom input that draws its own caret can register an IME area through
+`element.set_ime_caret_area(Option<CaretArea>)`. A focused element with a
+registered area provides it to the IME cursor request.
 
 ## Custom widgets in Rust
 

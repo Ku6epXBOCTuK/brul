@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
+use crate::text::{TextLayout, TextShaper};
 use crate::{AtlasSlot, Color, Rect, Shadow, Texture, WidgetStyle};
+use crate::{TextError, TextStyle};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CanvasSpec {
@@ -19,8 +21,47 @@ impl CanvasSpec {
 }
 
 pub struct PaintCtx<'a> {
-    pub rect: Rect,
-    pub style: &'a WidgetStyle,
+    rect: Rect,
+    style: &'a WidgetStyle,
+    scale: f32,
+    shaper: &'a mut dyn TextShaper,
+}
+
+impl<'a> PaintCtx<'a> {
+    pub fn new(
+        rect: Rect,
+        style: &'a WidgetStyle,
+        scale: f32,
+        shaper: &'a mut dyn TextShaper,
+    ) -> Self {
+        Self {
+            rect,
+            style,
+            scale,
+            shaper,
+        }
+    }
+
+    pub fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    pub fn style(&self) -> &WidgetStyle {
+        self.style
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    pub fn layout(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        max_width: Option<f32>,
+    ) -> Result<TextLayout, TextError> {
+        self.shaper.layout(text, style, max_width, self.scale)
+    }
 }
 
 #[derive(Clone)]
@@ -60,5 +101,5 @@ pub enum PaintCommand {
 }
 
 pub trait CanvasPainter {
-    fn paint(&self, ctx: &PaintCtx<'_>) -> Vec<PaintCommand>;
+    fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand>;
 }

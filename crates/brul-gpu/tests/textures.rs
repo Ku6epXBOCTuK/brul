@@ -32,8 +32,9 @@ fn fixed(width: u32, height: u32) -> LayoutStyle {
 }
 
 fn draw(snapshot: &brul_gui::WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> {
+    let mut engine = TextEngine::new();
     let mut commands = Vec::new();
-    draw_commands(snapshot, dirty, &mut commands);
+    draw_commands(snapshot, dirty, &mut engine, 1.0, &mut commands);
     commands
 }
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use brul_gpu::effect::Effects;
-use brul_gui::{Atlas, Cursor, Dirty, WidgetSnapshot};
+use brul_gui::{Cursor, Dirty, TextEngine, WidgetSnapshot};
 use winit::cursor::{Cursor as WinitCursor, CursorIcon};
 use winit::window::{Window, WindowLevel};
 
@@ -89,6 +89,13 @@ pub(crate) struct FrameInfo {
     pub frame: u32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FrameContext<'a> {
+    pub info: FrameInfo,
+    pub effects: &'a Effects,
+    pub scale: f32,
+}
+
 pub(crate) enum Renderer {
     Gpu(Box<Gpu>),
     Software(SoftwareRenderer),
@@ -103,10 +110,9 @@ pub(crate) trait TestRenderer {
     fn render(
         &mut self,
         snapshot: &WidgetSnapshot,
-        atlas: &Atlas,
+        engine: &mut TextEngine,
         dirty: &Dirty,
-        info: FrameInfo,
-        effects: &Effects,
+        context: FrameContext<'_>,
     ) -> bool;
     fn capture(&mut self) -> Option<Vec<u8>>;
 }
@@ -134,16 +140,17 @@ impl Renderer {
         &mut self,
         surface: &dyn Surface,
         snapshot: &WidgetSnapshot,
-        atlas: &Atlas,
+        engine: &mut TextEngine,
         dirty: &Dirty,
-        info: FrameInfo,
-        effects: &Effects,
+        context: FrameContext<'_>,
     ) -> bool {
         match self {
-            Self::Gpu(gpu) => gpu.render(surface, snapshot, atlas, dirty, info, effects),
-            Self::Software(software) => software.render(surface, snapshot, atlas, dirty),
+            Self::Gpu(gpu) => gpu.render(surface, snapshot, engine, dirty, context),
+            Self::Software(software) => {
+                software.render(surface, snapshot, engine, dirty, context.scale)
+            }
             #[cfg(test)]
-            Self::Test(renderer) => renderer.render(snapshot, atlas, dirty, info, effects),
+            Self::Test(renderer) => renderer.render(snapshot, engine, dirty, context),
         }
     }
 

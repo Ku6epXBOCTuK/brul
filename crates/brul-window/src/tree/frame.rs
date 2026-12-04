@@ -5,7 +5,7 @@ use std::time::Instant;
 use brul_gui::{Dirty, Size, WidgetTree};
 use tracing::{debug, info, trace, warn};
 
-use crate::surface::{FrameInfo, Surface};
+use crate::surface::{FrameContext, FrameInfo, Surface};
 use crate::window::{ColorScheme, WindowError};
 
 use super::{Step, TreeApp};
@@ -62,6 +62,9 @@ where
     }
 
     pub(super) fn render(&mut self, surface: &dyn Surface) -> Step {
+        if let Some(window) = self.window.clone() {
+            self.sync_ime(window.as_ref());
+        }
         match self.render_frame(surface) {
             Ok(()) => Step::Continue,
             Err(error) => self.fail(error.into()),
@@ -102,7 +105,7 @@ where
         let Some(renderer) = self.renderer.as_mut() else {
             return Ok(());
         };
-        let Some(engine) = self.engine.as_ref() else {
+        let Some(engine) = self.engine.as_mut() else {
             return Ok(());
         };
         let effects = self.config.effects;
@@ -116,9 +119,13 @@ where
             } else {
                 dirty
             };
+            let context = FrameContext {
+                info,
+                effects: &effects,
+                scale: surface.scale_factor() as f32,
+            };
             let started = Instant::now();
-            self.presented =
-                renderer.render(surface, snapshot, engine.atlas(), &paint, info, &effects);
+            self.presented = renderer.render(surface, snapshot, engine, &paint, context);
             crate::perf::raster(self.config.settings.backend, started.elapsed());
             self.frames += 1;
             if !self.dumped

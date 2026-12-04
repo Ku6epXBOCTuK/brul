@@ -66,7 +66,7 @@ fn paints_background_and_rounds_corners() {
     let snapshot = tree.snapshot().expect("snapshot");
     let mut frame = Frame::new(16, 16);
 
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     assert_eq!(pixel(&frame, 8, 8), [255, 0, 0, 255]);
     assert_eq!(pixel(&frame, 0, 0), [0, 0, 0, 0]);
@@ -94,7 +94,7 @@ fn paints_text_ink() {
     let snapshot = tree.snapshot().expect("snapshot");
     let mut frame = Frame::new(64, 64);
 
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     let inked = frame
         .pixels()
@@ -132,7 +132,7 @@ fn paint_content_leaves_text_and_images_to_the_gpu() {
     let snapshot = tree.snapshot().expect("snapshot");
     let mut frame = Frame::new(64, 64);
 
-    frame.paint_content(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint_content(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     assert!(frame.pixels().iter().all(|byte| *byte == 0));
 }
@@ -158,7 +158,7 @@ fn paints_tinted_image() {
     let snapshot = tree.snapshot().expect("snapshot");
     let mut frame = Frame::new(8, 8);
 
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     assert_eq!(pixel(&frame, 0, 0), [255, 128, 0, 255]);
 }
@@ -184,7 +184,7 @@ fn opacity_produces_premultiplied_pixels() {
     let snapshot = tree.snapshot().expect("snapshot");
     let mut frame = Frame::new(8, 8);
 
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     assert_eq!(pixel(&frame, 0, 0), [128, 128, 128, 128]);
 }
@@ -227,7 +227,7 @@ fn dirty_region_leaves_the_rest_of_the_frame_alone() {
     let mut frame = Frame::new(16, 16);
     let dirty = tree.take_dirty();
     let snapshot = tree.snapshot().expect("snapshot");
-    frame.paint(snapshot, engine.atlas(), &dirty);
+    frame.paint(snapshot, &mut engine, &dirty, 1.0);
     assert_eq!(pixel(&frame, 0, 0), [255, 0, 0, 255]);
 
     tree.set_checked(second_id, true);
@@ -235,7 +235,7 @@ fn dirty_region_leaves_the_rest_of_the_frame_alone() {
     assert!(!dirty.full);
     assert!(dirty.ids.contains(&second_id));
     let snapshot = tree.snapshot().expect("snapshot");
-    frame.paint(snapshot, engine.atlas(), &dirty);
+    frame.paint(snapshot, &mut engine, &dirty, 1.0);
 
     assert_eq!(pixel(&frame, 0, 0), [255, 0, 0, 255]);
     assert_eq!(pixel(&frame, 0, 8), [0, 0, 255, 255]);
@@ -257,7 +257,7 @@ fn full_repaint_replaces_previous_pixels() {
         .expect("layout");
     let mut frame = Frame::new(16, 16);
     let snapshot = first.snapshot().expect("snapshot");
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     let mut second = WidgetTree::new(full_view(Color::rgb(0, 0, 255)));
     second
@@ -271,7 +271,7 @@ fn full_repaint_replaces_previous_pixels() {
         )
         .expect("layout");
     let snapshot = second.snapshot().expect("snapshot");
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     assert_eq!(pixel(&frame, 0, 0), [0, 0, 255, 255]);
 }
@@ -304,7 +304,7 @@ fn first_ink_row(widget: Widget) -> u32 {
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
     let mut frame = Frame::new(40, 40);
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     (0..frame.height())
         .find(|y| (0..frame.width()).any(|x| pixel(&frame, x, *y)[3] > 0))
@@ -346,7 +346,7 @@ fn text_does_not_paint_outside_its_box() {
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
     let mut frame = Frame::new(40, 60);
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     let inked_inside = (0..20u32).any(|y| (0..frame.width()).any(|x| pixel(&frame, x, y)[3] > 0));
     let inked_below =
@@ -393,6 +393,6 @@ fn painted(root: Widget) -> (WidgetTree, TextEngine, Frame) {
     let _ = tree.take_dirty();
     let mut frame = Frame::new(32, 32);
     let snapshot = tree.snapshot().expect("snapshot");
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
     (tree, engine, frame)
 }

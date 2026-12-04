@@ -27,8 +27,8 @@ impl WavePainter {
 }
 
 impl CanvasPainter for WavePainter {
-    fn paint(&self, ctx: &PaintCtx<'_>) -> Vec<PaintCommand> {
-        let rect = ctx.rect;
+    fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
+        let rect = ctx.rect();
         let step = (rect.width / 24) as i32;
         let bar = (step / 2).max(1);
         let phase = self.started.elapsed().as_secs_f32();
@@ -49,18 +49,17 @@ impl CanvasPainter for WavePainter {
 
 #[cfg(test)]
 mod tests {
-    use brul::gui::{CanvasPainter, Rect, WidgetStyle};
+    use brul::gui::{CanvasPainter, Rect, TextEngine, WidgetStyle};
 
-    use super::{PaintCommand, PaintCtx, WavePainter};
+    use super::{PaintCommand, WavePainter};
 
     #[test]
     fn bars_stay_inside_the_canvas_rect() {
         let rect = Rect::new(10, 20, 120, 40);
         let style = WidgetStyle::default();
-        let commands = WavePainter::new().paint(&PaintCtx {
-            rect,
-            style: &style,
-        });
+        let mut engine = TextEngine::new();
+        let mut ctx = brul::gui::PaintCtx::new(rect, &style, 1.0, &mut engine);
+        let commands = WavePainter::new().paint(&mut ctx);
         assert_eq!(commands.len(), 24);
         for command in commands {
             let PaintCommand::Rect(bar) = command else {

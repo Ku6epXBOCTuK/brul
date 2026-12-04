@@ -322,6 +322,14 @@ impl Element<'_> {
     pub fn caret_area_at(&self, byte: usize) -> Option<brul_gui::CaretArea> {
         self.tree.borrow().caret_area_at(self.id, byte)
     }
+
+    pub fn set_ime_caret_area(&self, area: Option<brul_gui::CaretArea>) -> bool {
+        self.tree.borrow_mut().set_ime_caret_area(self.id, area)
+    }
+
+    pub fn ime_caret_area(&self) -> Option<brul_gui::CaretArea> {
+        self.tree.borrow().ime_caret_area(self.id)
+    }
 }
 
 #[cfg(test)]
@@ -333,7 +341,7 @@ mod tests {
     struct Probe;
 
     impl CanvasPainter for Probe {
-        fn paint(&self, _ctx: &PaintCtx<'_>) -> Vec<PaintCommand> {
+        fn paint(&self, _ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
             Vec::new()
         }
     }

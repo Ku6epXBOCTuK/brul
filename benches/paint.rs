@@ -40,7 +40,7 @@ fn paint_full_frame(c: &mut Criterion) {
         b.iter_batched(
             || (),
             |()| {
-                frame.paint(snapshot, engine.atlas(), &dirty);
+                frame.paint(snapshot, &mut engine, &dirty, 1.0);
                 black_box(frame.pixels().as_ptr());
             },
             BatchSize::SmallInput,

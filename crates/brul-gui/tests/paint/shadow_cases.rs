@@ -67,19 +67,19 @@ fn removing_a_hovered_shadow_clears_its_tail() {
         ),
     );
     let child_id = child.id();
-    let (mut tree, engine, mut frame) = painted(padded_root(child));
+    let (mut tree, mut engine, mut frame) = painted(padded_root(child));
 
     tree.set_hovered(child_id, true);
     let dirty = tree.take_dirty();
     assert!(dirty.ids.contains(&child_id));
     let snapshot = tree.snapshot().expect("snapshot");
-    frame.paint(snapshot, engine.atlas(), &dirty);
+    frame.paint(snapshot, &mut engine, &dirty, 1.0);
     assert_eq!(pixel(&frame, 12, 18), [255, 0, 0, 255]);
 
     tree.set_hovered(child_id, false);
     let dirty = tree.take_dirty();
     let snapshot = tree.snapshot().expect("snapshot");
-    frame.paint(snapshot, engine.atlas(), &dirty);
+    frame.paint(snapshot, &mut engine, &dirty, 1.0);
     assert_eq!(pixel(&frame, 12, 18), [0, 0, 0, 0]);
 }
 
@@ -89,14 +89,14 @@ fn a_dirty_parent_repaints_its_child() {
     let child_id = child.id();
     let root = padded_root(child);
     let root_id = root.id();
-    let (mut tree, engine, mut frame) = painted(root);
+    let (mut tree, mut engine, mut frame) = painted(root);
 
     tree.mark_dirty(root_id);
     let dirty = tree.take_dirty();
     assert!(dirty.ids.contains(&child_id));
 
     let snapshot = tree.snapshot().expect("snapshot");
-    frame.paint(snapshot, engine.atlas(), &dirty);
+    frame.paint(snapshot, &mut engine, &dirty, 1.0);
     assert_eq!(pixel(&frame, 16, 16), [0, 255, 0, 255]);
 }
 
@@ -137,8 +137,9 @@ fn clips_children_to_a_rounded_parent() {
     let mut frame = Frame::new(32, 32);
     frame.paint(
         tree.snapshot().expect("snapshot"),
-        engine.atlas(),
+        &mut engine,
         &Dirty::all(),
+        1.0,
     );
 
     assert_eq!(pixel(&frame, 8, 8), [255, 0, 0, 255]);
@@ -183,8 +184,9 @@ fn clip_keeps_a_growing_text_child_inside_its_box() {
     let mut frame = Frame::new(100, 80);
     frame.paint(
         tree.snapshot().expect("snapshot"),
-        engine.atlas(),
+        &mut engine,
         &Dirty::all(),
+        1.0,
     );
 
     let ink = (0..80).any(|y| pixel(&frame, 4, y)[3] > 0);
@@ -219,7 +221,7 @@ fn layer_paints_above_content_declared_after_it() {
     let snapshot = tree.snapshot().expect("snapshot");
     let mut frame = Frame::new(16, 16);
 
-    frame.paint(snapshot, engine.atlas(), &Dirty::all());
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     assert_eq!(pixel(&frame, 8, 8), [0, 0, 255, 255]);
 }

@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crate::{
     AtlasFormat, AtlasSlot, CanvasPainter, CaretPosition, Color, Dirty, Gradient, Image, Paint,
-    PaintCommand, PaintCtx, Rect, Shadow, TextLayout, Texture, WidgetId, WidgetKind,
+    PaintCommand, PaintCtx, Rect, Shadow, TextLayout, TextShaper, Texture, WidgetId, WidgetKind,
     WidgetSnapshot, WidgetSnapshotNode, WidgetStyle,
 };
 
@@ -50,7 +50,13 @@ pub enum DrawCommand {
     Image(ImageCommand),
 }
 
-pub fn draw_commands(snapshot: &WidgetSnapshot, dirty: &Dirty, out: &mut Vec<DrawCommand>) {
+pub fn draw_commands(
+    snapshot: &WidgetSnapshot,
+    dirty: &Dirty,
+    shaper: &mut dyn TextShaper,
+    scale: f32,
+    out: &mut Vec<DrawCommand>,
+) {
     out.clear();
     for (index, node) in snapshot.nodes.iter().enumerate() {
         if !node_is_dirty(dirty, node.id) || node.width == 0 || node.height == 0 {
@@ -77,7 +83,7 @@ pub fn draw_commands(snapshot: &WidgetSnapshot, dirty: &Dirty, out: &mut Vec<Dra
             }
             WidgetKind::Canvas => {
                 if let Some(painter) = &node.canvas {
-                    push_canvas(index, node, painter.as_ref(), opacity, out);
+                    push_canvas(index, node, painter.as_ref(), opacity, shaper, scale, out);
                 }
             }
             WidgetKind::View | WidgetKind::Structure | WidgetKind::PlatformView => {}
@@ -219,18 +225,22 @@ fn push_canvas(
     node: &WidgetSnapshotNode,
     painter: &dyn CanvasPainter,
     opacity: f32,
+    shaper: &mut dyn TextShaper,
+    scale: f32,
     out: &mut Vec<DrawCommand>,
 ) {
-    let ctx = PaintCtx {
-        rect: Rect::new(
+    let mut ctx = PaintCtx::new(
+        Rect::new(
             node.content_x,
             node.content_y,
             node.content_width,
             node.content_height,
         ),
-        style: &node.style,
-    };
-    for command in painter.paint(&ctx) {
+        &node.style,
+        scale,
+        shaper,
+    );
+    for command in painter.paint(&mut ctx) {
         match command {
             PaintCommand::Shape(shape) => out.push(DrawCommand::Shape(ShapeCommand {
                 node: index,

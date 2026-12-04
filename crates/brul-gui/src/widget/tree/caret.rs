@@ -32,12 +32,27 @@ impl WidgetTree {
     }
 
     pub fn caret_area(&self) -> Option<CaretArea> {
-        let slot = self.focused_input()?;
+        let id = self.focused_id()?;
+        let slot = self.index.get(&id).copied()?;
         let node = &self.nodes[slot.index()];
-        let Content::Input { edit, .. } = &node.data else {
-            return None;
-        };
-        self.caret_area_at(node.id, edit.caret())
+        if let Content::Input { edit, .. } = &node.data {
+            return self.caret_area_at(node.id, edit.caret());
+        }
+        self.ime_caret_areas.get(&id).copied()
+    }
+
+    pub fn set_ime_caret_area(&mut self, id: WidgetId, area: Option<CaretArea>) -> bool {
+        if !self.index.contains_key(&id) {
+            return false;
+        }
+        match area {
+            Some(area) => self.ime_caret_areas.insert(id, area) != Some(area),
+            None => self.ime_caret_areas.remove(&id).is_some(),
+        }
+    }
+
+    pub fn ime_caret_area(&self, id: WidgetId) -> Option<CaretArea> {
+        self.ime_caret_areas.get(&id).copied()
     }
 
     pub fn caret_area_at(&self, id: WidgetId, byte: usize) -> Option<CaretArea> {

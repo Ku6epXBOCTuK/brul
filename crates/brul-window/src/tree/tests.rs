@@ -8,9 +8,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use brul_gui::{
-    Atlas, Cursor, Dimension, Dirty, DispatchEvent, Event, KeyCode, KeyModifiers, KeyPress,
-    LayoutStyle, PlatformViewId, RawEvent, RawUiEvent, Size, StateId, StyleSet, TextEngine,
-    TimerOwner, UiEvent, Widget, WidgetError, WidgetSnapshot, WidgetStyle, WidgetTree,
+    Cursor, Dimension, Dirty, DispatchEvent, Event, KeyCode, KeyModifiers, KeyPress, LayoutStyle,
+    PlatformViewId, RawEvent, RawUiEvent, Size, StateId, StyleSet, TextEngine, TimerOwner, UiEvent,
+    Widget, WidgetError, WidgetSnapshot, WidgetStyle, WidgetTree,
 };
 
 use winit::event_loop::ControlFlow;
@@ -117,10 +117,9 @@ impl TestRenderer for FakeRenderer {
     fn render(
         &mut self,
         _snapshot: &WidgetSnapshot,
-        _atlas: &Atlas,
+        _engine: &mut brul_gui::TextEngine,
         _dirty: &Dirty,
-        _info: crate::surface::FrameInfo,
-        _effects: &brul_gpu::effect::Effects,
+        _context: crate::surface::FrameContext<'_>,
     ) -> bool {
         self.calls.borrow_mut().push("render".to_owned());
         true

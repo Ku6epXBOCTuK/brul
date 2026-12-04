@@ -2,7 +2,7 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use brul_gui::{Atlas, Color, Dirty, Frame, WidgetSnapshot};
+use brul_gui::{Color, Dirty, Frame, TextEngine, WidgetSnapshot};
 #[cfg(not(windows))]
 use softbuffer::{Context, Surface as BufferSurface};
 #[cfg(not(windows))]
@@ -62,13 +62,14 @@ impl SoftwareRenderer {
         &mut self,
         surface: &dyn Surface,
         snapshot: &WidgetSnapshot,
-        atlas: &Atlas,
+        engine: &mut TextEngine,
         dirty: &Dirty,
+        scale: f32,
     ) -> bool {
         let (width, height) = surface.size();
         self.frame.resize(width.max(1), height.max(1));
         self.presenter.resize(width, height);
-        self.frame.paint(snapshot, atlas, dirty);
+        self.frame.paint(snapshot, engine, dirty, scale);
         if !self.transparent || !SOFTWARE_ALPHA {
             self.frame.composite(clear_color());
         }

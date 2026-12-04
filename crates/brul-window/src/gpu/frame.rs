@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
-use brul_gpu::effect::{EffectFrame, Effects, effect_frame_bytes, effect_instance_bytes};
-use brul_gui::{Atlas, Dirty, Texture, WidgetSnapshot};
+use brul_gpu::effect::{EffectFrame, effect_frame_bytes, effect_instance_bytes};
+use brul_gui::{Atlas, Dirty, TextEngine, Texture, WidgetSnapshot};
 
 use crate::gpu_frame::{CLIP, DECOR, GLYPH, IMAGE, SHAPE};
-use crate::surface::FrameInfo;
+use crate::surface::FrameContext;
 
 use super::Gpu;
 use super::effects::EffectRange;
@@ -60,13 +60,13 @@ impl Gpu {
         &mut self,
         surface: &dyn crate::surface::Surface,
         snapshot: &WidgetSnapshot,
-        atlas: &Atlas,
+        engine: &mut TextEngine,
         dirty: &Dirty,
-        info: FrameInfo,
-        effects: &Effects,
+        context: FrameContext<'_>,
     ) -> bool {
         let (width, height) = surface.size();
-        let uploads = self.frame.update(snapshot, atlas, dirty);
+        let uploads = self.frame.update(snapshot, engine, dirty, context.scale);
+        let atlas = engine.atlas();
         let clip_len = self.frame.buffer(CLIP).len();
         let shape_len = self.frame.buffer(SHAPE).len();
         let decor_len = self.frame.buffer(DECOR).len();
@@ -144,9 +144,9 @@ impl Gpu {
         let mut effect_ranges = Vec::new();
         if self.effects_enabled {
             let frame = EffectFrame {
-                time: info.time,
-                delta: info.delta,
-                frame: info.frame,
+                time: context.info.time,
+                delta: context.info.delta,
+                frame: context.info.frame,
                 pad: 0,
                 viewport: [width as f32, height as f32, 0.0, 0.0],
             };
@@ -156,7 +156,8 @@ impl Gpu {
                     .write_buffer(&self.effect_uniform_buffer, 0, &bytes);
                 self.effect_uniform = bytes;
             }
-            let (instances, ranges) = super::effects::instances(snapshot, effects, info);
+            let (instances, ranges) =
+                super::effects::instances(snapshot, context.effects, context.info);
             effect_ranges = ranges;
             if !instances.is_empty() {
                 let bytes = effect_instance_bytes(&instances);
@@ -172,7 +173,7 @@ impl Gpu {
                 self.queue.write_buffer(&self.effect_buffer, 0, &bytes);
             }
             effect_ranges.retain(|range| {
-                let Some(def) = effects.get(range.name) else {
+                let Some(def) = context.effects.get(range.name) else {
                     return false;
                 };
                 if self.effect_pipelines.contains_key(range.name) {

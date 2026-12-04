@@ -2,22 +2,40 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use brul_gui::{
-    CanvasPainter, CanvasSpec, Color, Dimension, Dirty, DrawCommand, LayoutStyle, PaintCommand,
-    PaintCtx, PaintRect, Size, StyleSet, TextEngine, Widget, WidgetStyle, WidgetTree,
-    draw_commands,
+    CanvasPainter, CanvasSpec, CaretArea, Color, Dimension, Dirty, DrawCommand, LayoutStyle,
+    PaintCommand, PaintCtx, PaintGlyph, PaintRect, Size, StyleSet, TextEngine, TextStyle, Widget,
+    WidgetStyle, WidgetTree, draw_commands,
 };
+
+struct ShapingPainter;
+
+impl CanvasPainter for ShapingPainter {
+    fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
+        let layout = ctx
+            .layout("ab", &TextStyle::new(16.0), None)
+            .expect("paint context shaper");
+        layout
+            .glyphs
+            .iter()
+            .map(|glyph| {
+                PaintCommand::Glyph(PaintGlyph {
+                    x: ctx.rect().x + glyph.x,
+                    y: ctx.rect().y + glyph.y,
+                    slot: glyph.slot,
+                    tint: None,
+                })
+            })
+            .collect()
+    }
+}
 
 struct Probe;
 
 impl CanvasPainter for Probe {
-    fn paint(&self, ctx: &PaintCtx<'_>) -> Vec<PaintCommand> {
+    fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
+        let rect = ctx.rect();
         vec![PaintCommand::Rect(PaintRect {
-            rect: [
-                ctx.rect.x,
-                ctx.rect.y,
-                ctx.rect.width as i32,
-                ctx.rect.height as i32,
-            ],
+            rect: [rect.x, rect.y, rect.width as i32, rect.height as i32],
             color: Color::rgb(255, 0, 0),
         })]
     }
@@ -52,6 +70,13 @@ fn tree(root: Widget) -> WidgetTree {
     tree
 }
 
+fn draw(snapshot: &brul_gui::WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> {
+    let mut engine = TextEngine::new();
+    let mut commands = Vec::new();
+    draw_commands(snapshot, dirty, &mut engine, 1.0, &mut commands);
+    commands
+}
+
 #[test]
 fn painter_commands_get_node_index_and_opacity() {
     let canvas = canvas(CanvasSpec::new(), 0.5);
@@ -60,8 +85,7 @@ fn painter_commands_get_node_index_and_opacity() {
     tree.set_painter(id, Rc::new(Probe));
 
     let snapshot = tree.snapshot().expect("snapshot");
-    let mut commands = Vec::new();
-    draw_commands(snapshot, &Dirty::all(), &mut commands);
+    let commands = draw(snapshot, &Dirty::all());
 
     match commands.as_slice() {
         [DrawCommand::Rect(command)] => {
@@ -72,6 +96,23 @@ fn painter_commands_get_node_index_and_opacity() {
         }
         other => panic!("expected one canvas rect, got {} commands", other.len()),
     }
+}
+
+#[test]
+fn a_painter_can_shape_text_through_the_paint_context() {
+    let canvas = canvas(CanvasSpec::new(), 1.0);
+    let id = canvas.id();
+    let mut tree = tree(Widget::column(vec![canvas]));
+    tree.set_painter(id, Rc::new(ShapingPainter));
+
+    let snapshot = tree.snapshot().expect("snapshot");
+    let commands = draw(snapshot, &Dirty::all());
+    assert_eq!(commands.len(), 2);
+    assert!(
+        commands
+            .iter()
+            .all(|command| matches!(command, DrawCommand::Glyph(_)))
+    );
 }
 
 #[test]
@@ -102,24 +143,21 @@ fn painted_canvas_is_dirty_only_when_marked() {
     assert!(dirty.ids.contains(&id));
 
     let snapshot = tree.snapshot().expect("snapshot");
-    let mut commands = Vec::new();
-    draw_commands(
+    let commands = draw(
         snapshot,
         &Dirty {
             full: false,
             ids: Vec::new(),
         },
-        &mut commands,
     );
     assert!(commands.is_empty());
 
-    draw_commands(
+    let commands = draw(
         snapshot,
         &Dirty {
             full: false,
             ids: vec![id],
         },
-        &mut commands,
     );
     assert!(matches!(commands.as_slice(), [DrawCommand::Rect(_)]));
 }
@@ -131,15 +169,57 @@ fn removing_painter_drops_canvas_commands() {
     let mut tree = tree(Widget::column(vec![canvas]));
     tree.set_painter(id, Rc::new(Probe));
     let snapshot = tree.snapshot().expect("snapshot");
-    let mut commands = Vec::new();
-    draw_commands(snapshot, &Dirty::all(), &mut commands);
+    let commands = draw(snapshot, &Dirty::all());
     assert!(!commands.is_empty());
 
     tree.remove_painter(id);
     let snapshot = tree.snapshot().expect("snapshot");
-    let mut commands = Vec::new();
-    draw_commands(snapshot, &Dirty::all(), &mut commands);
+    let commands = draw(snapshot, &Dirty::all());
     assert!(commands.is_empty());
+}
+
+#[test]
+fn a_focusable_canvas_can_report_its_own_ime_caret_area() {
+    let canvas = canvas(CanvasSpec::new(), 1.0).focusable(true);
+    let id = canvas.id();
+    let mut tree = tree(Widget::column(vec![canvas]));
+    let area = CaretArea {
+        x: 3,
+        y: 4,
+        width: 1,
+        height: 18,
+    };
+    assert!(tree.caret_area().is_none());
+    assert!(tree.set_ime_caret_area(id, Some(area)));
+    assert!(tree.caret_area().is_none());
+
+    assert!(tree.set_focused(Some(id)));
+    assert_eq!(tree.caret_area(), Some(area));
+    assert_eq!(tree.ime_caret_area(id), Some(area));
+
+    assert!(tree.set_ime_caret_area(id, None));
+    assert!(tree.caret_area().is_none());
+}
+
+#[test]
+fn replacing_the_root_drops_registered_ime_areas() {
+    let canvas = canvas(CanvasSpec::new(), 1.0);
+    let id = canvas.id();
+    let mut tree = tree(Widget::column(vec![canvas]));
+    assert!(tree.set_ime_caret_area(
+        id,
+        Some(CaretArea {
+            x: 1,
+            y: 2,
+            width: 1,
+            height: 3,
+        })
+    ));
+
+    tree.replace_root(Widget::text("replacement"));
+
+    assert!(tree.ime_caret_area(id).is_none());
+    assert!(tree.caret_area().is_none());
 }
 
 #[test]

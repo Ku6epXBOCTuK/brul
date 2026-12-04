@@ -14,11 +14,6 @@ impl WidgetTree {
         })
     }
 
-    pub(super) fn focused_input(&self) -> Option<Slot> {
-        let slot = self.focused_slot()?;
-        matches!(self.nodes[slot.index()].data, Content::Input { .. }).then_some(slot)
-    }
-
     pub fn set_input_text(&mut self, id: WidgetId, text: String) -> bool {
         let Some(&slot) = self.index.get(&id) else {
             return false;

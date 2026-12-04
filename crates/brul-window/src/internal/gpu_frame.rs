@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use brul_gpu::{CLIP_INSTANCE_SIZE, ClipRange, INSTANCE_SIZE, TEXTURE_INSTANCE_SIZE};
-use brul_gui::{Atlas, Dirty, Texture, WidgetId, WidgetSnapshot};
+use brul_gui::{Dirty, TextEngine, Texture, WidgetId, WidgetSnapshot};
 
 pub(crate) const CLIP: usize = 0;
 pub(crate) const SHAPE: usize = 1;
@@ -54,8 +54,9 @@ impl FrameCache {
     pub(crate) fn update(
         &mut self,
         snapshot: &WidgetSnapshot,
-        atlas: &Atlas,
+        engine: &mut TextEngine,
         dirty: &Dirty,
+        scale: f32,
     ) -> Vec<Upload> {
         let mut uploads = Vec::new();
         let mut ids: Vec<WidgetId> = if dirty.full {
@@ -87,11 +88,11 @@ impl FrameCache {
                 ids: vec![id],
             };
             let mut commands = Vec::new();
-            brul_gui::draw_commands(snapshot, &one, &mut commands);
+            brul_gui::draw_commands(snapshot, &one, engine, scale, &mut commands);
             let set = brul_gpu::clip_set(snapshot, &one);
             let mut shapes = brul_gpu::shape_instances(&commands, &set);
             let mut decor = brul_gpu::decoration_instances(&commands, &set);
-            let mut textures = brul_gpu::texture_instances(&commands, atlas, &set);
+            let mut textures = brul_gpu::texture_instances(&commands, engine.atlas(), &set);
             let current = self.nodes.get(&id).copied().unwrap_or_default();
             let range = ClipRange {
                 offset: (current.slots[CLIP].start / CLIP_INSTANCE_SIZE as usize) as u32,
@@ -270,10 +271,10 @@ mod tests {
     fn a_full_update_keeps_absolute_clip_offsets() {
         let mut snapshot = snapshot();
         snapshot.nodes[1].clips = vec![ClipRect::new(1, 2, 3, 4, 0)];
-        let engine = TextEngine::new();
+        let mut engine = TextEngine::new();
         let mut cache = FrameCache::default();
 
-        cache.update(&snapshot, engine.atlas(), &Dirty::all());
+        cache.update(&snapshot, &mut engine, &Dirty::all(), 1.0);
 
         let id = snapshot.nodes[1].id;
         let one = Dirty {
@@ -281,8 +282,9 @@ mod tests {
             ids: vec![id],
         };
         let clips = brul_gpu::clip_set(&snapshot, &one);
+        let mut engine = TextEngine::new();
         let mut commands = Vec::new();
-        brul_gui::draw_commands(&snapshot, &one, &mut commands);
+        brul_gui::draw_commands(&snapshot, &one, &mut engine, 1.0, &mut commands);
         let shapes = brul_gpu::shape_instances(&commands, &clips);
         let slot = cache.nodes[&id].slots[SHAPE];
         let bytes = &cache.buffer(SHAPE)[slot.start..slot.start + INSTANCE_SIZE as usize];
@@ -296,9 +298,9 @@ mod tests {
         let before = snapshot();
         let mut after = before.clone();
         after.nodes[1].style.background = Paint::Color(Color::rgb(0, 0, 255));
-        let engine = TextEngine::new();
+        let mut engine = TextEngine::new();
         let mut cache = FrameCache::default();
-        cache.update(&before, engine.atlas(), &Dirty::all());
+        cache.update(&before, &mut engine, &Dirty::all(), 1.0);
         let other = cache.nodes[&before.nodes[0].id].slots[SHAPE];
         let other_bytes = cache.buffer(SHAPE)
             [other.start..other.start + other.cap * INSTANCE_SIZE as usize]
@@ -307,11 +309,12 @@ mod tests {
 
         cache.update(
             &after,
-            engine.atlas(),
+            &mut engine,
             &Dirty {
                 full: false,
                 ids: vec![after.nodes[1].id],
             },
+            1.0,
         );
 
         let other_after = cache.nodes[&before.nodes[0].id].slots[SHAPE];
@@ -361,7 +364,7 @@ mod tests {
         tree.take_dirty();
         let mut cache = FrameCache::default();
         let before = tree.snapshot().expect("snapshot").clone();
-        cache.update(&before, engine.atlas(), &Dirty::all());
+        cache.update(&before, &mut engine, &Dirty::all(), 1.0);
         let slot = cache.nodes[&child_id].slots[SHAPE];
         let old = cache.buffer(SHAPE)[slot.start..slot.start + slot.cap * INSTANCE_SIZE as usize]
             .to_vec();
@@ -374,7 +377,7 @@ mod tests {
         assert!(dirty.ids.contains(&child_id));
 
         let after = tree.snapshot().expect("snapshot").clone();
-        cache.update(&after, engine.atlas(), &dirty);
+        cache.update(&after, &mut engine, &dirty, 1.0);
         let slot = cache.nodes[&child_id].slots[SHAPE];
         let new = cache.buffer(SHAPE)[slot.start..slot.start + slot.cap * INSTANCE_SIZE as usize]
             .to_vec();
@@ -390,19 +393,20 @@ mod tests {
             blur: 1,
             ..Shadow::default()
         };
-        let engine = TextEngine::new();
+        let mut engine = TextEngine::new();
         let mut cache = FrameCache::default();
-        cache.update(&before, engine.atlas(), &Dirty::all());
+        cache.update(&before, &mut engine, &Dirty::all(), 1.0);
         let neighbour = cache.nodes[&before.nodes[0].id].slots;
         let clip = neighbour[CLIP];
 
         cache.update(
             &after,
-            engine.atlas(),
+            &mut engine,
             &Dirty {
                 full: false,
                 ids: vec![after.nodes[1].id],
             },
+            1.0,
         );
 
         let grown = cache.nodes[&after.nodes[1].id].slots[SHAPE];
@@ -416,11 +420,11 @@ mod tests {
     #[test]
     fn an_unchanged_frame_uploads_nothing() {
         let snapshot = snapshot();
-        let engine = TextEngine::new();
+        let mut engine = TextEngine::new();
         let mut cache = FrameCache::default();
-        cache.update(&snapshot, engine.atlas(), &Dirty::all());
+        cache.update(&snapshot, &mut engine, &Dirty::all(), 1.0);
 
-        let uploads = cache.update(&snapshot, engine.atlas(), &Dirty::all());
+        let uploads = cache.update(&snapshot, &mut engine, &Dirty::all(), 1.0);
 
         assert!(uploads.is_empty());
     }
@@ -430,18 +434,19 @@ mod tests {
         let before = snapshot();
         let mut after = before.clone();
         after.nodes[1].style.background = Paint::Color(Color::rgb(0, 0, 255));
-        let engine = TextEngine::new();
+        let mut engine = TextEngine::new();
         let mut cache = FrameCache::default();
-        cache.update(&before, engine.atlas(), &Dirty::all());
+        cache.update(&before, &mut engine, &Dirty::all(), 1.0);
         let changed = cache.nodes[&after.nodes[1].id].slots[SHAPE].start;
 
         let uploads = cache.update(
             &after,
-            engine.atlas(),
+            &mut engine,
             &Dirty {
                 full: false,
                 ids: vec![after.nodes[1].id],
             },
+            1.0,
         );
 
         assert!(uploads.iter().any(|upload| upload.buffer == SHAPE

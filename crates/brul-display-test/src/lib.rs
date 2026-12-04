@@ -161,9 +161,9 @@ impl Display {
         let snapshot = tree.snapshot().expect("snapshot");
         if self.first {
             self.frame
-                .paint(snapshot, self.engine.atlas(), &Dirty::all());
+                .paint(snapshot, &mut self.engine, &Dirty::all(), 1.0);
         } else if !dirty.is_empty() {
-            self.frame.paint(snapshot, self.engine.atlas(), &dirty);
+            self.frame.paint(snapshot, &mut self.engine, &dirty, 1.0);
         }
         self.first = false;
     }
