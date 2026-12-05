@@ -3,8 +3,10 @@ mod errors;
 use brul_syntax::ast::{BinaryOp, Expr, ExprKind, Position, TemplatePart, UnaryOp};
 use brul_syntax::markup::{
     AnchorName, Arg, Block, BlockItem, Branch, Declaration, DeclarationKind, EachBlock, Element,
-    Event, EventParam, File, IfBlock, Member, Prop, PropType, Widget, parse_file,
+    Event, EventName, EventParam, File, HandlerName, IfBlock, Member, Prop, PropType, Widget,
+    parse_file,
 };
+use brul_widget_schema::Event as CatalogEvent;
 
 fn expr(kind: ExprKind) -> Expr {
     Expr::new(kind, Position::default())
@@ -86,12 +88,50 @@ fn element_args_parse_handlers_and_expressions() {
                     }),
                 },
                 Arg::Handler {
-                    event: "click".to_owned(),
-                    handler: "toggle".to_owned(),
+                    event: EventName::Builtin(CatalogEvent::Click),
+                    handler: HandlerName::Custom("toggle".to_owned()),
                 },
             ],
             block: Block { items: Vec::new() },
         })]
+    );
+}
+
+#[test]
+fn event_and_handler_names_are_classified_once() {
+    let source = r#"component Probe {
+        Container (on close: quit, on drag: dragWindow, on drag: track, on changed: update) { }
+    }"#;
+    let file = parse_file(source).unwrap();
+    let component = file.declaration.as_ref().unwrap();
+    let Member::Element(element) = &component.members[0] else {
+        panic!("element");
+    };
+    let handlers: Vec<_> = element
+        .args
+        .iter()
+        .map(|arg| match arg {
+            Arg::Handler { event, handler } => (event.clone(), handler.clone()),
+            _ => panic!("handler"),
+        })
+        .collect();
+    assert_eq!(
+        handlers,
+        vec![
+            (EventName::Close, HandlerName::Custom("quit".into())),
+            (
+                EventName::Builtin(CatalogEvent::Drag),
+                HandlerName::DragWindow
+            ),
+            (
+                EventName::Builtin(CatalogEvent::Drag),
+                HandlerName::Custom("track".into())
+            ),
+            (
+                EventName::Custom("changed".into()),
+                HandlerName::Custom("update".into())
+            ),
+        ]
     );
 }
 

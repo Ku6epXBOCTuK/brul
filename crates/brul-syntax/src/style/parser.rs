@@ -6,6 +6,7 @@ use brul_style::{
 use crate::ast::Expr;
 use crate::cursor::Cursor;
 use crate::error::Error;
+use crate::markup::EventName;
 use crate::script;
 use crate::style::shorthand;
 use crate::style::value;
@@ -21,7 +22,7 @@ pub struct Style {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Element(String),
-    Event(String),
+    Event(EventName),
 }
 
 #[derive(Debug, Clone)]
@@ -219,7 +220,7 @@ fn binding(cursor: &mut Cursor<'_>) -> Result<Binding, Error> {
         return Err(cursor.error_at(at, Error::UnexpectedDirective(name)));
     }
     let target = if cursor.eat_keyword("on") {
-        Target::Event(cursor.ident()?)
+        Target::Event(EventName::from(cursor.ident()?.as_str()))
     } else {
         Target::Element(cursor.ident()?)
     };

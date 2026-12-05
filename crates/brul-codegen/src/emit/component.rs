@@ -1,7 +1,8 @@
 use brul_syntax::ast::Expr;
 use brul_syntax::error::Error;
 use brul_syntax::markup::{
-    Arg, Block, BlockItem, Element, Event, Member, Prop, PropType, Slot, StructureRef,
+    Arg, Block, BlockItem, Element, Event, EventName, HandlerName, Member, Prop, PropType, Slot,
+    StructureRef,
 };
 use brul_widget_schema::Prop as CatalogProp;
 
@@ -346,9 +347,11 @@ fn event_of<'a>(
     name: &str,
     emit: &mut Emit<'_>,
     events: &Events<'a>,
-    event: &'a str,
-    handler: &'a str,
+    event: &'a EventName,
+    handler: &'a HandlerName,
 ) -> Result<(&'a str, &'a str, Vec<PropType>), Error> {
+    let event = event.name();
+    let handler = handler.name();
     if events.iter().any(|item| item.0 == event) {
         return Err(error_at(
             element.position,

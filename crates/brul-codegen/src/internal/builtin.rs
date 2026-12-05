@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use brul_syntax::error::Error;
-use brul_syntax::markup::{Arg, Declaration, DeclarationKind};
+use brul_syntax::markup::{Arg, Declaration, DeclarationKind, EventName};
 use brul_syntax::style::{Binding, BuiltinStyles, Target, Theme, parse_builtin};
-use brul_widget_schema::{Event, Widget};
+use brul_widget_schema::Widget;
 
 use crate::capability::{CapabilityTable, POLICY_NAMES};
 use crate::{Registry, Source};
@@ -91,14 +91,15 @@ fn known(binding: &Binding, widgets: &CapabilityTable, components: &[String]) ->
                 || widgets.contains_key(name)
                 || components.iter().any(|component| component == name)
         }
-        Target::Event(name) => {
-            Event::from_name(name).is_some()
-                || widgets.values().any(|spec| {
-                    spec.events()
-                        .iter()
-                        .any(|event| event.name == name.as_str())
-                })
-        }
+        Target::Event(event) => match event {
+            EventName::Builtin(_) => true,
+            EventName::Close => false,
+            EventName::Custom(name) => widgets.values().any(|spec| {
+                spec.events()
+                    .iter()
+                    .any(|event| event.name == name.as_str())
+            }),
+        },
     }
 }
 

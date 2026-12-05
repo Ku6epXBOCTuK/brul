@@ -1,7 +1,7 @@
 use brul_event::EventKind;
 use brul_syntax::ast::{ExprKind, Position};
 use brul_syntax::error::Error;
-use brul_syntax::markup::{Arg, Element, PropType};
+use brul_syntax::markup::{Arg, Element, EventName, HandlerName, PropType};
 use brul_syntax::script::Program;
 use brul_widget_schema::{Behavior, Event as CatalogEvent, Flag, Prop as CatalogProp};
 
@@ -38,7 +38,7 @@ pub(super) fn element(
     let mut flags: Vec<Flag> = Vec::new();
     let mut handlers: Vec<HandlerSpec> = Vec::new();
     let mut component_handlers: Vec<ComponentHandlerSpec> = Vec::new();
-    let mut seen: Vec<&str> = Vec::new();
+    let mut seen: Vec<&EventName> = Vec::new();
     for arg in &element.args {
         if let Arg::Named { name, value } = arg
             && let Some(prop) = CatalogProp::from_name(name)
@@ -62,80 +62,99 @@ pub(super) fn element(
         let Arg::Handler { event, handler } = arg else {
             continue;
         };
-        let Some(definition) = spec.events().iter().find(|item| item.name == *event) else {
-            if event == "close" {
-                return Err(error_at(
-                    element.position,
-                    "close events are only supported on the window",
-                ));
-            }
-            if CatalogEvent::from_name(event).is_none()
-                && !matches!(spec, CapabilitySpec::View { .. })
-            {
-                return Err(error_at(
-                    element.position,
-                    format!("event '{event}' is not supported yet"),
-                ));
-            }
-            return Err(error_at(
-                element.position,
-                format!("widget '{}' has no event '{event}'", spec.name()),
-            ));
-        };
-        if seen.contains(&event.as_str()) {
+        if seen.contains(&event) {
             return Err(error_at(
                 element.position,
                 format!("event '{event}' is handled twice"),
             ));
         }
         seen.push(event);
-        if event == "drag" {
-            if handler != "dragWindow" {
+        match event {
+            EventName::Close => {
                 return Err(error_at(
                     element.position,
-                    "drag handler must be dragWindow",
+                    "close events are only supported on the window",
                 ));
             }
-            drag = true;
-            continue;
+            EventName::Builtin(CatalogEvent::Drag) => {
+                let name = CatalogEvent::Drag.name();
+                if !spec.events().iter().any(|item| item.name == name) {
+                    return Err(error_at(
+                        element.position,
+                        format!("widget '{}' has no event '{name}'", spec.name()),
+                    ));
+                }
+                if handler != &HandlerName::DragWindow {
+                    return Err(error_at(
+                        element.position,
+                        "drag handler must be dragWindow",
+                    ));
+                }
+                drag = true;
+                continue;
+            }
+            EventName::Builtin(event) => {
+                let Some(definition) = spec.events().iter().find(|item| item.name == event.name())
+                else {
+                    return Err(error_at(
+                        element.position,
+                        format!("widget '{}' has no event '{}'", spec.name(), event.name()),
+                    ));
+                };
+                let params = definition.params.clone();
+                define(handler.name(), program, &params, element.position)?;
+                let kind = if primitive {
+                    BuiltinEvent::kind(*event)
+                } else {
+                    None
+                };
+                let Some(kind) = kind else {
+                    component_handlers.push(ComponentHandlerSpec {
+                        name: event.name().to_owned(),
+                        function: handler.name().to_owned(),
+                        params,
+                    });
+                    continue;
+                };
+                if kind.dispatch_kind() != kind {
+                    return Err(error_at(
+                        element.position,
+                        format!("event '{}' is not supported yet", event.name()),
+                    ));
+                }
+                if handlers.iter().any(|item| item.event == kind) {
+                    return Err(error_at(
+                        element.position,
+                        format!("event '{}' is handled twice", event.name()),
+                    ));
+                }
+                handlers.push(HandlerSpec {
+                    event: kind,
+                    function: handler.name().to_owned(),
+                });
+            }
+            EventName::Custom(name) => {
+                if primitive {
+                    return Err(error_at(
+                        element.position,
+                        format!("event '{name}' is not supported yet"),
+                    ));
+                }
+                let Some(definition) = spec.events().iter().find(|item| item.name == *name) else {
+                    return Err(error_at(
+                        element.position,
+                        format!("widget '{}' has no event '{name}'", spec.name()),
+                    ));
+                };
+                let params = definition.params.clone();
+                define(handler.name(), program, &params, element.position)?;
+                component_handlers.push(ComponentHandlerSpec {
+                    name: name.clone(),
+                    function: handler.name().to_owned(),
+                    params,
+                });
+            }
         }
-        let params = definition.params.clone();
-        define(handler, program, &params, element.position)?;
-        let kind = if primitive {
-            CatalogEvent::from_name(event).and_then(BuiltinEvent::kind)
-        } else {
-            None
-        };
-        let Some(kind) = kind else {
-            component_handlers.push(ComponentHandlerSpec {
-                name: event.clone(),
-                function: handler.clone(),
-                params,
-            });
-            continue;
-        };
-        if kind.dispatch_kind() != kind {
-            return Err(error_at(
-                element.position,
-                format!("event '{event}' is not supported yet"),
-            ));
-        }
-        if kind == EventKind::Close {
-            return Err(error_at(
-                element.position,
-                "close events are only supported on the window",
-            ));
-        }
-        if handlers.iter().any(|item| item.event == kind) {
-            return Err(error_at(
-                element.position,
-                format!("event '{event}' is handled twice"),
-            ));
-        }
-        handlers.push(HandlerSpec {
-            event: kind,
-            function: handler.clone(),
-        });
     }
     Ok(ElementEvents {
         drag,
@@ -159,13 +178,17 @@ pub(super) fn window(
 ) -> Result<Vec<HandlerSpec>, Error> {
     let mut handlers: Vec<HandlerSpec> = Vec::new();
     for item in args {
-        let Ok(event) = item.event.parse::<EventKind>() else {
-            return Err(error_at(
-                item.position,
-                format!("event '{}' is not supported yet", item.event),
-            ));
+        let event = match &item.event {
+            EventName::Close => EventKind::Close,
+            EventName::Builtin(CatalogEvent::Key) => EventKind::Key,
+            other => {
+                return Err(error_at(
+                    item.position,
+                    format!("window event '{other}' is not supported yet"),
+                ));
+            }
         };
-        if event.dispatch_kind() != event || !matches!(event, EventKind::Key | EventKind::Close) {
+        if event.dispatch_kind() != event {
             return Err(error_at(
                 item.position,
                 format!("window event '{}' is not supported yet", event.name()),
@@ -177,10 +200,10 @@ pub(super) fn window(
                 format!("event '{}' is handled twice", event.name()),
             ));
         }
-        define(&item.function, program, params(event), item.position)?;
+        define(item.function.name(), program, params(event), item.position)?;
         handlers.push(HandlerSpec {
             event,
-            function: item.function.clone(),
+            function: item.function.name().to_owned(),
         });
     }
     Ok(handlers)

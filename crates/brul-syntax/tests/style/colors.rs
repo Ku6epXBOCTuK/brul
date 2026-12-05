@@ -311,7 +311,10 @@ fn bindings_are_declared_next_to_their_rules() {
     assert_eq!(builtin.bindings.len(), 2);
     assert_eq!(builtin.bindings[0].target, Target::Element("Canvas".into()));
     assert_eq!(builtin.bindings[0].class, "brul-input");
-    assert_eq!(builtin.bindings[1].target, Target::Event("drag".into()));
+    assert_eq!(
+        builtin.bindings[1].target,
+        Target::Event(EventName::from("drag"))
+    );
     assert_eq!(builtin.bindings[1].class, "brul-draggable");
     assert_eq!(builtin.stylesheet.rules.len(), 2);
 }

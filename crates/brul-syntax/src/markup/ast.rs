@@ -1,3 +1,7 @@
+use std::fmt;
+
+use brul_widget_schema::Event as CatalogEvent;
+
 use crate::ast::{Expr, Position};
 
 pub use crate::types::Type as PropType;
@@ -195,6 +199,81 @@ pub struct AnchorName {
     pub position: Position,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum EventName {
+    Builtin(CatalogEvent),
+    Close,
+    Custom(String),
+}
+
+impl EventName {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Builtin(event) => event.name(),
+            Self::Close => "close",
+            Self::Custom(name) => name,
+        }
+    }
+}
+
+impl From<&str> for EventName {
+    fn from(value: &str) -> Self {
+        match CatalogEvent::from_name(value) {
+            Some(event) => Self::Builtin(event),
+            None if value == "close" => Self::Close,
+            None => Self::Custom(value.to_owned()),
+        }
+    }
+}
+
+impl From<String> for EventName {
+    fn from(value: String) -> Self {
+        Self::from(value.as_str())
+    }
+}
+
+impl fmt::Display for EventName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum HandlerName {
+    DragWindow,
+    Custom(String),
+}
+
+impl HandlerName {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::DragWindow => "dragWindow",
+            Self::Custom(name) => name,
+        }
+    }
+}
+
+impl From<&str> for HandlerName {
+    fn from(value: &str) -> Self {
+        match value {
+            "dragWindow" => Self::DragWindow,
+            _ => Self::Custom(value.to_owned()),
+        }
+    }
+}
+
+impl From<String> for HandlerName {
+    fn from(value: String) -> Self {
+        Self::from(value.as_str())
+    }
+}
+
+impl fmt::Display for HandlerName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Arg {
     Class(String),
@@ -204,8 +283,8 @@ pub enum Arg {
         value: Expr,
     },
     Handler {
-        event: String,
-        handler: String,
+        event: EventName,
+        handler: HandlerName,
     },
     Anchor(AnchorName),
     Attach {

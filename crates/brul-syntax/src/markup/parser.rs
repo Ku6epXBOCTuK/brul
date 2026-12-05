@@ -4,7 +4,7 @@ use crate::error::{Error, Expected};
 use crate::lexer::Span;
 use crate::markup::ast::{
     AnchorName, Arg, Block, BlockItem, Branch, Declaration, DeclarationKind, EachBlock, Element,
-    Event, EventParam, File, IfBlock, Member, Prop, PropType, Slot,
+    Event, EventName, EventParam, File, HandlerName, IfBlock, Member, Prop, PropType, Slot,
 };
 use crate::markup::{Body, Widget};
 
@@ -170,7 +170,10 @@ impl Cursor<'_> {
             let event = self.ident()?;
             self.expect(':')?;
             let handler = self.ident()?;
-            return Ok(Arg::Handler { event, handler });
+            return Ok(Arg::Handler {
+                event: EventName::from(event.as_str()),
+                handler: HandlerName::from(handler.as_str()),
+            });
         }
         if name == "use" {
             self.expect(':')?;

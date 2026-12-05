@@ -1,13 +1,13 @@
 use brul_syntax::ast::{Expr, ExprKind, Position, UnaryOp};
 use brul_syntax::error::Error;
-use brul_syntax::markup::{Arg, Declaration, Element};
+use brul_syntax::markup::{Arg, Declaration, Element, EventName, HandlerName};
 use brul_window_config::{WindowPosition, WindowSettings};
 
 use crate::error_at;
 
 pub struct HandlerArg {
-    pub event: String,
-    pub function: String,
+    pub event: EventName,
+    pub function: HandlerName,
     pub position: Position,
 }
 

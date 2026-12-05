@@ -1,4 +1,4 @@
-use brul_syntax::markup::{Arg, Block, BlockItem, Declaration, Member};
+use brul_syntax::markup::{Arg, Block, BlockItem, Declaration, EventName, Member};
 use brul_syntax::style::{Binding, Target};
 
 use crate::Registry;
@@ -37,11 +37,11 @@ fn walk_member(member: &mut Member, bindings: &[Binding]) {
 
 fn walk_element(element: &mut brul_syntax::markup::Element, bindings: &[Binding]) {
     walk_block(&mut element.block, bindings);
-    let handlers: Vec<String> = element
+    let handlers: Vec<&EventName> = element
         .args
         .iter()
         .filter_map(|arg| match arg {
-            Arg::Handler { event, .. } => Some(event.clone()),
+            Arg::Handler { event, .. } => Some(event),
             _ => None,
         })
         .collect();
@@ -49,7 +49,7 @@ fn walk_element(element: &mut brul_syntax::markup::Element, bindings: &[Binding]
         .iter()
         .filter(|binding| match &binding.target {
             Target::Element(name) => *name == element.name,
-            Target::Event(name) => handlers.iter().any(|handler| handler == name),
+            Target::Event(name) => handlers.contains(&name),
         })
         .map(|binding| Arg::Class(binding.class.clone()))
         .collect();
@@ -92,7 +92,7 @@ mod tests {
         let at = 0;
         vec![
             Binding {
-                target: Target::Event("drag".into()),
+                target: Target::Event(EventName::from("drag")),
                 class: "brul-draggable".into(),
                 at,
             },
