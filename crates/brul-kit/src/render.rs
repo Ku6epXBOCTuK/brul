@@ -3,7 +3,7 @@ use std::rc::Rc;
 use crate::{
     CapabilityContext, Dispatch, Event, Object, PainterGuard, RawEvent, RawUiEvent, UiEvent, Value,
     ViewError,
-    editor::{InputChange, InputState, InputView},
+    editor::{InputChange, InputState, emit_input},
     gui::{
         CanvasPainter, Color, KeyModifiers, KeyPress, PaintCommand, PaintCtx, PaintGlyph,
         PaintRect, TextStyle,
@@ -16,7 +16,6 @@ pub struct InputSnapshot {
     pub preedit: String,
     pub anchor: usize,
     pub caret: usize,
-    pub view: InputView,
     pub style: TextStyle,
     pub max_width: Option<f32>,
     pub focused: bool,
@@ -26,10 +25,9 @@ impl InputSnapshot {
     fn new(state: &mut InputState, focused: bool) -> Self {
         Self {
             display: state.display(),
-            preedit: state.view().display(state.preedit()),
+            preedit: state.preedit().to_owned(),
             anchor: state.display_anchor(),
             caret: state.display_caret(),
-            view: state.view(),
             style: state.style().clone(),
             max_width: None,
             focused,
@@ -57,14 +55,6 @@ impl CanvasPainter for InputPainter {
         let mut commands = Vec::new();
         let origin_x = ctx.rect().x;
         let origin_y = ctx.rect().y;
-
-        if let InputView::Pin(cells) = snapshot.view {
-            let width = 12 * cells as i32;
-            commands.push(PaintCommand::Rect(PaintRect {
-                rect: [origin_x, origin_y, origin_x + width, origin_y + 20],
-                color: Color::rgb(203, 213, 225),
-            }));
-        }
 
         for rect in layout.selection(snapshot.anchor, snapshot.caret) {
             commands.push(PaintCommand::Rect(PaintRect {
@@ -110,6 +100,81 @@ impl CanvasPainter for InputPainter {
                     origin_y + area.y + area.height as i32,
                 ],
                 color: Color::rgb(15, 23, 42),
+            }));
+        }
+        commands
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct TextCanvasPainter {
+    text: String,
+    focused: bool,
+    style: TextStyle,
+    cells: Option<usize>,
+}
+
+impl TextCanvasPainter {
+    pub fn new(text: String, focused: bool, style: &TextStyle) -> Self {
+        Self {
+            text,
+            focused,
+            style: style.clone(),
+            cells: None,
+        }
+    }
+
+    pub fn with_cells(mut self, cells: usize) -> Self {
+        self.cells = Some(cells);
+        self
+    }
+}
+
+impl CanvasPainter for TextCanvasPainter {
+    fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
+        let Ok(layout) = ctx.layout(&self.text, &self.style, None) else {
+            return Vec::new();
+        };
+        let rect = ctx.rect();
+        let mut commands = Vec::new();
+        if self.focused {
+            commands.push(PaintCommand::Rect(PaintRect {
+                rect: [
+                    rect.x,
+                    rect.y,
+                    rect.x + rect.width as i32,
+                    rect.y + rect.height as i32,
+                ],
+                color: Color::rgb(226, 232, 240),
+            }));
+        }
+        if let Some(cells) = self.cells {
+            for index in 0..cells {
+                let byte = self
+                    .text
+                    .char_indices()
+                    .nth(index)
+                    .map_or(self.text.len(), |(byte, _)| byte);
+                let cell = layout.caret_area(byte);
+                commands.push(PaintCommand::Rect(PaintRect {
+                    rect: [
+                        rect.x + cell.x - 1,
+                        rect.y + cell.y,
+                        rect.x + cell.x + 11,
+                        rect.y + cell.y + cell.height as i32,
+                    ],
+                    color: Color::rgb(148, 163, 184),
+                }));
+            }
+        }
+        let offset_x = (rect.width as i32 - layout.size.width as i32) / 2;
+        let offset_y = (rect.height as i32 - layout.size.height as i32) / 2;
+        for glyph in &layout.glyphs {
+            commands.push(PaintCommand::Glyph(PaintGlyph {
+                x: rect.x + offset_x + glyph.x,
+                y: rect.y + offset_y + glyph.y,
+                slot: glyph.slot,
+                tint: None,
             }));
         }
         commands
@@ -200,7 +265,6 @@ fn canvas_editor_raw(
                     editor.state.text(),
                     editor.state.caret(),
                 );
-                emit_component_input(build, editor.state.text(), editor.state.caret());
             }
             Dispatch::handled()
         }
@@ -217,7 +281,6 @@ fn canvas_editor_raw(
                 editor.state.text(),
                 editor.state.caret(),
             );
-            emit_component_input(build, editor.state.text(), editor.state.caret());
             build.emit_event(UiEvent::at(event.target, Event::copy(text)));
             Dispatch::handled()
         }
@@ -238,23 +301,6 @@ fn canvas_editor_raw(
             Dispatch::handled()
         }
     }
-}
-
-fn emit_input(
-    build: &CapabilityContext,
-    target: crate::gui::EventTarget,
-    text: &str,
-    caret: usize,
-) {
-    build.emit_event(UiEvent::at(target, Event::input(text.to_owned(), caret)));
-}
-
-fn emit_component_input(build: &CapabilityContext, text: &str, caret: usize) {
-    let event = Object::builder()
-        .field("value", text)
-        .field("caret", caret as f64)
-        .into();
-    build.emit("input", vec![Value::Object(event)]);
 }
 
 fn emit_component_key(build: &CapabilityContext, key: &KeyPress, modifiers: KeyModifiers) {
@@ -281,13 +327,12 @@ mod tests {
         InputPainter::new(snapshot).paint(&mut context)
     }
 
-    fn snapshot(display: &str, view: InputView) -> InputSnapshot {
+    fn snapshot(display: &str) -> InputSnapshot {
         InputSnapshot {
             display: display.to_owned(),
             preedit: String::new(),
             anchor: display.len(),
             caret: display.len(),
-            view,
             style: TextStyle::new(16.0),
             max_width: None,
             focused: true,
@@ -295,11 +340,9 @@ mod tests {
     }
 
     #[test]
-    fn a_password_view_draws_a_glyph_for_every_character_without_an_input_widget() {
-        let commands = paint(snapshot(
-            "\u{2022}\u{2022}\u{2022}",
-            InputView::Password('\u{2022}'),
-        ));
+    fn a_snapshot_draws_one_glyph_per_character() {
+        let commands = paint(snapshot("abc"));
+
         assert_eq!(
             commands
                 .iter()
@@ -310,25 +353,15 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_view_draws_six_cells_without_an_input_widget() {
-        let commands = paint(snapshot(
-            "\u{2022}\u{2022}\u{00b7}\u{00b7}\u{00b7}\u{00b7}",
-            InputView::Pin(6),
-        ));
-        let rects = commands
-            .iter()
-            .filter_map(|command| match command {
-                PaintCommand::Rect(rect) => Some(*rect),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert!(rects.iter().any(|rect| rect.rect == [0, 0, 72, 20]));
-        assert_eq!(
+    fn a_focused_snapshot_draws_a_caret() {
+        let commands = paint(snapshot("ab"));
+
+        assert!(
             commands
                 .iter()
-                .filter(|command| matches!(command, PaintCommand::Glyph(_)))
-                .count(),
-            6
+                .filter(|command| matches!(command, PaintCommand::Rect(_)))
+                .count()
+                > 0
         );
     }
 }

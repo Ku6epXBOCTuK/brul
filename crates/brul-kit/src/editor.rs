@@ -1,83 +1,11 @@
-use std::hash::{DefaultHasher, Hash, Hasher};
-
 use crate::{
-    CapabilityContext, RawEvent, RawUiEvent, ViewError,
+    CapabilityContext, Event, Object, RawEvent, RawUiEvent, UiEvent, Value,
     gui::{
-        CaretArea, EditBuffer, ImeApplyOutcome, InputGeometry, KeyCode, KeyModifiers, KeyPress,
-        LineBreakMode, NamedKey, TextError, TextLayout, TextStyle, apply_ime, normalize_paste,
+        CaretArea, EditBuffer, EventTarget, ImeApplyOutcome, InputGeometry, KeyCode, KeyModifiers,
+        KeyPress, LineBreakMode, NamedKey, TextError, TextLayout, TextStyle, apply_ime,
+        normalize_paste,
     },
 };
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum InputView {
-    #[default]
-    Plain,
-    Password(char),
-    Reverse,
-    Digest,
-    Pin(usize),
-}
-
-impl InputView {
-    pub fn parse(value: &str) -> Result<Self, ViewError> {
-        match value {
-            "plain" => Ok(Self::Plain),
-            "mask" | "password" => Ok(Self::Password('\u{2022}')),
-            "reverse" => Ok(Self::Reverse),
-            "digest" => Ok(Self::Digest),
-            "pin" => Ok(Self::Pin(6)),
-            other => Err(ViewError::UnknownValue {
-                target: "input view",
-                value: other.to_owned(),
-            }),
-        }
-    }
-
-    pub fn display(self, raw: &str) -> String {
-        match self {
-            Self::Plain => raw.to_owned(),
-            Self::Password(mask) => raw.chars().map(|_| mask).collect(),
-            Self::Reverse => raw.chars().rev().collect(),
-            Self::Digest => {
-                let mut hasher = DefaultHasher::new();
-                raw.hash(&mut hasher);
-                format!("{:016x}", hasher.finish())
-            }
-            Self::Pin(cells) => raw
-                .chars()
-                .take(cells)
-                .map(|_| '\u{2022}')
-                .chain(std::iter::repeat_n(
-                    '\u{00b7}',
-                    cells.saturating_sub(raw.chars().count()),
-                ))
-                .collect(),
-        }
-    }
-
-    pub fn display_caret(self, raw: &str, caret: usize) -> usize {
-        let display = self.display(raw);
-        let index = char_at_byte(raw, clamp(raw, caret));
-        let target = match self {
-            Self::Plain | Self::Password(_) => index,
-            Self::Reverse => display.chars().count().saturating_sub(index),
-            Self::Digest | Self::Pin(_) => display.chars().count(),
-        };
-        byte_at_char(&display, target)
-    }
-
-    pub fn raw_caret(self, raw: &str, display_byte: usize) -> usize {
-        let display = self.display(raw);
-        let index = char_at_byte(&display, clamp(&display, display_byte));
-        let target = match self {
-            Self::Plain | Self::Password(_) => index,
-            Self::Reverse => display.chars().count().saturating_sub(index),
-            Self::Digest => raw.chars().count(),
-            Self::Pin(cells) => index.min(cells).min(raw.chars().count()),
-        };
-        byte_at_char(raw, target)
-    }
-}
 
 fn clamp(text: &str, mut byte: usize) -> usize {
     byte = byte.min(text.len());
@@ -85,10 +13,6 @@ fn clamp(text: &str, mut byte: usize) -> usize {
         byte -= 1;
     }
     byte
-}
-
-fn char_at_byte(text: &str, byte: usize) -> usize {
-    text[..byte.min(text.len())].chars().count()
 }
 
 fn byte_at_char(text: &str, index: usize) -> usize {
@@ -101,7 +25,6 @@ pub struct InputState {
     buffer: EditBuffer,
     geometry: InputGeometry,
     style: TextStyle,
-    view: InputView,
     wrap: bool,
 }
 
@@ -111,18 +34,12 @@ impl Default for InputState {
             buffer: EditBuffer::from_text(""),
             geometry: InputGeometry::new(TextStyle::default(), 1.0),
             style: TextStyle::default(),
-            view: InputView::Plain,
             wrap: false,
         }
     }
 }
 
 impl InputState {
-    pub fn with_view(mut self, view: InputView) -> Self {
-        self.view = view;
-        self
-    }
-
     pub fn with_scale(mut self, scale: f32) -> Self {
         self.geometry = InputGeometry::new(self.style.clone(), scale);
         self
@@ -131,10 +48,6 @@ impl InputState {
     pub fn with_max_width(mut self, max_width: Option<f32>) -> Self {
         self.geometry = self.geometry.with_max_width(max_width);
         self
-    }
-
-    pub fn view(&self) -> InputView {
-        self.view
     }
 
     pub fn style(&self) -> &TextStyle {
@@ -158,17 +71,15 @@ impl InputState {
     }
 
     pub fn display(&self) -> String {
-        self.view.display(self.buffer.text())
+        self.buffer.text().to_owned()
     }
 
     pub fn display_caret(&self) -> usize {
-        self.view
-            .display_caret(self.buffer.text(), self.buffer.caret())
+        clamp(self.buffer.text(), self.buffer.caret())
     }
 
     pub fn display_anchor(&self) -> usize {
-        self.view
-            .display_caret(self.buffer.text(), self.buffer.anchor())
+        clamp(self.buffer.text(), self.buffer.anchor())
     }
 
     pub fn layout(&mut self, text: &str) -> Result<TextLayout, TextError> {
@@ -191,8 +102,7 @@ impl InputState {
         let Ok(layout) = self.geometry.layout(&display) else {
             return false;
         };
-        let display_byte = byte_at_char(&display, layout.caret_at(x, y));
-        let caret = self.view.raw_caret(&raw, display_byte);
+        let caret = clamp(&raw, byte_at_char(&display, layout.caret_at(x, y)));
         self.buffer.set_caret(caret);
         self.buffer.set_anchor(caret);
         true
@@ -328,6 +238,15 @@ pub enum InputChange {
         key: KeyPress,
         modifiers: KeyModifiers,
     },
+}
+
+pub fn emit_input(build: &CapabilityContext, target: EventTarget, value: &str, caret: usize) {
+    let object = Object::builder()
+        .field("value", value)
+        .field("caret", caret as f64)
+        .into();
+    build.emit("input", vec![Value::Object(object)]);
+    build.emit_event(UiEvent::at(target, Event::input(value.to_owned(), caret)));
 }
 
 enum Action {
