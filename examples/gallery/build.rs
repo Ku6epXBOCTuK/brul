@@ -10,6 +10,7 @@ struct Section {
 
 struct Component {
     file: String,
+    path: PathBuf,
     name: String,
     rank: u8,
     children: bool,
@@ -25,8 +26,21 @@ fn main() -> Result<(), brul::build::Error> {
 
 fn source() -> Result<String, brul_syntax::error::Error> {
     let mut components = Vec::new();
-    for (file, text) in brul::build::kit_sources() {
-        let parsed = brul_codegen::parse_source(text)?;
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("gallery manifest dir"));
+    let kit = root.join("../../crates/brul-kit/kit");
+    let entries = fs::read_dir(&kit).expect("read kit directory");
+    let mut paths = entries
+        .map(|entry| entry.expect("kit entry").path())
+        .collect::<Vec<_>>();
+    paths.sort();
+    for path in paths {
+        let file = path
+            .file_stem()
+            .expect("kit file name")
+            .to_string_lossy()
+            .into_owned();
+        let text = fs::read_to_string(&path).expect("read kit source");
+        let parsed = brul_codegen::parse_source(&text)?;
         let declaration = parsed
             .declaration
             .expect("a parsed source always has a declaration");
@@ -102,7 +116,8 @@ fn source() -> Result<String, brul_syntax::error::Error> {
             }
         }
         components.push(Component {
-            file: (*file).to_owned(),
+            file: file.clone(),
+            path,
             name,
             rank,
             children,
@@ -201,18 +216,13 @@ fn window(components: &[Component]) -> String {
         line(
             &mut out,
             format!(
-                "    import {} from \"brul:{}\";",
-                component.name, component.file
+                "    import {} from \"{}\";",
+                component.name,
+                component.path.display()
             ),
         );
     }
-    line(
-        &mut out,
-        format!(
-            "    use @palette from \"{}\";",
-            brul::build::kit_palette_path()
-        ),
-    );
+    line(&mut out, r#"    use @palette from "palette";"#);
     line(&mut out, "</use>");
     line(&mut out, "");
     line(&mut out, "<markup>");

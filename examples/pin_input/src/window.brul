@@ -10,7 +10,7 @@
 
 <use>
     import PinInput from "./pin_input.brul";
-    use @palette from "brul:palette";
+    use @palette from "palette";
 </use>
 
 <markup>

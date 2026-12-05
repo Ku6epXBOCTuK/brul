@@ -444,7 +444,10 @@ dependencies = [
  "brul-codegen",
  "brul-gui",
  "brul-macros",
+ "brul-reactive",
  "brul-script",
+ "brul-style",
+ "brul-syntax",
 ]
 
 [[package]]

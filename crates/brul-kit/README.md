@@ -10,17 +10,17 @@ unknown key is a build error with the file and position.
 
 ```brul
 <use>
-    import Button from "brul:button";
-    import Card from "brul:card";
-    import Tooltip from "brul:tooltip";
-    import Checkbox from "brul:checkbox";
-    import Dialog from "brul:dialog";
-    import TextInput from "brul:input";
+    import Button from "../crates/brul-kit/kit/button.brul";
+    import Card from "../crates/brul-kit/kit/card.brul";
+    import Tooltip from "../crates/brul-kit/kit/tooltip.brul";
+    import Checkbox from "../crates/brul-kit/kit/checkbox.brul";
+    import Dialog from "../crates/brul-kit/kit/dialog.brul";
+    import TextInput from "../crates/brul-kit/kit/input.brul";
 </use>
 ```
 
-`brul:` is a kit file name, not a path. The source is in `crates/brul-kit/kit/`
-and is embedded in `brul-codegen` at build time.
+These are ordinary relative paths to `crates/brul-kit/kit/`. Codegen has no kit
+prefix and reads only the file it is given.
 
 ```brul
 Button (label: "Open", variant: "primary", on clicked: open) { }

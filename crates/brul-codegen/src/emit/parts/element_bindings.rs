@@ -165,7 +165,7 @@ pub(super) fn hooks_binding(out: &mut Out<'_>, spec: HooksSpec<'_>) -> Result<()
         scopes,
         scope,
     } = spec;
-    let Some(spec) = context.capabilities.specs.get(name) else {
+    let Some(spec) = context.attaches.get(name) else {
         return Err(error_at(position, format!("unknown attachment '{name}'")));
     };
     let CapabilitySpec::Hooks {

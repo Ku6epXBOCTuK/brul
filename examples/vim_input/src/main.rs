@@ -8,7 +8,6 @@ mod vim;
 pub use vim::VimEditor;
 
 #[brul::attach(
-    name = "vim_editor",
     raw_events(Key, Ime, Paste, Press),
     raw_event = vim_raw,
     update = vim_update

@@ -1,3 +1,7 @@
+<use>
+    @attach waveform from "painter.rs";
+</use>
+
 <markup>
 window CanvasDemo (title: "canvas", width: 480, height: 320, centered: true) {
     Container (root) {

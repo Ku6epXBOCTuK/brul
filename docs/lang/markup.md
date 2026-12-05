@@ -164,22 +164,30 @@ not send `click`.
 
 `use: name(a: expr, ...)` attaches a Rust function to an element. Parameters are
 script expressions, as for props. The function can be on an Element or on a
-component. The name is looked up in the `#[brul::attach]` registry of
-application sources and among the built-in policies `keyboard`, `pointer`, and
-`scroll`.
+component. The name must be declared in the same `.brul` file with
+`@attach name from "./file.rs";`. The file holds the `#[brul::attach]` function.
+Codegen reads its signature there. The built-in policies `keyboard`, `pointer`,
+and `scroll` are available without a declaration. An attach from another crate
+is unknown, even when a component from that crate is imported.
 
 All three attach to each window implicitly in that order. A `use:` with the same
 name replaces only the built-in policy with that name. Window is last in the
 event chain. A user attach on an element therefore runs earlier.
 
 ```brul
+<use>
+    @attach custom_editor from "./editor.rs";
+</use>
+
+<markup>
 Canvas (focusable: true, use: custom_editor(value: draft))
+</markup>
 ```
 
 ```rust,ignore
-#[brul::attach(name = "custom_editor", raw_events(Key, Ime, Paste),
+#[brul::attach(raw_events(Key, Ime, Paste),
                raw_event = editor_raw)]
-fn custom_editor(ctx: &brul::CapabilityContext, value: String, multiline: bool)
+fn custom_editor(ctx: &brul::CapabilityContext, value: String)
     -> Result<EditorState, brul::ViewError> { /* состояние */ }
 ```
 
@@ -233,7 +241,7 @@ widget.
 
 ```brul
 <use>
-    import TextInput from "brul:input";
+    import TextInput from "../crates/brul-kit/kit/input.brul";
 </use>
 
 <markup>
@@ -252,6 +260,10 @@ The component root is a focusable `Canvas`. The `canvas_editor` attach owns the
 buffer, caret, selection, and preedit. It paints plain text through
 `PaintCtx::layout`. Script holds only `value`. An external write replaces the
 buffer. The caret moves to the end of the new text.
+
+The `value` argument of `use:` is an ordinary attach parameter. Script may pass
+any `String` expression, so a component can normalize the text before the attach
+receives it. The attach owns the resulting buffer.
 
 - `on input: fn(ev)` reports changed text. `ev.value` is the new string.
   `ev.caret` is the caret position in UTF-8 bytes.
@@ -598,8 +610,9 @@ Close on click outside the element is a separate task.
 
 - Everything in "Grammar" above plus 5 built-in widgets, 3 state parameters, and
   `class`, `visible`/`x`/`y`, `focusable`, and `modal`.
-- Import: `import Name from "./path";` or a kit through `brul:name`
-  ([use.md](use.md)). Resource: `resource Name from "./path.png";`.
+- Import: `import Name from "./path";`, declared attach:
+  `@attach name from "./file.rs";` ([use.md](use.md)). Resource:
+  `resource Name from "./path.png";`.
 
 ## Video
 
@@ -646,7 +659,13 @@ not supported.
 style, classes, and clip are set in markup and CSS.
 
 ```brul
+<use>
+    @attach waveform from "./waveform.rs";
+</use>
+
+<markup>
 Canvas (plot, animated: true, use: waveform)
+</markup>
 ```
 
 `waveform` is a `#[brul::attach]` function. Through

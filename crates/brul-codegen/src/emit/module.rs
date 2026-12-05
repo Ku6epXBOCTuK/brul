@@ -122,7 +122,8 @@ pub fn split_component_file_with_capabilities(
     path: &Path,
     capabilities: &Capabilities,
 ) -> Result<Module, Error> {
-    let (mut registry, entry) = crate::load_entry(path)?;
+    let (mut registry, entry) =
+        crate::loader::load_entry_with_palette(path, &capabilities.palette)?;
     let command_names = commands::names(&capabilities.commands);
     validate_components(&registry.definitions, &command_names)?;
     let mut source = crate::Source::empty();
@@ -133,7 +134,17 @@ pub fn split_component_file_with_capabilities(
     let bases: Vec<String> = registry
         .definitions
         .iter()
-        .map(|definition| unique(&identifier(&definition.name), &mut used))
+        .enumerate()
+        .map(|(index, definition)| {
+            if index == entry {
+                unique(&identifier(&definition.name), &mut used)
+            } else {
+                definition
+                    .export
+                    .clone()
+                    .unwrap_or_else(|| unique(&identifier(&definition.name), &mut used))
+            }
+        })
         .collect();
     let mut structures = StructureNames::default();
     let state_ids = RefCell::new(StateIds::default());
@@ -154,7 +165,12 @@ pub fn split_component_file_with_capabilities(
         },
         &mut sinks,
     )?;
-    let source = emitted.file.source;
+    let function = format!("{}_names", bases[entry]);
+    let source = format!(
+        "{}{}",
+        emitted.file.source,
+        names::output_named(&names, &function)
+    );
     Ok(Module {
         root: source.clone(),
         files: Vec::new(),
@@ -218,7 +234,12 @@ fn module_at(
     let definition_bases: Vec<String> = registry
         .definitions
         .iter()
-        .map(|definition| unique(&identifier(&definition.name), &mut used))
+        .map(|definition| {
+            definition
+                .export
+                .clone()
+                .unwrap_or_else(|| unique(&identifier(&definition.name), &mut used))
+        })
         .collect();
 
     let state_ids = RefCell::new(StateIds::default());
@@ -316,6 +337,10 @@ fn module_at(
                 resources: view.resources,
                 base: &view.base,
                 resource_prefix: &prefix,
+                attaches: crate::loader::attaches_for(
+                    &parsed.uses,
+                    entry.unwrap_or(Path::new("entry.brul")),
+                )?,
                 stylesheet: view.stylesheet,
                 effects: view.effects,
                 names: &names,
@@ -361,14 +386,14 @@ fn module_at(
     let mut component_bodies = Vec::new();
     let mut component_functions = String::new();
     for (index, definition) in registry.definitions.iter().enumerate() {
-        if definition.is_window() {
+        if definition.is_window() || definition.export.is_some() {
             continue;
         }
         let mut sinks = ComponentSinks {
             structures: &mut structures,
             scripts: Some(&mut scripts),
         };
-        let emitted = emit_component(
+        let mut emitted = emit_component(
             definition,
             &definition_bases[index],
             &ComponentSources {
@@ -381,6 +406,11 @@ fn module_at(
             },
             &mut sinks,
         )?;
+        let function = format!("{}_names", definition_bases[index]);
+        emitted
+            .file
+            .source
+            .push_str(&names::output_named(&names, &function));
         files.push(emitted.file);
         component_bodies.push(emitted.body);
         component_functions.push_str(&emitted.functions);
@@ -398,6 +428,18 @@ fn module_at(
         "\npub fn script() -> Option<brul::Script> {{\n    {entry_script_name}()\n}}\n"
     ));
     tail.push_str(&names::output(&names));
+    let mut local_bases = vec![entry_base.clone()];
+    local_bases.extend(
+        definition_bases
+            .iter()
+            .filter(|base| !base.contains("::"))
+            .cloned(),
+    );
+    local_bases.sort();
+    local_bases.dedup();
+    for base in local_bases {
+        tail.push_str(&names::output_named(&names, &format!("{base}_names")));
+    }
 
     let mut root = head.clone();
     root.push('\n');

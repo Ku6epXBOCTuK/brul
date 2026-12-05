@@ -25,12 +25,12 @@
 </style>
 
 <use>
-    import Button from "brul:button";
-    import Card from "brul:card";
-    import Tooltip from "brul:tooltip";
-    import Checkbox from "brul:checkbox";
-    import Dialog from "brul:dialog";
-    import TextInput from "brul:input";
+    import Button from "../../../../../brul-kit/kit/button.brul";
+    import Card from "../../../../../brul-kit/kit/card.brul";
+    import Tooltip from "../../../../../brul-kit/kit/tooltip.brul";
+    import Checkbox from "../../../../../brul-kit/kit/checkbox.brul";
+    import Dialog from "../../../../../brul-kit/kit/dialog.brul";
+    import TextInput from "../../../../../brul-kit/kit/input.brul";
 </use>
 
 <markup>

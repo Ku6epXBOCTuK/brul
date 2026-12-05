@@ -8,7 +8,6 @@ mod tests;
 pub use password::PasswordEditor;
 
 #[brul::attach(
-    name = "password_editor",
     raw_events(Key, Ime, Paste, Press),
     raw_event = password_raw,
     update = password_update

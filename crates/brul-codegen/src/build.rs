@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use brul_syntax::error;
 
+use crate::discovery::Capabilities;
 use crate::generate;
 
 const VIEW: &str = "view.rs";
@@ -30,12 +31,28 @@ impl fmt::Debug for Error {
     }
 }
 
-pub fn kit_sources() -> &'static [(&'static str, &'static str)] {
-    crate::kit::SOURCES
-}
-
-pub fn kit_palette_path() -> &'static str {
-    crate::palette::PATH
+pub fn components(dir: impl AsRef<Path>) -> Result<(), Error> {
+    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
+    let dir = root.join(dir);
+    let output = PathBuf::from(env::var("OUT_DIR")?);
+    let mut modules = String::new();
+    for path in sources(&dir)? {
+        let module = path
+            .file_stem()
+            .map(|name| name.to_string_lossy().into_owned())
+            .ok_or_else(|| std::io::Error::other("component has no file name"))?;
+        let capabilities = Capabilities::from_entry(&path, &root)?;
+        let flat = crate::emit::component_file_with_capabilities(&path, &capabilities)?;
+        let file = output.join(format!("{module}.rs"));
+        fs::write(&file, flat)?;
+        modules.push_str(&format!(
+            "pub mod {module} {{ #![allow(unused_imports)] use brul::*; include!({:?}); }}\n",
+            file.display().to_string()
+        ));
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+    fs::write(output.join("components.rs"), modules)?;
+    Ok(())
 }
 
 pub fn app(entry: impl AsRef<Path>) -> Result<(), Error> {

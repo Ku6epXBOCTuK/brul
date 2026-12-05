@@ -1,9 +1,0 @@
-<use>
-    import Button from "brul:buton";
-</use>
-
-<markup>
-window Demo (title: "demo") {
-    Container { Button (label: "x") { } }
-}
-</markup>

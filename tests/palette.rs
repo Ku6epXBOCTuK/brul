@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-const SERVICE: &str = r#"use @palette from "brul:palette";"#;
+const SERVICE: &str = r#"use @palette from "palette";"#;
 
 const CONSUMERS: [&str; 9] = [
     "examples/hello/src/window.brul",
@@ -21,17 +21,10 @@ fn every_palette_consumer_uses_the_shared_source() {
     for relative in CONSUMERS {
         let path = root.join(relative);
         let text = fs::read_to_string(&path).expect("palette consumer source");
-        if relative.ends_with("gallery/build.rs") {
-            assert!(
-                text.contains("brul::build::kit_palette_path()"),
-                "{relative} does not use the shared palette path"
-            );
-        } else {
-            assert!(text.contains(SERVICE), "{relative} does not use {SERVICE}");
-            assert!(
-                !text.contains("theme dark {") && !text.contains("theme light {"),
-                "{relative} declares a local palette"
-            );
-        }
+        assert!(text.contains(SERVICE), "{relative} does not use {SERVICE}");
+        assert!(
+            !text.contains("theme dark {") && !text.contains("theme light {"),
+            "{relative} declares a local palette"
+        );
     }
 }

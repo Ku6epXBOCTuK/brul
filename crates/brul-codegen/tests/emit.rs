@@ -22,9 +22,9 @@ fn generate(name: &str) -> Result<String, Box<dyn std::error::Error>> {
 fn discovers_capabilities_for_explicit_generation() {
     let dir = fixture("emits_an_attachment_on_an_element");
     let input = dir.join("input.brul");
-    let capabilities = Capabilities::discover(&dir).expect("capabilities");
+    let capabilities = Capabilities::from_entry(&input, &dir).expect("capabilities");
     assert!(capabilities.commands.is_empty());
-    assert!(capabilities.specs.contains_key("canvas_editor"));
+    assert!(capabilities.specs.contains_key("custom_editor"));
     assert!(capabilities.specs.contains_key("keyboard"));
     assert!(capabilities.specs.contains_key("pointer"));
     assert!(capabilities.specs.contains_key("scroll"));
@@ -40,10 +40,24 @@ fn discovers_capabilities_for_explicit_generation() {
 }
 
 #[test]
+fn rejects_a_foreign_attach_in_an_application() {
+    let dir = fixture("rejects_a_foreign_attach");
+    let error = match generate_with(&dir.join("input.brul"), &Capabilities::default()) {
+        Ok(_) => panic!("a foreign attach must be rejected"),
+        Err(error) => error,
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("unknown attachment 'canvas_editor'")
+    );
+}
+
+#[test]
 fn discovers_capabilities_for_an_entry_inside_src() {
     let dir = fixture("discovers_capabilities_from_a_src_entry");
     let input = dir.join("src/window.brul");
-    let capabilities = Capabilities::discover(&dir).expect("capabilities");
+    let capabilities = Capabilities::from_entry(&input, &dir).expect("capabilities");
     assert!(capabilities.specs.contains_key("custom_editor"));
     let module = generate_module(&input, &dir).expect("generated module");
     assert!(
@@ -76,7 +90,6 @@ errors! {
     an_imported_component_cannot_declare_a_theme,
     an_override_of_a_component_that_is_not_imported_is_an_error,
     an_override_of_an_unknown_class_is_an_error,
-    an_unknown_kit_component_lists_the_kit,
     an_unknown_theme_key_in_an_imported_component_names_the_file,
     rejects_a_focusable_that_is_not_a_literal,
     rejects_an_unknown_attachment,

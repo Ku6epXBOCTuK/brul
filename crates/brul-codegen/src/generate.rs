@@ -11,7 +11,7 @@ use crate::emit::{self, Module};
 use crate::{diagnostics::io_reason, error_at, parse_source};
 
 pub fn generate(entry: &Path, root: &Path) -> Result<Module, Error> {
-    generate_with(entry, &Capabilities::discover(root)?)
+    generate_with(entry, &Capabilities::from_entry(entry, root)?)
 }
 
 pub fn generate_with(entry: &Path, capabilities: &Capabilities) -> Result<Module, Error> {

@@ -1,6 +1,6 @@
 <use>
-    import Button from "brul:button";
-    use @palette from "brul:palette";
+    import Button from "../../../../crates/brul-kit/kit/button.brul";
+    use @palette from "palette";
 </use>
 
 <markup>

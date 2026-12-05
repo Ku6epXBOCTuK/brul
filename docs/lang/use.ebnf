@@ -1,7 +1,9 @@
-File     = { Use | Resource | Service } ;
+File     = { Use | Resource | Service | Attach | Export } ;
 Use      = "import" Ident "from" String ";" ;
 Resource = "resource" Ident "from" String ";" ;
 Service  = "use" "@" Keyword "from" String ";" ;
+Attach   = "@" "attach" Ident "from" String ";" ;
+Export   = "@" "export" String ";" ;
 Keyword  = "palette" ;
 
 Ident  = letter { letter | digit | "_" } ;

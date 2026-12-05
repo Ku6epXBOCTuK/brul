@@ -1,6 +1,6 @@
 <use>
     import Badge from "./badge.brul";
-    import TextInput from "brul:input";
+    import TextInput from "../../../../../brul-kit/kit/input.brul";
 </use>
 
 <markup>

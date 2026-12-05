@@ -1,3 +1,7 @@
+<use>
+    @export "brul::kit::button";
+</use>
+
 <script>
     function press(): Void {
         clicked();

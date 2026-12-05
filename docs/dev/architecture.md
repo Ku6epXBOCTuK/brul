@@ -254,8 +254,10 @@ The application `build.rs` makes one call:
 for each included `.brul` file, and its `<script>` source as a sibling `.script`
 file into `OUT_DIR`. The build includes them in the binary.
 
-Kit components such as `brul:button` come from a table embedded in codegen when
-BRUL is built. The application has no `crates/brul-kit/kit/` copy.
+Kit components are ordinary `.brul` files in `crates/brul-kit/kit/`. An
+application imports them by file path. `brul-kit` generates its own components
+in its build script and exports the generated view and script functions. Codegen
+has no kit table and reads only the files named in `<use>`.
 
 `main.rs` starts generated code through `brul::run_generated`. Initial values
 arrive as seed objects. Window actions arrive as host commands marked with

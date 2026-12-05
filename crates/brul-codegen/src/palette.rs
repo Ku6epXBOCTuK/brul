@@ -5,9 +5,17 @@ use brul_syntax::uses::{self, ServiceKind};
 
 use crate::error_at;
 
-pub const PATH: &str = "brul:palette";
+pub const PATH: &str = "palette";
 
 const SOURCE: &str = include_str!("../../../palettes/palette.brul");
+
+pub(crate) fn themes() -> Vec<Theme> {
+    resolve(&[uses::Service {
+        kind: ServiceKind::Palette,
+        path: PATH.to_owned(),
+    }])
+    .expect("the shared palette must parse")
+}
 
 pub fn resolve(services: &[uses::Service]) -> Result<Vec<Theme>, Error> {
     let mut themes = None;
@@ -63,7 +71,7 @@ mod tests {
     #[test]
     fn root_style_takes_themes_from_the_service() {
         let source = crate::parse_source(
-            r#"<use>use @palette from "brul:palette";</use>
+            r#"<use>use @palette from "palette";</use>
 <markup>window Demo (title: "demo") { }</markup>"#,
         )
         .unwrap();
@@ -73,7 +81,7 @@ mod tests {
     #[test]
     fn a_root_with_a_palette_service_cannot_declare_a_theme() {
         let Err(error) = crate::parse_source(
-            r#"<use>use @palette from "brul:palette";</use>
+            r#"<use>use @palette from "palette";</use>
 <markup>window Demo (title: "demo") { }</markup>
 <style>theme dark { accent: #ffffff; }</style>"#,
         ) else {
@@ -88,11 +96,11 @@ mod tests {
     #[test]
     fn unknown_palette_names_the_available_source() {
         let mut service = palette();
-        service.path = "brul:other".to_owned();
+        service.path = "other".to_owned();
         let error = resolve(&[service]).unwrap_err();
         assert_eq!(
             error.message(),
-            "unknown palette 'brul:other': available: brul:palette"
+            "unknown palette 'other': available: palette"
         );
     }
 }

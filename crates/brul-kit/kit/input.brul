@@ -1,3 +1,8 @@
+<use>
+    @export "brul::kit::text_input";
+    @attach canvas_editor from "../src/render.rs";
+</use>
+
 <script>
     function changed(ev: Object): Void {
         input(ev);

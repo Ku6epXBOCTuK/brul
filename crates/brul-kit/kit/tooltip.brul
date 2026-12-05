@@ -1,3 +1,7 @@
+<use>
+    @export "brul::kit::tooltip";
+</use>
+
 <script>
     let shown: Bool = false;
 

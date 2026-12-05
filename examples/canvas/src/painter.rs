@@ -8,7 +8,7 @@ pub struct Waveform {
     _guard: PainterGuard,
 }
 
-#[brul::attach(name = "waveform")]
+#[brul::attach()]
 pub fn waveform(ctx: &CapabilityContext) -> Result<Waveform, ViewError> {
     let painter = ctx.element().set_painter(Rc::new(WavePainter::new()));
     Ok(Waveform { _guard: painter })

@@ -28,7 +28,6 @@ pub struct AttachEvents {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AttachAttr {
-    pub name: Option<String>,
     pub events: AttachEvents,
     pub update: Option<Ident>,
     pub event: Option<Ident>,
@@ -90,7 +89,6 @@ pub fn parse_attach(tokens: TokenStream) -> syn::Result<AttachAttr> {
     let mut result = AttachAttr::default();
     for argument in arguments {
         match argument {
-            AttachArgument::Name(name) => result.name = Some(name.value()),
             AttachArgument::Events(events) => result.events.semantic.extend(events.semantic),
             AttachArgument::RawEvents(events) => result.events.raw.extend(events.raw),
             AttachArgument::Update(hook) => result.update = Some(hook),
@@ -163,7 +161,6 @@ impl From<EventArgument> for EventArg {
 }
 
 enum AttachArgument {
-    Name(LitStr),
     Events(AttachEvents),
     RawEvents(AttachEvents),
     Update(Ident),
@@ -247,7 +244,6 @@ impl Parse for AttachArgument {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let key: Ident = input.parse()?;
         match key.to_string().as_str() {
-            "name" => Ok(Self::Name(value(input)?)),
             "events" => Ok(Self::Events(parse_events(input, EventFamily::Semantic)?)),
             "raw_events" => Ok(Self::RawEvents(parse_events(input, EventFamily::Raw)?)),
             "update" => Ok(Self::Update(value(input)?)),
@@ -340,12 +336,11 @@ mod tests {
     #[test]
     fn parses_full_attach_syntax() {
         let attribute = parse_attach(tokens(
-            "name = \"counter\", events(Key, Input, Submit, Focus, Blur, Click), \
+            "events(Key, Input, Submit, Focus, Blur, Click), \
              raw_events(Ime), update = counter_update, event = counter_event, \
              raw_event = counter_raw_event, cleanup = counter_cleanup",
         ))
         .expect("attach attribute");
-        assert_eq!(attribute.name.as_deref(), Some("counter"));
         assert_eq!(
             attribute.events,
             AttachEvents {
@@ -425,15 +420,13 @@ mod tests {
 
     #[test]
     fn rejects_unknown_events() {
-        let error =
-            parse_attach(tokens("name = \"editor\", events(Pointer)")).expect_err("unknown event");
+        let error = parse_attach(tokens("events(Pointer)")).expect_err("unknown event");
         assert_eq!(error.to_string(), "unknown attachment event 'Pointer'");
     }
 
     #[test]
     fn raw_events_can_name_a_key_shared_by_both_families() {
-        let attribute =
-            parse_attach(tokens("name = \"keys\", raw_events(Key, KeyNoop)")).expect("raw key");
+        let attribute = parse_attach(tokens("raw_events(Key, KeyNoop)")).expect("raw key");
         assert!(attribute.events.semantic.is_empty());
         assert_eq!(
             attribute.events.raw,
@@ -443,14 +436,13 @@ mod tests {
 
     #[test]
     fn rejects_an_event_from_the_other_family() {
-        let semantic =
-            parse_attach(tokens("name = \"editor\", events(Ime)")).expect_err("raw name in events");
+        let semantic = parse_attach(tokens("events(Ime)")).expect_err("raw name in events");
         assert_eq!(
             semantic.to_string(),
             "attachment event 'Ime' belongs to raw_events, use events()"
         );
-        let raw = parse_attach(tokens("name = \"editor\", raw_events(Click)"))
-            .expect_err("semantic name in raw_events");
+        let raw =
+            parse_attach(tokens("raw_events(Click)")).expect_err("semantic name in raw_events");
         assert_eq!(
             raw.to_string(),
             "attachment event 'Click' belongs to events, use raw_events()"
@@ -459,10 +451,8 @@ mod tests {
 
     #[test]
     fn repeated_event_arguments_are_merged() {
-        let attribute = parse_attach(tokens(
-            "name = \"editor\", events(Key), raw_events(Ime), raw_events(Press)",
-        ))
-        .expect("merged events");
+        let attribute = parse_attach(tokens("events(Key), raw_events(Ime), raw_events(Press)"))
+            .expect("merged events");
         assert_eq!(
             attribute.events.semantic,
             [EventKind::Key].into_iter().collect()

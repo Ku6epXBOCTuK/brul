@@ -22,9 +22,9 @@
 </script>
 
 <use>
-    import Button from "brul:button";
-    import TextInput from "brul:input";
-    use @palette from "brul:palette";
+    import Button from "../../../crates/brul-kit/kit/button.brul";
+    import TextInput from "../../../crates/brul-kit/kit/input.brul";
+    use @palette from "palette";
 </use>
 
 <markup>

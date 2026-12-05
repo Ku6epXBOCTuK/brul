@@ -45,7 +45,7 @@ pub(super) fn write(
             out.line(format_args!("view: {base}_view,"));
             out.line(format_args!("script: {base}_script(),"));
             out.line(format_args!("name: {name:?},"));
-            out.line(format_args!("names: names(),"));
+            out.line(format_args!("names: {base}_names(),"));
             arguments(out, "props", &props, emit.context, scopes, scope)?;
             arguments(out, "defaults", &defaults, emit.context, scopes, scope)?;
             out.line(format_args!("events: &["));

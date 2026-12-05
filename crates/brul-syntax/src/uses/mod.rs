@@ -49,11 +49,24 @@ pub struct Service {
     pub path: String,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attach {
+    pub name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Export {
+    pub path: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Block {
     pub uses: Vec<Use>,
     pub resources: Vec<Resource>,
     pub services: Vec<Service>,
+    pub attaches: Vec<Attach>,
+    pub exports: Vec<Export>,
 }
 
 pub fn parse(source: &str) -> Result<Block, Error> {
@@ -67,6 +80,8 @@ pub fn parse(source: &str) -> Result<Block, Error> {
             block.resources.push(parser.resource_item()?);
         } else if parser.at_keyword("use")? {
             block.services.push(parser.service_item()?);
+        } else if parser.at_punct(Punct::At)? {
+            parser.at_item(&mut block)?;
         } else {
             block.uses.push(parser.use_item()?);
         }
@@ -123,5 +138,31 @@ impl Parser<'_> {
         let path = self.string(Expected::Word("use service path"))?;
         self.expect_punct(Punct::Semicolon, Punct::Semicolon)?;
         Ok(Service { kind, path })
+    }
+
+    fn at_item(&mut self, block: &mut Block) -> Result<(), Error> {
+        self.expect_punct(Punct::At, Punct::At)?;
+        let span = self.peek()?.span;
+        let name = self.ident(Expected::Word("'@attach' or '@export'"))?;
+        match name.as_str() {
+            "attach" => block.attaches.push(self.attach_item()?),
+            "export" => block.exports.push(self.export_item()?),
+            _ => return Err(self.error(span, Expected::Word("'@attach' or '@export'"))),
+        }
+        Ok(())
+    }
+
+    fn attach_item(&mut self) -> Result<Attach, Error> {
+        let name = self.ident(Expected::Word("attach name"))?;
+        self.expect_keyword("from")?;
+        let path = self.string(Expected::Word("attach path"))?;
+        self.expect_punct(Punct::Semicolon, Punct::Semicolon)?;
+        Ok(Attach { name, path })
+    }
+
+    fn export_item(&mut self) -> Result<Export, Error> {
+        let path = self.string(Expected::Word("export path"))?;
+        self.expect_punct(Punct::Semicolon, Punct::Semicolon)?;
+        Ok(Export { path })
     }
 }

@@ -1,5 +1,4 @@
 #[brul::attach(
-    name = "custom_editor",
     events(Key, Input, Submit, Focus, Blur, Click),
     raw_events(Ime),
     update = editor_update,

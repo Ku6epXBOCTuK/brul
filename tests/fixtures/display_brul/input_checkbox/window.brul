@@ -1,7 +1,7 @@
 <use>
-    import TextInput from "brul:input";
-    import Checkbox from "brul:checkbox";
-    use @palette from "brul:palette";
+    import TextInput from "../../../../crates/brul-kit/kit/input.brul";
+    import Checkbox from "../../../../crates/brul-kit/kit/checkbox.brul";
+    use @palette from "palette";
 </use>
 
 <markup>

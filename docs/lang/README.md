@@ -8,8 +8,8 @@ fixtures.
   bindings.
 - [style.md](style.md): styles, that is classes, states, and themes.
 - [script.md](script.md): script, that is handler functions and expressions.
-- [use.md](use.md): imports, that is the `<use>` block, relative paths, and kits
-  through `brul:name`.
+- [use.md](use.md): the `<use>` block, relative imports, declared attaches,
+  exports, and services.
 
 ## Location
 

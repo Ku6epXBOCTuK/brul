@@ -1,0 +1,16 @@
+<script>
+    let draft: String = "";
+</script>
+
+<use>
+    import TextInput from "../../../../../brul-kit/kit/input.brul";
+</use>
+
+<markup>
+    window ForeignAttach (title: "foreign") {
+        Container {
+            TextInput (value: draft) { }
+            Canvas (focusable: true, use: canvas_editor(value: draft))
+        }
+    }
+</markup>

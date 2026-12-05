@@ -1,8 +1,8 @@
 <use>
-    import Card from "brul:card";
-    import Dialog from "brul:dialog";
-    import Tooltip from "brul:tooltip";
-    use @palette from "brul:palette";
+    import Card from "../../../../crates/brul-kit/kit/card.brul";
+    import Dialog from "../../../../crates/brul-kit/kit/dialog.brul";
+    import Tooltip from "../../../../crates/brul-kit/kit/tooltip.brul";
+    use @palette from "palette";
 </use>
 
 <markup>

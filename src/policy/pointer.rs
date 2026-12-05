@@ -7,7 +7,6 @@ pub struct PointerPolicy {
 }
 
 #[brul::attach(
-    name = "pointer",
     raw_events(
         Press,
         Release,

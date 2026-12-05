@@ -179,6 +179,10 @@ impl<'a> TokenStream<'a> {
         Ok(matches!(&self.peek()?.kind, TokenKind::Ident(name) if name == keyword))
     }
 
+    pub fn at_punct(&mut self, punct: Punct) -> Result<bool, ParseError> {
+        Ok(self.peek()?.kind == TokenKind::Punct(punct))
+    }
+
     pub fn expect_keyword(&mut self, keyword: &'static str) -> Result<(), ParseError> {
         let token = self.peek()?;
         let span = token.span;

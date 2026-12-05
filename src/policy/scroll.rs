@@ -2,7 +2,10 @@ use crate::{CapabilityContext, Dispatch, RawEvent, RawUiEvent, ViewError};
 
 pub struct ScrollPolicy;
 
-#[brul::attach(name = "scroll", raw_events(Wheel), raw_event = scroll_raw)]
+#[brul::attach(
+    raw_events(Wheel),
+    raw_event = scroll_raw
+)]
 pub fn scroll(_build: &CapabilityContext) -> Result<ScrollPolicy, ViewError> {
     Ok(ScrollPolicy)
 }

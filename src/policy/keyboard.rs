@@ -5,7 +5,10 @@ use crate::{
 
 pub struct KeyboardPolicy;
 
-#[brul::attach(name = "keyboard", raw_events(Key), raw_event = keyboard_raw)]
+#[brul::attach(
+    raw_events(Key),
+    raw_event = keyboard_raw
+)]
 pub fn keyboard(_ctx: &CapabilityContext) -> Result<KeyboardPolicy, ViewError> {
     Ok(KeyboardPolicy)
 }

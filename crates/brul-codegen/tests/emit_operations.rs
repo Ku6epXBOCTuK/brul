@@ -2,7 +2,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use brul_codegen::emit;
-use brul_codegen::{Capabilities, commands, generate as generate_module, generate_with};
+use brul_codegen::{Capabilities, commands, generate_with};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -14,13 +14,11 @@ fn generate(name: &str) -> Result<String, brul_syntax::error::Error> {
     let dir = fixture(name);
     let input = dir.join("input.brul");
     let commands_path = dir.join("commands.txt");
-    let module = if commands_path.is_file() {
-        let capabilities =
-            Capabilities::discover_with_commands(&dir, commands::read(&commands_path)?)?;
-        generate_with(&input, &capabilities)?
-    } else {
-        generate_module(&input, &dir)?
-    };
+    let mut capabilities = Capabilities::from_entry(&input, &dir)?;
+    if commands_path.is_file() {
+        capabilities.commands = commands::read(&commands_path)?;
+    }
+    let module = generate_with(&input, &capabilities)?;
     Ok(module.flat().to_owned())
 }
 fn operated(source: &str) -> String {

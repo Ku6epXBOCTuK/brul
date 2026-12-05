@@ -82,7 +82,6 @@ component Card {
             Path::new("kit/card.brul").to_path_buf(),
             source.to_owned(),
             Some(&dir),
-            Origin::Imported(Path::new("kit/card.brul").to_path_buf()),
         )
         .unwrap();
     let definition = &loader.definitions[index];

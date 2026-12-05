@@ -10,41 +10,30 @@ use brul_syntax::script::{self, Program};
 use brul_syntax::sfc;
 use brul_syntax::style::{self, EffectRule, Override, Stylesheet, Theme};
 use brul_syntax::uses::{self, Block, Use};
+use syn::{Item, ItemFn};
 
+use crate::capability::{CapabilityTable, builtins, collect_attach_into};
 use crate::source::Script;
-use crate::{diagnostics::io_reason, error_at, kit, padded, sfc_error};
+use crate::{diagnostics::io_reason, error_at, padded, sfc_error};
 
 pub struct Definition {
     pub name: String,
     pub file: String,
     pub declaration: Declaration,
-    pub origin: Origin,
+    pub path: PathBuf,
     pub imports: Vec<Import>,
     pub resources: Vec<Resource>,
     pub stylesheet: Rc<Stylesheet>,
     pub effects: Vec<EffectRule>,
     pub program: Option<Program>,
     pub script: Option<Script>,
+    pub export: Option<String>,
+    pub attaches: Rc<CapabilityTable>,
 }
 
 impl Definition {
     pub fn is_window(&self) -> bool {
         self.declaration.is_window()
-    }
-}
-
-pub enum Origin {
-    Entry,
-    Imported(PathBuf),
-    Kit,
-}
-
-impl Origin {
-    pub fn path(&self) -> Option<&Path> {
-        match self {
-            Self::Imported(path) => Some(path),
-            Self::Entry | Self::Kit => None,
-        }
     }
 }
 
@@ -65,6 +54,10 @@ pub struct Registry {
     pub resources: Vec<Resource>,
 }
 
+pub fn attaches_for(uses: &Block, path: &Path) -> Result<Rc<CapabilityTable>, Error> {
+    attaches(&uses.attaches, path.parent(), Some(path))
+}
+
 pub fn resolve(uses: &Block, base: Option<&Path>, palette: &[Theme]) -> Result<Registry, Error> {
     let mut loader = Loader {
         definitions: Vec::new(),
@@ -82,11 +75,15 @@ pub fn resolve(uses: &Block, base: Option<&Path>, palette: &[Theme]) -> Result<R
 }
 
 pub fn load_entry(path: &Path) -> Result<(Registry, usize), Error> {
+    load_entry_with_palette(path, &[])
+}
+
+pub fn load_entry_with_palette(path: &Path, palette: &[Theme]) -> Result<(Registry, usize), Error> {
     let mut loader = Loader {
         definitions: Vec::new(),
         index: HashMap::new(),
         stack: Vec::new(),
-        palette: &[],
+        palette,
     };
     let path = fs::canonicalize(path).map_err(|error| {
         at(
@@ -95,7 +92,6 @@ pub fn load_entry(path: &Path) -> Result<(Registry, usize), Error> {
         )
     })?;
     let index = loader.file(&path, Some(&path))?;
-    loader.definitions[index].origin = Origin::Entry;
     let imports = loader.definitions[index].imports.clone();
     let registry = Registry {
         definitions: loader.definitions,
@@ -161,13 +157,8 @@ impl Loader<'_> {
                     format!("import '{}' is defined twice", item.name),
                 ));
             }
-            let definition = match item.path.strip_prefix(kit::PREFIX) {
-                Some(name) => self.kit(name, origin)?,
-                None => {
-                    let path = file_path(base, &item.path, origin)?;
-                    self.file(&path, origin)?
-                }
-            };
+            let path = file_path(base, &item.path, origin)?;
+            let definition = self.file(&path, origin)?;
             imports.push(Import {
                 name: item.name.clone(),
                 definition,
@@ -228,26 +219,6 @@ impl Loader<'_> {
         Ok(resolved)
     }
 
-    fn kit(&mut self, name: &str, origin: Option<&Path>) -> Result<usize, Error> {
-        let Some(source) = kit::source(name) else {
-            return Err(at(
-                origin,
-                format!(
-                    "unknown kit component '{name}': the kit has {}",
-                    kit::names().join(", ")
-                ),
-            ));
-        };
-        let path = kit::path(name);
-        if let Some(index) = self.index.get(&path) {
-            return Ok(*index);
-        }
-        if self.stack.contains(&path) {
-            return Err(self.cycle(&path));
-        }
-        self.define(path, source.to_owned(), Some(kit::dir()), Origin::Kit)
-    }
-
     fn file(&mut self, path: &Path, origin: Option<&Path>) -> Result<usize, Error> {
         let path = fs::canonicalize(path).map_err(|error| {
             at(
@@ -268,12 +239,7 @@ impl Loader<'_> {
             )
         })?;
         let base = path.parent().map(Path::to_path_buf);
-        self.define(
-            path.clone(),
-            source,
-            base.as_deref(),
-            Origin::Imported(path),
-        )
+        self.define(path.clone(), source, base.as_deref())
     }
 
     fn define(
@@ -281,7 +247,6 @@ impl Loader<'_> {
         path: PathBuf,
         source: String,
         base: Option<&Path>,
-        origin: Origin,
     ) -> Result<usize, Error> {
         let file = path
             .file_name()
@@ -300,19 +265,23 @@ impl Loader<'_> {
         }
         let imports = self.imports(&parsed.uses.uses, base, Some(&path))?;
         let resources = self.resources(&parsed.uses.resources, base, Some(&path))?;
+        let attaches = attaches(&parsed.uses.attaches, base, Some(&path))?;
+        let export = parsed.uses.exports.first().map(|item| item.path.clone());
         self.stack.pop();
         let index = self.definitions.len();
         self.definitions.push(Definition {
             name: parsed.declaration.name.clone(),
             file,
             declaration: parsed.declaration,
-            origin,
+            path: path.clone(),
             imports,
             resources,
             stylesheet: parsed.stylesheet,
             effects: parsed.effects,
             program: parsed.program,
             script: parsed.script,
+            export,
+            attaches,
         });
         self.index.insert(path, index);
         Ok(index)
@@ -410,6 +379,78 @@ fn file_path(base: Option<&Path>, raw: &str, origin: Option<&Path>) -> Result<Pa
         path.set_extension("brul");
     }
     Ok(path)
+}
+
+fn attaches(
+    declarations: &[uses::Attach],
+    base: Option<&Path>,
+    origin: Option<&Path>,
+) -> Result<Rc<CapabilityTable>, Error> {
+    let mut table = builtins();
+    for item in declarations {
+        let Some(base) = base else {
+            return Err(at(
+                origin,
+                format!(
+                    "cannot resolve attachment '{}': source has no file path",
+                    item.name
+                ),
+            ));
+        };
+        let path = base.join(&item.path);
+        let source = fs::read_to_string(&path).map_err(|error| {
+            at(
+                origin,
+                format!("cannot read '{}': {}", path.display(), io_reason(&error)),
+            )
+        })?;
+        let file = syn::parse_file(&source).map_err(|error| {
+            at(
+                origin,
+                format!("cannot parse '{}': {error}", path.display()),
+            )
+        })?;
+        let function = file.items.iter().find_map(|found| match found {
+            Item::Fn(function) if function.sig.ident == item.name => Some(function),
+            _ => None,
+        });
+        let Some(function) = function else {
+            return Err(at(
+                origin,
+                format!(
+                    "attachment function '{}' is not in '{}'",
+                    item.name,
+                    path.display()
+                ),
+            ));
+        };
+        let descriptor = descriptor(&path, function);
+        collect_attach_into(&mut table, function, descriptor)?;
+    }
+    Ok(Rc::new(table))
+}
+
+fn descriptor(path: &Path, function: &ItemFn) -> String {
+    let ident = brul_capability::attach_spec_ident(&function.sig.ident);
+    let Some(root) = path
+        .ancestors()
+        .find(|item| item.join("Cargo.toml").exists())
+    else {
+        return format!("crate::{ident}");
+    };
+    let Ok(module) = path.strip_prefix(root.join("src")) else {
+        return format!("crate::{ident}");
+    };
+    let mut parts = module
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    parts.pop();
+    if parts.is_empty() {
+        format!("crate::{ident}")
+    } else {
+        format!("crate::{}::{ident}", parts.join("::"))
+    }
 }
 
 fn at(origin: Option<&Path>, message: impl Into<String>) -> Error {

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::discovery::Capabilities;
 use crate::emit::{self, Module};
-use crate::{commands, generate, generate_with};
+use crate::{commands, generate_with};
 
 const INPUT: &str = "input.brul";
 const OUTPUT: &str = "expected.rs";
@@ -123,13 +123,11 @@ pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), Error> {
 }
 
 fn source(input: &Path, root: &Path, commands_path: &Path) -> Result<Module, Error> {
+    let mut capabilities = Capabilities::from_entry(input, root)?;
     if commands_path.is_file() {
-        let capabilities =
-            Capabilities::discover_with_commands(root, commands::read(commands_path)?)?;
-        generate_with(input, &capabilities).map_err(Error::from)
-    } else {
-        generate(input, root).map_err(Error::from)
+        capabilities.commands = commands::read(commands_path)?;
     }
+    generate_with(input, &capabilities).map_err(Error::from)
 }
 
 fn write_split(dir: &Path, module: &Module) -> Result<(), Error> {

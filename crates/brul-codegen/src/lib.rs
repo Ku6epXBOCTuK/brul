@@ -14,8 +14,6 @@ mod diagnostics;
 mod discovery;
 pub mod emit;
 mod generate;
-#[path = "internal/kit.rs"]
-mod kit;
 mod loader;
 mod palette;
 mod root;

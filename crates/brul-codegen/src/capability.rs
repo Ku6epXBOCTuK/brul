@@ -75,8 +75,11 @@ impl CapabilitySpec {
         }
     }
 
-    fn is_builtin_hook(&self) -> bool {
-        matches!(self, Self::Hooks { descriptor, .. } if descriptor.starts_with(POLICY_PREFIX))
+    pub fn descriptor(&self) -> Option<&str> {
+        match self {
+            Self::Hooks { descriptor, .. } => Some(descriptor),
+            _ => None,
+        }
     }
 }
 
@@ -132,18 +135,6 @@ pub(crate) fn builtins() -> CapabilityTable {
         };
         table.insert(spec.name().to_owned(), spec);
     }
-    let name = "canvas_editor";
-    let spec = CapabilitySpec::Hooks {
-        name: name.to_owned(),
-        params: vec![CapabilityParam {
-            name: "value".to_owned(),
-        }],
-        descriptor: format!(
-            "{POLICY_PREFIX}{}",
-            brul_capability::attach_policy_spec(name)
-        ),
-    };
-    table.insert(spec.name().to_owned(), spec);
     table
 }
 
@@ -161,23 +152,34 @@ fn default(widget: Widget, prop: Prop) -> Option<ExprKind> {
         .then_some(ExprKind::Bool(false))
 }
 
+pub(crate) fn collect_attach_into(
+    capabilities: &mut CapabilityTable,
+    function: &ItemFn,
+    descriptor: String,
+) -> Result<(), Error> {
+    let spec = parse_hooks(function, descriptor)?;
+    insert(capabilities, spec)
+}
+
+fn insert(capabilities: &mut CapabilityTable, spec: CapabilitySpec) -> Result<(), Error> {
+    let name = spec.name().to_owned();
+    if capabilities.contains_key(&name) {
+        let replacing_policy =
+            POLICY_NAMES.contains(&name.as_str()) && matches!(spec, CapabilitySpec::Hooks { .. });
+        if !replacing_policy {
+            return Err(at(format!("capability '{name}' is registered twice")));
+        }
+    }
+    capabilities.insert(name, spec);
+    Ok(())
+}
+
 pub(crate) fn collect_into(
     capabilities: &mut CapabilityTable,
     function: &ItemFn,
 ) -> Result<(), Error> {
-    let spec = if brul_capability::is_widget(function) {
-        parse_view(function)?
-    } else {
-        parse_hooks(function)?
-    };
-    let name = spec.name().to_owned();
-    if let Some(existing) = capabilities.get(&name)
-        && !(existing.is_builtin_hook() && matches!(spec, CapabilitySpec::Hooks { .. }))
-    {
-        return Err(at(format!("capability '{name}' is registered twice")));
-    }
-    capabilities.insert(name, spec);
-    Ok(())
+    let spec = parse_view(function)?;
+    insert(capabilities, spec)
 }
 
 fn parse_view(function: &ItemFn) -> Result<CapabilitySpec, Error> {
@@ -237,13 +239,11 @@ fn parse_view(function: &ItemFn) -> Result<CapabilitySpec, Error> {
     })
 }
 
-fn parse_hooks(function: &ItemFn) -> Result<CapabilitySpec, Error> {
+fn parse_hooks(function: &ItemFn, descriptor: String) -> Result<CapabilitySpec, Error> {
     let attribute = brul_capability::attach_attribute(function).expect("attach attribute");
-    let arguments =
+    let _arguments =
         brul_capability::attach_attr(attribute).map_err(|error| at(error.to_string()))?;
-    let Some(name) = arguments.name else {
-        return Err(at("an attachment needs a `name`"));
-    };
+    let name = function.sig.ident.to_string();
     let mut inputs = function.sig.inputs.iter();
     if !matches!(inputs.next(), Some(FnArg::Typed(_))) {
         return Err(at("an attachment takes a context first"));
@@ -266,11 +266,10 @@ fn parse_hooks(function: &ItemFn) -> Result<CapabilitySpec, Error> {
             name: pattern.ident.to_string(),
         });
     }
-    let spec = brul_capability::attach_spec_ident(&function.sig.ident);
     Ok(CapabilitySpec::Hooks {
         name,
         params,
-        descriptor: format!("crate::{spec}"),
+        descriptor,
     })
 }
 
@@ -351,36 +350,49 @@ mod tests {
     fn a_user_attach_replaces_a_builtin_policy() {
         let mut specs = builtins();
         let function = attach(
-            "#[brul::attach(name = \"keyboard\", raw_events(Key))]\n\
-             pub fn custom(ctx: &CapabilityContext) -> Result<Editor, ViewError> { Ok(Editor) }",
+            "#[brul::attach(raw_events(Key))]\n\
+             pub fn keyboard(ctx: &CapabilityContext) -> Result<Editor, ViewError> { Ok(Editor) }",
         );
-        collect_into(&mut specs, &function).expect("override");
+        collect_attach_into(
+            &mut specs,
+            &function,
+            "crate::__BRUL_ATTACH_KEYBOARD".to_owned(),
+        )
+        .expect("override");
         let CapabilitySpec::Hooks { descriptor, .. } = &specs["keyboard"] else {
             panic!("user attachment must be a hook");
         };
-        assert!(descriptor.starts_with("crate::__BRUL_ATTACH_"));
+        assert_eq!(descriptor, "crate::__BRUL_ATTACH_KEYBOARD");
     }
 
     #[test]
     fn a_user_attach_cannot_replace_a_view_or_another_user_spec() {
         let mut specs = builtins();
-        let view: ItemFn = syn::parse_str(
-            "#[brul::widget(name = \"Video\")]\n\
-             pub fn video(theme: &Theme, build: &mut Build, component: ComponentHandle, source: String) {}",
-        )
-        .expect("view function");
-        let error = collect_into(&mut specs, &view).expect_err("view collision");
+        let view = attach(
+            "#[brul::attach()]\n\
+             pub fn Video(ctx: &CapabilityContext) -> Result<Custom, ViewError> { Ok(Custom) }",
+        );
+        let error = collect_attach_into(&mut specs, &view, "crate::__BRUL_ATTACH_VIDEO".to_owned())
+            .expect_err("view collision");
         assert!(error.to_string().contains("registered twice"));
 
         let first = attach(
-            "#[brul::attach(name = \"custom\")]\n\
+            "#[brul::attach()]\n\
              pub fn custom(ctx: &CapabilityContext) -> Result<Custom, ViewError> { Ok(Custom) }",
         );
-        collect_into(&mut specs, &first).expect("first attachment");
+        collect_attach_into(&mut specs, &first, "crate::__BRUL_ATTACH_CUSTOM".to_owned())
+            .expect("first attachment");
         let second = attach(
-            "#[brul::attach(name = \"custom\")]\n\
-             pub fn other(ctx: &CapabilityContext) -> Result<Custom, ViewError> { Ok(Custom) }",
+            "#[brul::attach()]\n\
+             pub fn custom(ctx: &CapabilityContext) -> Result<Custom, ViewError> { Ok(Custom) }",
         );
-        assert!(collect_into(&mut specs, &second).is_err());
+        assert!(
+            collect_attach_into(
+                &mut specs,
+                &second,
+                "other::__BRUL_ATTACH_CUSTOM".to_owned()
+            )
+            .is_err()
+        );
     }
 }

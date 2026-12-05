@@ -65,13 +65,15 @@ pub(super) fn push_script(
 }
 
 pub(super) fn module_sources(registry: &crate::Registry, entry: Option<&Path>) -> Vec<PathBuf> {
+    let entry = entry.map(|path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
     let mut sources: Vec<PathBuf> = registry
         .definitions
         .iter()
-        .filter_map(|definition| definition.origin.path().map(Path::to_path_buf))
+        .map(|definition| definition.path.clone())
+        .filter(|path| Some(path.as_path()) != entry.as_deref())
         .collect();
     if let Some(entry) = entry {
-        sources.push(fs::canonicalize(entry).unwrap_or_else(|_| entry.to_path_buf()));
+        sources.push(entry);
     }
     sources
 }
@@ -81,6 +83,7 @@ pub(super) fn module_table(root: &mut String, files: &[GeneratedFile]) {
         let _ = write!(
             root,
             "pub mod {name} {{
+    #![allow(unused_imports)]
     include!(concat!(env!(\"OUT_DIR\"), \"/{name}.rs\"));
 }}
 pub use self::{name}::*;

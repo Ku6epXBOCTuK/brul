@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use brul_script::Names;
 use brul_syntax::ast::{Expr, ExprKind};
@@ -6,6 +7,7 @@ use brul_syntax::script::Program;
 use brul_syntax::style::{EffectRule, Stylesheet};
 use brul_syntax::types::Type;
 
+use crate::capability::CapabilityTable;
 use crate::discovery::Capabilities;
 use crate::loader::Import;
 use crate::{Registry, Resource};
@@ -27,6 +29,7 @@ pub(crate) struct CodegenContext<'a> {
     pub(super) resources: &'a [Resource],
     pub(super) base: &'a str,
     pub(super) resource_prefix: &'a str,
+    pub(super) attaches: Rc<CapabilityTable>,
     pub(super) stylesheet: &'a Stylesheet,
     pub(super) effects: &'a [EffectRule],
     pub(super) names: &'a Names<'a>,

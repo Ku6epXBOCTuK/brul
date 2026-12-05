@@ -18,7 +18,6 @@ struct CounterState {
 }
 
 #[brul::attach(
-    name = "counter",
     events(Key),
     update = counter_update,
     event = counter_event,

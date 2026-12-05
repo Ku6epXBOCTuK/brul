@@ -1,3 +1,7 @@
+<use>
+    @export "brul::kit::checkbox";
+</use>
+
 <script>
     function toggle(): Void {
         if (!disabled) {

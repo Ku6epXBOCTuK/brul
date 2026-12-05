@@ -1,4 +1,4 @@
-#[brul::attach(name = "custom_editor", events(Input))]
+#[brul::attach(events(Input))]
 pub fn custom_editor(
     _ctx: &brul::CapabilityContext,
     value: String,

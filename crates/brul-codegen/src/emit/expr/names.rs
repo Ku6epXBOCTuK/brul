@@ -116,13 +116,17 @@ pub(super) fn declared_events(members: &[Member]) -> Vec<&str> {
 }
 
 pub(super) fn output(names: &Names<'_>) -> String {
+    output_named(names, "names")
+}
+
+pub(super) fn output_named(names: &Names<'_>, function: &str) -> String {
     let names = names
         .names()
         .iter()
         .map(|name| format!("{name:?}"))
         .collect::<Vec<_>>()
         .join(", ");
-    format!("\npub fn names() -> &'static [&'static str] {{\n    &[{names}]\n}}\n")
+    format!("\npub fn {function}() -> &'static [&'static str] {{\n    &[{names}]\n}}\n")
 }
 
 pub(super) fn variable(

@@ -5,6 +5,8 @@ rule! {
         Use,
         Resource,
         Service,
+        Attach,
+        Export,
         Keyword,
         Ident,
         String,

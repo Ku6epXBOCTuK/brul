@@ -1,3 +1,7 @@
+<use>
+    @attach vim_editor from "main.rs";
+</use>
+
 <script>
     function changed(ev: Object): Void { input(ev); }
 </script>

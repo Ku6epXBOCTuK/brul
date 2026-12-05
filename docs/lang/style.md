@@ -242,10 +242,10 @@ to a non-color, and a cycle such as `a → b → a` are errors with file and
 position.
 
 A palette is declared once in `palettes/palette.brul`. The root window enables
-it in `<use>` with `use @palette from "brul:palette";`. Imported files inherit
-the palette and have no `theme` blocks of their own. A root with the palette
-service cannot declare a `theme` block locally. A `theme.<key>` in an imported
-file is checked at build time against that palette. The error names the file and
+it in `<use>` with `use @palette from "palette";`. Imported files inherit the
+palette and have no `theme` blocks of their own. A root with the palette service
+cannot declare a `theme` block locally. A `theme.<key>` in an imported file is
+checked at build time against that palette. The error names the file and
 position.
 
 The active theme is runtime state. `setTheme("dark")` switches it. That is a

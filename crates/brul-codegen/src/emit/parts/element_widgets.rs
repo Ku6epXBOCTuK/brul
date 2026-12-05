@@ -172,7 +172,7 @@ pub(super) fn registered_widget(
             out.line(format_args!("view: {view},"));
             out.line(format_args!("script: None,"));
             out.line(format_args!("name: {:?},", spec.name()));
-            out.line(format_args!("names: names(),"));
+            out.line(format_args!("names: {}_names(),", emit.context.base));
             component::arguments(out, "props", &owned, emit.context, &emit.scope_defs, frame.scope)?;
             if default_args.is_empty() {
                 out.line(format_args!("defaults: &[],"));

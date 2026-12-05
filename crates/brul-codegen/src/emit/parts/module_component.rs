@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use brul_script::Names;
 use brul_syntax::error::Error;
@@ -122,6 +123,7 @@ pub(super) fn emit_component(
             resources: &definition.resources,
             base,
             resource_prefix: &prefix,
+            attaches: Rc::clone(&definition.attaches),
             stylesheet: &definition.stylesheet,
             effects: &definition.effects,
             names,

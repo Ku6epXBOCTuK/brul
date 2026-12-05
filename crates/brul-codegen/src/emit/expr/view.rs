@@ -53,7 +53,10 @@ pub(super) fn view(
         if kind.typed() {
             out.line(format_args!("let theme = theme.map(brul::Theme::name);"));
         }
-        out.line(format_args!("component.borrow_mut().set_names(names());"));
+        out.line(format_args!(
+            "component.borrow_mut().set_names({}_names());",
+            emit.context.base
+        ));
         out.line(format_args!("let mut bindings = Vec::new();"));
         out.line(format_args!("let mut handlers = Vec::new();"));
         out.line(format_args!("let mut props = Vec::new();"));

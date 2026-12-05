@@ -8,7 +8,6 @@ mod tests;
 pub use pin::PinEditor;
 
 #[brul::attach(
-    name = "pin_editor",
     raw_events(Key, Paste),
     raw_event = pin_raw,
     update = pin_update

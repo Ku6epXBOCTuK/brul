@@ -5,14 +5,16 @@ use brul_syntax::ast::Position;
 use brul_syntax::error::Error;
 use syn::Item;
 
+use brul_syntax::style::Theme;
+
 use crate::capability::CapabilityTable;
 use crate::commands::Commands;
-use crate::{diagnostics::io_reason, error_at};
 
 #[derive(Clone, Debug)]
 pub struct Capabilities {
     pub commands: Commands,
     pub specs: CapabilityTable,
+    pub palette: Vec<Theme>,
 }
 
 impl Default for Capabilities {
@@ -20,6 +22,7 @@ impl Default for Capabilities {
         Self {
             commands: Commands::new(),
             specs: crate::capability::builtins(),
+            palette: crate::palette::themes(),
         }
     }
 }
@@ -43,7 +46,7 @@ impl Capabilities {
                 at(format!(
                     "cannot read '{}': {}",
                     dir.display(),
-                    io_reason(&error)
+                    crate::diagnostics::io_reason(&error)
                 ))
             })?;
             for path in sources {
@@ -51,7 +54,7 @@ impl Capabilities {
                     at(format!(
                         "cannot read '{}': {}",
                         path.display(),
-                        io_reason(&error)
+                        crate::diagnostics::io_reason(&error)
                     ))
                 })?;
                 let file = syn::parse_file(&source).map_err(|error| at(error.to_string()))?;
@@ -59,17 +62,51 @@ impl Capabilities {
                     let Item::Fn(function) = item else {
                         continue;
                     };
-                    if brul_capability::is_widget(function) || brul_capability::is_attach(function)
-                    {
+                    if brul_capability::is_widget(function) {
                         crate::capability::collect_into(&mut specs, function)?;
                     }
                 }
             }
         }
-        Ok(Self { commands, specs })
+        Ok(Self {
+            commands,
+            specs,
+            palette: crate::palette::themes(),
+        })
+    }
+
+    pub fn from_entry(entry: &Path, root: &Path) -> Result<Self, Error> {
+        let mut capabilities = Self::discover(root)?;
+        let text = fs::read_to_string(entry).map_err(|error| {
+            crate::error_at(
+                Position { line: 1, column: 1 },
+                format!(
+                    "cannot read '{}': {}",
+                    entry.display(),
+                    crate::diagnostics::io_reason(&error)
+                ),
+            )
+        })?;
+        let source = crate::parse_source(&text)?;
+        let palette = if source.stylesheet.themes.is_empty() {
+            &capabilities.palette
+        } else {
+            &source.stylesheet.themes
+        };
+        let registry = crate::loader::resolve(&source.uses, entry.parent(), palette)?;
+        let own = crate::loader::attaches_for(&source.uses, entry)?;
+        for (name, spec) in own.iter().chain(
+            registry
+                .definitions
+                .iter()
+                .flat_map(|definition| definition.attaches.iter()),
+        ) {
+            capabilities.specs.insert(name.clone(), spec.clone());
+        }
+        Ok(capabilities)
     }
 }
 
 fn at(message: impl Into<String>) -> Error {
-    error_at(Position { line: 1, column: 1 }, message)
+    crate::error_at(Position { line: 1, column: 1 }, message)
 }

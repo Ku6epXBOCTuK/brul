@@ -188,7 +188,6 @@ pub struct CanvasEditor {
 }
 
 #[brul::attach(
-    name = "canvas_editor",
     raw_events(Key, Ime, Paste, Press),
     update = canvas_editor_update,
     raw_event = canvas_editor_raw
