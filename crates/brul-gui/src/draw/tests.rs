@@ -1,8 +1,8 @@
 use super::*;
-use crate::{CaretPosition, SelectionRect, Size, TextEngine, TextStyle, Widget, WidgetTree};
+use crate::{Size, TextEngine, VerticalAlign, Widget, WidgetTree};
 
-fn input_snapshot() -> WidgetSnapshot {
-    let root = Widget::column(vec![Widget::input("ab")]);
+fn text_snapshot() -> WidgetSnapshot {
+    let root = Widget::column(vec![Widget::text("ab")]);
     let mut engine = TextEngine::new();
     let mut tree = WidgetTree::new(root);
     tree.layout(
@@ -17,8 +17,8 @@ fn input_snapshot() -> WidgetSnapshot {
     tree.snapshot().expect("snapshot").clone()
 }
 
-fn input_node(snapshot: &mut WidgetSnapshot) -> &mut WidgetSnapshotNode {
-    snapshot.nodes.last_mut().expect("input")
+fn text_node(snapshot: &mut WidgetSnapshot) -> &mut WidgetSnapshotNode {
+    snapshot.nodes.last_mut().expect("text")
 }
 
 fn draw(snapshot: &WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> {
@@ -29,27 +29,21 @@ fn draw(snapshot: &WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> {
 }
 
 #[test]
-fn vertical_offset_and_scroll_apply_to_glyphs_and_selection() {
-    let mut snapshot = input_snapshot();
-    let node = input_node(&mut snapshot);
+fn vertical_offset_and_scroll_apply_to_glyphs() {
+    let mut snapshot = text_snapshot();
+    let node = text_node(&mut snapshot);
     node.content_x = 5;
     node.content_y = 7;
     node.content_height = 40;
     node.scroll = 3;
-    node.style.vertical_align = crate::VerticalAlign::Center;
-    node.selection = vec![SelectionRect {
-        x: 2,
-        y: 4,
-        width: 6,
-        height: 8,
-    }];
+    node.style.vertical_align = VerticalAlign::Center;
     let text = node.text.as_ref().expect("text");
     let first = text.glyphs[0];
     let height = text.size.height;
 
     let commands = draw(&snapshot, &Dirty::all());
 
-    let offset = crate::VerticalAlign::Center.offset(40, height) as i32 - 3;
+    let offset = VerticalAlign::Center.offset(40, height) as i32 - 3;
     let glyph = commands
         .iter()
         .find_map(|command| match command {
@@ -58,117 +52,11 @@ fn vertical_offset_and_scroll_apply_to_glyphs_and_selection() {
         })
         .expect("glyph");
     assert_eq!((glyph.x, glyph.y), (5 + first.x, 7 + first.y + offset));
-    let selection = commands
-        .iter()
-        .find_map(|command| match command {
-            DrawCommand::Rect(rect) => Some(*rect),
-            _ => None,
-        })
-        .expect("selection");
-    assert_eq!(selection.rect[1], 7 + 4 + offset);
-}
-
-#[test]
-fn preedit_shift_uses_the_caret_x() {
-    let mut snapshot = input_snapshot();
-    let mut engine = TextEngine::new();
-    let preedit = Rc::new(
-        engine
-            .layout("abc", &TextStyle::new(10.0), None, 1.0)
-            .expect("preedit"),
-    );
-    let node = input_node(&mut snapshot);
-    node.content_x = 10;
-    node.caret = Some(CaretPosition {
-        x: 30,
-        y: 2,
-        height: 7,
-    });
-    node.preedit = Some(Rc::clone(&preedit));
-    let last = preedit.glyphs.last().expect("preedit glyph");
-    let shift = 30 - preedit.size.width as i32;
-
-    let commands = draw(&snapshot, &Dirty::all());
-
-    let glyph = commands
-        .iter()
-        .rev()
-        .find_map(|command| match command {
-            DrawCommand::Glyph(glyph) => Some(*glyph),
-            _ => None,
-        })
-        .expect("preedit glyph");
-    assert_eq!(glyph.x, 10 + shift + last.x);
-    let underline = commands
-        .iter()
-        .find_map(|command| match command {
-            DrawCommand::Rect(rect) if rect.rect[2] == preedit.size.width as i32 => Some(*rect),
-            _ => None,
-        })
-        .expect("underline");
-    assert_eq!(underline.rect[0], 10 + shift);
-}
-
-#[test]
-fn caret_without_text_uses_a_clamped_height() {
-    let mut snapshot = input_snapshot();
-    let node = input_node(&mut snapshot);
-    node.text = None;
-    node.content_y = 5;
-    node.content_height = 30;
-    node.scroll = 2;
-    node.style.vertical_align = crate::VerticalAlign::Bottom;
-    node.caret = Some(CaretPosition {
-        x: 1,
-        y: -4,
-        height: 6,
-    });
-
-    let commands = draw(&snapshot, &Dirty::all());
-
-    let caret = commands
-        .iter()
-        .find_map(|command| match command {
-            DrawCommand::Rect(rect) => Some(*rect),
-            _ => None,
-        })
-        .expect("caret");
-    let offset = crate::VerticalAlign::Bottom.offset(30, 0) as i32 - 2;
-    assert_eq!(caret.rect[1], 5 - 4 + offset);
-}
-
-#[test]
-fn preedit_without_caret_emits_no_composition_commands() {
-    let mut snapshot = input_snapshot();
-    let node = input_node(&mut snapshot);
-    let mut engine = TextEngine::new();
-    node.preedit = Some(Rc::new(
-        engine
-            .layout("abc", &TextStyle::new(10.0), None, 1.0)
-            .expect("preedit"),
-    ));
-    node.caret = None;
-    let glyph_count = node.text.as_ref().expect("text").glyphs.len();
-
-    let commands = draw(&snapshot, &Dirty::all());
-
-    assert_eq!(
-        commands
-            .iter()
-            .filter(|command| matches!(command, DrawCommand::Glyph(_)))
-            .count(),
-        glyph_count
-    );
-    assert!(
-        commands
-            .iter()
-            .all(|command| !matches!(command, DrawCommand::Rect(_)))
-    );
 }
 
 #[test]
 fn dirty_limits_commands_to_the_listed_node() {
-    let snapshot = input_snapshot();
+    let snapshot = text_snapshot();
     let first = snapshot.nodes[0].id;
     let dirty = Dirty {
         full: false,
@@ -190,8 +78,8 @@ fn image_tint_is_resolved_once() {
     let texture = Texture::from_rgba(1, 1, &[255, 255, 255, 255])
         .expect("texture")
         .with_tint(Color::rgb(10, 20, 30));
-    let mut snapshot = input_snapshot();
-    let node = input_node(&mut snapshot);
+    let mut snapshot = text_snapshot();
+    let node = text_node(&mut snapshot);
     node.kind = WidgetKind::Image;
     node.content_width = 4;
     node.content_height = 5;

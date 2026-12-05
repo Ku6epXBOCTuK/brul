@@ -17,9 +17,7 @@ use super::anchor;
 use super::classes;
 pub(super) use super::element_bindings::{HooksSpec, attachment_bindings, hooks_binding};
 use super::element_bindings::{content_binding, effect_binding, handler_bindings, parameters};
-use super::element_widgets::{
-    ViewSpec, image_widget, input_widget, registered_widget, slot_item, text_widget,
-};
+use super::element_widgets::{ViewSpec, image_widget, registered_widget, slot_item, text_widget};
 use super::{component, events, structure};
 
 pub(super) fn debug_named(element: &Element) -> String {
@@ -188,11 +186,10 @@ fn element_expression(
     if events.drag {
         out.push(format_args!(".draggable(true)"));
     }
-    for flag in [Flag::Focusable, Flag::Multiline, Flag::Modal] {
+    for flag in [Flag::Focusable, Flag::Modal] {
         if events.flags.contains(&flag) {
             let call = match flag {
                 Flag::Focusable => ".focusable(true)",
-                Flag::Multiline => ".wrap(true)",
                 Flag::Modal => ".modal(true)",
             };
             out.push(format_args!("{call}"));
@@ -217,7 +214,7 @@ fn content_needed(element: &Element, emit: &Emit<'_>, primitive: Primitive) -> b
         return false;
     };
     match primitive {
-        Primitive::Text | Primitive::TextInput => !matches!(expression.kind, ExprKind::String(_)),
+        Primitive::Text => !matches!(expression.kind, ExprKind::String(_)),
         Primitive::Image => super::resource(expression, emit.context.resources).is_none(),
         Primitive::Container | Primitive::Layer => false,
     }
@@ -236,7 +233,6 @@ pub(super) fn classes(element: &Element) -> Vec<&str> {
 
 pub(super) enum Content {
     Text(Expr),
-    Input(Expr),
     Image(Expr),
 }
 
@@ -244,7 +240,6 @@ impl Content {
     pub(super) fn target(self) -> (&'static str, Expr, Type) {
         match self {
             Self::Text(expression) => ("Text", expression, Type::String),
-            Self::Input(expression) => ("Input", expression, Type::String),
             Self::Image(expression) => ("Image", expression, Type::Image),
         }
     }
@@ -255,7 +250,6 @@ enum Primitive {
     Container,
     Layer,
     Text,
-    TextInput,
     Image,
 }
 
@@ -265,7 +259,6 @@ impl Primitive {
             Widget::Container => Self::Container,
             Widget::Layer => Self::Layer,
             Widget::Text => Self::Text,
-            Widget::TextInput => Self::TextInput,
             Widget::Image => Self::Image,
             Widget::Video | Widget::WebView | Widget::Canvas => {
                 unreachable!("view widgets are dispatched before primitives")
@@ -292,7 +285,6 @@ fn kind(
             Ok(None)
         }
         Primitive::Text => Ok(text_widget(out, element)?.map(Content::Text)),
-        Primitive::TextInput => Ok(input_widget(out, element)?.map(Content::Input)),
         Primitive::Image => Ok(image_widget(out, element, emit)?.map(Content::Image)),
     }
 }

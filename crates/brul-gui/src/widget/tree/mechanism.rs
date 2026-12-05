@@ -1,7 +1,4 @@
-use std::ops::Range;
-
 use super::*;
-use crate::edit::{EditBuffer, EditError};
 
 impl WidgetTree {
     pub fn focused_id(&self) -> Option<WidgetId> {
@@ -67,11 +64,6 @@ impl WidgetTree {
         self.update_state(id, |state| state.pressed = pressed)
     }
 
-    pub fn wrap(&self, id: WidgetId) -> bool {
-        self.node(id)
-            .is_some_and(|node| matches!(&node.data, Content::Input { wrap: true, .. }))
-    }
-
     pub fn scrollable(&self, id: WidgetId) -> bool {
         let Some(slot) = self.index.get(&id).copied() else {
             return false;
@@ -88,41 +80,24 @@ impl WidgetTree {
         let Some(slot) = self.index.get(&id).copied() else {
             return false;
         };
-        if matches!(self.nodes[slot.index()].data, Content::Input { .. }) {
-            let Content::Input { edit, .. } = &mut self.nodes[slot.index()].data else {
-                return false;
-            };
-            let next = edit.scroll().saturating_add(dy).max(0);
-            if next == edit.scroll() {
-                return false;
-            }
-            edit.set_scroll(next);
-        } else if matches!(self.nodes[slot.index()].data, Content::View) {
-            let Some(geometry) = self.geometry.as_ref() else {
-                return false;
-            };
-            let Some(max) = render::max_scroll_offset(&self.nodes, slot, &geometry.boxes) else {
-                return false;
-            };
-            let node = &mut self.nodes[slot.index()];
-            let next = node.scroll_offset.saturating_add(dy).clamp(0, max);
-            if next == node.scroll_offset {
-                return false;
-            }
-            node.scroll_offset = next;
-        } else {
+        if !matches!(self.nodes[slot.index()].data, Content::View) {
             return false;
         }
+        let Some(geometry) = self.geometry.as_ref() else {
+            return false;
+        };
+        let Some(max) = render::max_scroll_offset(&self.nodes, slot, &geometry.boxes) else {
+            return false;
+        };
+        let node = &mut self.nodes[slot.index()];
+        let next = node.scroll_offset.saturating_add(dy).clamp(0, max);
+        if next == node.scroll_offset {
+            return false;
+        }
+        node.scroll_offset = next;
         self.stale.insert(slot);
         self.invalidate_layout();
         true
-    }
-
-    pub fn caret_position(&self, id: WidgetId) -> Option<usize> {
-        let Content::Input { edit, .. } = &self.node(id)?.data else {
-            return None;
-        };
-        Some(edit.caret())
     }
 
     pub fn text_layout(&self, id: WidgetId) -> Option<std::rc::Rc<crate::text::TextLayout>> {
@@ -154,59 +129,5 @@ impl WidgetTree {
         self.texts.get(&id).map_or_else(Vec::new, |cached| {
             cached.variants.base.selection(anchor, caret)
         })
-    }
-
-    pub fn set_caret_position(&mut self, id: WidgetId, offset: usize) -> bool {
-        let Some(slot) = self.index.get(&id).copied() else {
-            return false;
-        };
-        let Content::Input { edit, .. } = &self.nodes[slot.index()].data else {
-            return false;
-        };
-        if offset > edit.text().len() || !edit.text().is_char_boundary(offset) {
-            return false;
-        }
-        let Content::Input { edit, .. } = &mut self.nodes[slot.index()].data else {
-            return false;
-        };
-        edit.set_caret(offset);
-        self.stale.insert(slot);
-        self.reveal_caret();
-        self.invalidate_snapshot();
-        true
-    }
-
-    pub fn selection_range(&self, id: WidgetId) -> Option<Range<usize>> {
-        let Content::Input { edit, .. } = &self.node(id)?.data else {
-            return None;
-        };
-        Some(edit.selection())
-    }
-
-    pub fn edit_buffer(&self, id: WidgetId) -> Option<EditBuffer> {
-        let Content::Input { edit, .. } = &self.node(id)?.data else {
-            return None;
-        };
-        Some(edit.clone())
-    }
-
-    pub fn with_edit<R>(
-        &mut self,
-        id: WidgetId,
-        edit: impl FnOnce(&mut EditBuffer) -> R,
-    ) -> Result<R, EditError> {
-        let slot = self
-            .index
-            .get(&id)
-            .copied()
-            .ok_or(EditError::UnknownWidget(id))?;
-        let Content::Input { edit: buffer, .. } = &mut self.nodes[slot.index()].data else {
-            return Err(EditError::NotInput(id));
-        };
-        let result = edit(buffer);
-        self.stale.insert(slot);
-        self.reveal_caret();
-        self.invalidate_layout();
-        Ok(result)
     }
 }

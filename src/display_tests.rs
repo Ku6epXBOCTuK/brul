@@ -146,9 +146,6 @@ fn run_case<G: Generated>(name: &str, source: &str, expected: &[u8], expected_pa
             Action::Checked(id, checked) => {
                 ui.tree.borrow_mut().set_checked(*id, *checked);
             }
-            Action::Caret(id, _fragment, offset) => {
-                ui.tree.borrow_mut().set_caret_position(*id, *offset);
-            }
         }
     }
 

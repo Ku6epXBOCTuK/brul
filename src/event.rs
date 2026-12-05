@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn an_input_event_carries_the_value_and_the_caret() {
-        let id = Widget::input("x").id();
+        let id = Widget::text("x").id();
         let arguments = arguments(&UiEvent::widget(id, Event::input("xy".to_owned(), 2)));
         assert_eq!(
             arguments,

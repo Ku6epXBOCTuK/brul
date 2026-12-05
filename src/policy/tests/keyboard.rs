@@ -74,7 +74,7 @@ pub(super) fn other_keys_become_semantic_key_events() {
 pub(super) fn a_focused_input_gets_a_semantic_key_when_no_policy_handled_it() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let input = Widget::input("").focusable(true);
+    let input = Widget::text("").focusable(true);
     let input_id = input.id();
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble(input, vec![keyboard(&component), observer(&component)]);
@@ -92,7 +92,7 @@ pub(super) fn a_focused_input_gets_a_semantic_key_when_no_policy_handled_it() {
 pub(super) fn a_handled_key_is_left_to_the_other_policies() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let input = Widget::input("").focusable(true);
+    let input = Widget::text("").focusable(true);
     let input_id = input.id();
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble(

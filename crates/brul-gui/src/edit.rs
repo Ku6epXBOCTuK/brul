@@ -290,7 +290,6 @@ pub fn apply_ime(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Direction, Widget, WidgetTree};
 
     #[test]
     fn a_text_snapshot_exposes_its_caret_anchor_preedit_and_scroll() {
@@ -431,24 +430,6 @@ mod tests {
                 value: "hlo".into(),
                 caret: 1
             }
-        );
-    }
-
-    #[test]
-    fn with_edit_rejects_unknown_and_non_input_widgets() {
-        let text = Widget::text("hi");
-        let text_id = text.id();
-        let unknown = Widget::input("x");
-        let unknown_id = unknown.id();
-        let mut tree = WidgetTree::new(Widget::view(Direction::Row, vec![text]));
-
-        assert_eq!(
-            tree.with_edit(text_id, |_| ()),
-            Err(EditError::NotInput(text_id))
-        );
-        assert_eq!(
-            tree.with_edit(unknown_id, |_| ()),
-            Err(EditError::UnknownWidget(unknown_id))
         );
     }
 }

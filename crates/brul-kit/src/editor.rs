@@ -1,11 +1,10 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::{
-    CapabilityContext, Dispatch, Event, RawEvent, RawUiEvent, UiEvent, ViewError,
+    CapabilityContext, RawEvent, RawUiEvent, ViewError,
     gui::{
-        CaretArea, EditBuffer, EventTarget, ImeApplyOutcome, InputGeometry, KeyCode, KeyModifiers,
-        KeyPress, LineBreakMode, NamedKey, TextError, TextLayout, TextStyle, WidgetId, apply_ime,
-        normalize_paste,
+        CaretArea, EditBuffer, ImeApplyOutcome, InputGeometry, KeyCode, KeyModifiers, KeyPress,
+        LineBreakMode, NamedKey, TextError, TextLayout, TextStyle, apply_ime, normalize_paste,
     },
 };
 
@@ -104,7 +103,6 @@ pub struct InputState {
     style: TextStyle,
     view: InputView,
     wrap: bool,
-    seeded: bool,
 }
 
 impl Default for InputState {
@@ -115,7 +113,6 @@ impl Default for InputState {
             style: TextStyle::default(),
             view: InputView::Plain,
             wrap: false,
-            seeded: false,
         }
     }
 }
@@ -188,20 +185,6 @@ impl InputState {
         self.buffer.set_selection(end, end);
     }
 
-    pub fn seed(&mut self, build: &CapabilityContext) -> Option<WidgetId> {
-        let id = build.focused()?;
-        if !self.seeded
-            && let Some(element) = build.element_for(id)
-        {
-            if let Some(text) = element.input_text() {
-                self.buffer = EditBuffer::from_text(text);
-            }
-            self.wrap = element.wrap();
-            self.seeded = true;
-        }
-        Some(id)
-    }
-
     pub fn set_pointer_caret(&mut self, x: i32, y: i32) -> bool {
         let raw = self.buffer.text().to_owned();
         let display = self.display();
@@ -225,19 +208,6 @@ impl InputState {
             y: local.y.saturating_add(origin_y),
             ..local
         })
-    }
-
-    pub fn mirror(&self, build: &CapabilityContext) {
-        let Some(id) = build.focused() else {
-            return;
-        };
-        let Some(element) = build.element_for(id) else {
-            return;
-        };
-        element.set_input(self.buffer.text());
-        element.set_selection(self.buffer.anchor(), self.buffer.caret());
-        element.set_input_preedit(self.buffer.preedit());
-        element.invalidate();
     }
 
     pub fn raw(&mut self, _build: &CapabilityContext, event: &RawUiEvent) -> InputChange {
@@ -360,19 +330,6 @@ pub enum InputChange {
     },
 }
 
-pub type PlainEditor = InputState;
-
-#[brul::attach(
-    name = "editor",
-    raw_events(Key, Ime, Paste),
-    raw_event = editor_raw
-)]
-pub fn editor(build: &CapabilityContext) -> Result<InputState, ViewError> {
-    let mut state = InputState::default().with_scale(build.scale());
-    state.seed(build);
-    Ok(state)
-}
-
 enum Action {
     Insert(String),
     DeleteBackward,
@@ -391,52 +348,6 @@ struct Lines {
     end: usize,
     above: Option<usize>,
     below: Option<usize>,
-}
-
-fn editor_raw(state: &mut InputState, build: &CapabilityContext, event: &RawUiEvent) -> Dispatch {
-    if build.handled() {
-        return Dispatch::CONTINUE;
-    }
-    if state.seed(build).is_none() {
-        return Dispatch::CONTINUE;
-    }
-    let change = state.raw(build, event);
-    match change {
-        InputChange::None => Dispatch::CONTINUE,
-        InputChange::Text | InputChange::Caret | InputChange::Preedit => {
-            state.mirror(build);
-            if matches!(change, InputChange::Text) {
-                emit_input(build, event.target, state.text(), state.caret());
-            }
-            Dispatch::handled()
-        }
-        InputChange::Copy(Some(text)) => {
-            build.emit_event(UiEvent::at(event.target, Event::copy(text)));
-            Dispatch::handled()
-        }
-        InputChange::Copy(None) => Dispatch::handled(),
-        InputChange::Cut(text) => {
-            state.mirror(build);
-            emit_input(build, event.target, state.text(), state.caret());
-            build.emit_event(UiEvent::at(event.target, Event::copy(text)));
-            Dispatch::handled()
-        }
-        InputChange::Paste => {
-            build.emit_raw_event(RawUiEvent::at(event.target, RawEvent::paste(String::new())));
-            Dispatch::handled()
-        }
-        InputChange::Submit => {
-            build.emit_event(UiEvent::at(event.target, Event::submit()));
-            Dispatch::handled()
-        }
-        InputChange::KeyNoop { key, modifiers } => {
-            build.emit_raw_event(RawUiEvent::at(
-                event.target,
-                RawEvent::key_noop(key, modifiers),
-            ));
-            Dispatch::handled()
-        }
-    }
 }
 
 fn line_breaks(wrap: bool) -> LineBreakMode {
@@ -551,8 +462,4 @@ fn movement_right(text: &str, byte: usize, buffer: &crate::EditBuffer) -> usize 
         .char_indices()
         .nth(1)
         .map_or(text.len(), |(index, _)| at + index)
-}
-
-fn emit_input(build: &CapabilityContext, target: EventTarget, text: &str, caret: usize) {
-    build.emit_event(UiEvent::at(target, Event::input(text.to_owned(), caret)));
 }

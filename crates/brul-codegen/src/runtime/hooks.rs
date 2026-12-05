@@ -1,11 +1,9 @@
 use std::cell::RefCell;
-use std::ops::{BitOr, Range};
+use std::ops::BitOr;
 use std::rc::Rc;
 
 use brul_event::{EventSet, RawEventSet};
-use brul_gui::{
-    CanvasPainter, EditBuffer, EditError, EventTarget, RawUiEvent, UiEvent, WidgetId, WidgetTree,
-};
+use brul_gui::{CanvasPainter, EventTarget, RawUiEvent, UiEvent, WidgetId, WidgetTree};
 use brul_script::{Component, Dyn, Error as ScriptError};
 
 use super::{CapabilityContext, ComponentHandle, StateId, ViewError};
@@ -187,30 +185,6 @@ impl Element<'_> {
         self.tree.borrow_mut().set_text(self.id, text.into())
     }
 
-    pub fn input_text(&self) -> Option<String> {
-        self.tree.borrow().input_text(self.id)
-    }
-
-    pub fn set_input(&self, text: impl Into<String>) -> bool {
-        self.tree.borrow_mut().set_input_text(self.id, text.into())
-    }
-
-    pub fn set_caret_position(&self, byte: usize) -> bool {
-        self.tree.borrow_mut().set_caret_position(self.id, byte)
-    }
-
-    pub fn set_selection(&self, anchor: usize, caret: usize) -> bool {
-        self.tree
-            .borrow_mut()
-            .set_selection_range(self.id, anchor, caret)
-    }
-
-    pub fn set_input_preedit(&self, text: impl Into<String>) -> bool {
-        self.tree
-            .borrow_mut()
-            .set_input_preedit(self.id, text.into())
-    }
-
     pub fn set_checked(&self, checked: bool) -> bool {
         self.tree.borrow_mut().set_checked(self.id, checked)
     }
@@ -264,22 +238,6 @@ impl Element<'_> {
         self.tree.borrow().local_point(self.id, x, y)
     }
 
-    pub fn edit_buffer(&self) -> Option<EditBuffer> {
-        self.tree.borrow().edit_buffer(self.id)
-    }
-
-    pub fn is_input(&self) -> bool {
-        self.edit_buffer().is_some()
-    }
-
-    pub fn with_edit<R>(&self, edit: impl FnOnce(&mut EditBuffer) -> R) -> Result<R, EditError> {
-        self.tree.borrow_mut().with_edit(self.id, edit)
-    }
-
-    pub fn caret(&self) -> Option<usize> {
-        self.tree.borrow().caret_position(self.id)
-    }
-
     pub fn caret_at_pixel(&self, x: i32, y: i32) -> Option<usize> {
         self.tree.borrow().caret_at_pixel(self.id, x, y)
     }
@@ -290,10 +248,6 @@ impl Element<'_> {
 
     pub fn selection_rects(&self, anchor: usize, caret: usize) -> Vec<brul_gui::SelectionRect> {
         self.tree.borrow().selection_rects(self.id, anchor, caret)
-    }
-
-    pub fn wrap(&self) -> bool {
-        self.tree.borrow().wrap(self.id)
     }
 
     pub fn line_start(&self, byte: usize) -> Option<usize> {
@@ -314,10 +268,6 @@ impl Element<'_> {
 
     pub fn scrollable(&self) -> bool {
         self.tree.borrow().scrollable(self.id)
-    }
-
-    pub fn selection(&self) -> Range<usize> {
-        self.tree.borrow().selection_range(self.id).unwrap_or(0..0)
     }
 
     pub fn hovered(&self) -> bool {
@@ -353,10 +303,6 @@ impl Element<'_> {
 
     pub fn scroll_by(&self, dy: i32) -> bool {
         self.tree.borrow_mut().scroll_by(self.id, dy)
-    }
-
-    pub fn caret_area(&self) -> Option<brul_gui::CaretArea> {
-        self.caret().and_then(|byte| self.caret_area_at(byte))
     }
 
     pub fn caret_area_at(&self, byte: usize) -> Option<brul_gui::CaretArea> {

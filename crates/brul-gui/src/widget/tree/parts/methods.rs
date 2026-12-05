@@ -50,7 +50,6 @@ impl WidgetTree {
                     WidgetKind::View => "View",
                     WidgetKind::Structure => "Structure",
                     WidgetKind::Text => "Text",
-                    WidgetKind::Input => "Input",
                     WidgetKind::Image => "Image",
                     WidgetKind::Canvas => "Canvas",
                     WidgetKind::PlatformView => "PlatformView",

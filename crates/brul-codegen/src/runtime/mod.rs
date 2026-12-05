@@ -42,7 +42,7 @@ pub use hooks::{
     Attachment, CleanupHook, Dispatch, Element, EventHook, Hooks, IntoDispatch, PainterGuard,
     Param, RawEventHook, apply as apply_capability,
 };
-pub use paint::{TextureCache, Textures, set_flag, set_input, set_offset, set_text, set_texture};
+pub use paint::{TextureCache, Textures, set_flag, set_offset, set_text, set_texture};
 pub use slot::{DEFAULT_SLOT, SlotArgument, Slots, slot};
 pub use state::{SharedStates, StateId, States};
 pub use structure::{

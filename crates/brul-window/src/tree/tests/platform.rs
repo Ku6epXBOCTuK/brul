@@ -96,7 +96,7 @@ fn platform_app() -> (TreeApp, FakeSurface, Rc<RefCell<Vec<String>>>) {
                 height: Dimension::Px(2),
                 ..LayoutStyle::default()
             }),
-            Widget::input(""),
+            Widget::text("").focusable(true),
         ])
         .with_layout(LayoutStyle {
             width: Dimension::Px(8),

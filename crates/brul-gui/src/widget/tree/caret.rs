@@ -1,4 +1,3 @@
-use super::frame::reveal_carets;
 use super::*;
 
 use crate::layout;
@@ -24,20 +23,8 @@ impl WidgetTree {
         Some((content_x, content_y, offset))
     }
 
-    pub(super) fn reveal_caret(&mut self) {
-        let Some(geometry) = self.geometry.as_ref() else {
-            return;
-        };
-        reveal_carets(&mut self.nodes, &self.texts, &geometry.boxes);
-    }
-
     pub fn caret_area(&self) -> Option<CaretArea> {
         let id = self.focused_id()?;
-        let slot = self.index.get(&id).copied()?;
-        let node = &self.nodes[slot.index()];
-        if let Content::Input { edit, .. } = &node.data {
-            return self.caret_area_at(node.id, edit.caret());
-        }
         self.ime_caret_areas.get(&id).copied()
     }
 
@@ -60,19 +47,9 @@ impl WidgetTree {
         let cached = self.texts.get(&id)?;
         let (content_x, content_y, offset) =
             self.text_origin(slot, cached.variants.base.size.height)?;
-        let mut position = cached.variants.base.caret(byte);
-        if let Some(preedit) = &cached.preedit {
-            position.x = position.x.saturating_add(preedit.size.width as i32);
-        }
-        let scroll = match &self.nodes[slot.index()].data {
-            Content::Input { edit, .. } => edit.scroll(),
-            _ => 0,
-        };
+        let position = cached.variants.base.caret(byte);
         let x = content_x.saturating_add(position.x);
-        let y = content_y
-            .saturating_add(position.y)
-            .saturating_add(offset)
-            .saturating_sub(scroll);
+        let y = content_y.saturating_add(position.y).saturating_add(offset);
         Some(CaretArea {
             x,
             y,
@@ -86,15 +63,8 @@ impl WidgetTree {
         let cached = self.texts.get(&id)?;
         let (content_x, content_y, offset) =
             self.text_origin(slot, cached.variants.base.size.height)?;
-        let scroll = match &self.nodes[slot.index()].data {
-            Content::Input { edit, .. } => edit.scroll(),
-            _ => 0,
-        };
         let local_x = x.saturating_sub(content_x);
-        let local_y = y
-            .saturating_sub(content_y)
-            .saturating_add(scroll)
-            .saturating_sub(offset);
+        let local_y = y.saturating_sub(content_y).saturating_sub(offset);
         Some(cached.variants.base.caret_at(local_x, local_y))
     }
 }

@@ -86,37 +86,6 @@ pub(super) fn pointer_press_moves_focus_and_blurs_the_previous_widget() {
 }
 
 #[test]
-pub(super) fn pointer_press_and_drag_place_and_extend_the_caret() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let input = Widget::input("ab").with_layout(fixed(80, 20));
-    let id = input.id();
-    let root = Widget::column(vec![input]).with_layout(fixed(100, 40));
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
-    let mut ui = assemble_laid_out(
-        root,
-        vec![pointer(&component)],
-        Size {
-            width: 100,
-            height: 40,
-        },
-    );
-
-    let modifiers = KeyModifiers::default();
-    ui.dispatch_raw(&[raw(id, RawEvent::press(60, 5, modifiers))])
-        .expect("dispatch");
-    let buffer = ui.tree.borrow().edit_buffer(id).expect("input");
-    assert_eq!(buffer.caret(), 2);
-    assert_eq!(buffer.selection().start, 2);
-
-    ui.dispatch_raw(&[raw(id, RawEvent::pointer_move(0, 5, modifiers))])
-        .expect("dispatch");
-    let buffer = ui.tree.borrow().edit_buffer(id).expect("input");
-    let selection = buffer.selection();
-    assert_eq!((selection.start, selection.end), (0, 2));
-}
-
-#[test]
 pub(super) fn pointer_cancel_clears_pressed_without_clicking() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
@@ -307,8 +276,8 @@ pub(super) fn builtin_hook_masks_match_the_attach_attributes() {
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     for (source, hooks) in [
         (
-            include_str!("../../../crates/brul-kit/src/editor.rs"),
-            editor(&component),
+            include_str!("../../../crates/brul-kit/src/render.rs"),
+            canvas_editor(&component),
         ),
         (include_str!("../keyboard.rs"), keyboard(&component)),
         (include_str!("../pointer.rs"), pointer(&component)),

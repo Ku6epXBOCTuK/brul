@@ -12,8 +12,8 @@ use super::binding::offset_value;
 use super::event::EventHost;
 use super::*;
 use brul_gui::{
-    Dimension, EditError, KeyModifiers, KeyPress, LayoutStyle, Size, TextEngine, Texture, Widget,
-    WidgetId, WidgetTree,
+    Dimension, KeyModifiers, KeyPress, LayoutStyle, Size, TextEngine, Texture, Widget, WidgetId,
+    WidgetTree,
 };
 use brul_script::{
     Component, Dyn, Error as ScriptError, EventCall, Host, Scope, Value, noop_event,

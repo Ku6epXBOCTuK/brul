@@ -96,10 +96,10 @@ fn a_window_target_has_no_element() {
 }
 
 #[test]
-fn attach_primitives_edit_the_field_and_query_focus_and_flags() {
-    let input = Widget::input("abc");
-    let id = input.id();
-    let root = Widget::row(vec![input, Widget::text("label")]);
+fn attach_primitives_query_focus_and_flags() {
+    let target = Widget::text("abc").focusable(true);
+    let id = target.id();
+    let root = Widget::row(vec![target, Widget::text("label")]);
     let root_id = root.id();
     let tree = Rc::new(RefCell::new(WidgetTree::new(root)));
     let queue = EventQueue::default();
@@ -111,19 +111,6 @@ fn attach_primitives_edit_the_field_and_query_focus_and_flags() {
     );
 
     let element = context.element();
-    assert_eq!(element.edit_buffer().expect("input").text(), "abc");
-    let edited = element.with_edit(|buffer| {
-        buffer.insert_text(0, "x");
-        buffer.text().to_owned()
-    });
-    assert_eq!(edited, Ok(String::from("xabc")));
-    assert_eq!(tree.borrow().edit_buffer(id).expect("input").text(), "xabc");
-
-    let other = context.element_for(root_id).expect("row");
-    assert_eq!(other.with_edit(|_| ()), Err(EditError::NotInput(root_id)));
-    assert_eq!(element.caret(), Some(4));
-    assert_eq!(element.selection(), 4..4);
-
     assert_eq!(context.focused(), None);
     assert!(context.focus(Some(id)));
     assert_eq!(context.focused(), Some(id));
@@ -138,7 +125,6 @@ fn attach_primitives_edit_the_field_and_query_focus_and_flags() {
     assert!(element.hovered());
     assert!(element.set_pressed(true));
     assert!(element.pressed());
-    assert!(element.scroll_by(5));
 
     context.emit_event(UiEvent::widget(id, Event::click()));
     let Pending::Ui(event) = queue.take().expect("ui event") else {
@@ -157,13 +143,13 @@ fn build_addresses_any_widget_and_hits_the_active_path() {
             ..LayoutStyle::default()
         })
         .disabled(true);
-    let input = Widget::input("yes").with_layout(LayoutStyle {
+    let target = Widget::text("yes").with_layout(LayoutStyle {
         width: Dimension::Px(40),
         height: Dimension::Px(20),
         ..LayoutStyle::default()
     });
-    let input_id = input.id();
-    let root = Widget::row(vec![disabled, input]).with_layout(LayoutStyle {
+    let input_id = target.id();
+    let root = Widget::row(vec![disabled, target]).with_layout(LayoutStyle {
         width: Dimension::Px(100),
         height: Dimension::Px(100),
         ..LayoutStyle::default()
@@ -194,13 +180,13 @@ fn build_addresses_any_widget_and_hits_the_active_path() {
 
 #[test]
 fn an_element_exposes_text_and_scroll_primitives() {
-    let input = Widget::input("ab\ncd").wrap(true).with_layout(LayoutStyle {
+    let text = Widget::text("ab\ncd").with_layout(LayoutStyle {
         width: Dimension::Px(80),
         height: Dimension::Px(40),
         ..LayoutStyle::default()
     });
-    let id = input.id();
-    let root = Widget::column(vec![input]).with_layout(LayoutStyle {
+    let id = text.id();
+    let root = Widget::column(vec![text]).with_layout(LayoutStyle {
         width: Dimension::Px(100),
         height: Dimension::Px(100),
         ..LayoutStyle::default()
@@ -222,8 +208,6 @@ fn an_element_exposes_text_and_scroll_primitives() {
     let context = context(Rc::clone(&tree), EventTarget::Widget(id), "text");
 
     let element = context.element();
-    assert!(element.is_input());
-    assert!(element.wrap());
     assert_eq!(element.line_start(3), Some(3));
     assert_eq!(element.line_end(3), Some(5));
     assert!(element.caret_above(3).is_some());
@@ -236,9 +220,9 @@ fn an_element_exposes_text_and_scroll_primitives() {
 
 #[test]
 fn clearing_focus_on_another_element_keeps_the_focused_one() {
-    let first = Widget::input("a");
+    let first = Widget::text("a").focusable(true);
     let first_id = first.id();
-    let second = Widget::input("b");
+    let second = Widget::text("b").focusable(true);
     let second_id = second.id();
     let root = Widget::row(vec![first, second]);
     let tree = Rc::new(RefCell::new(WidgetTree::new(root)));
@@ -283,13 +267,13 @@ fn a_capability_can_queue_a_raw_event() {
 
 #[test]
 fn an_element_maps_pixels_to_a_caret_position() {
-    let input = Widget::input("ab").with_layout(LayoutStyle {
+    let text = Widget::text("ab").with_layout(LayoutStyle {
         width: Dimension::Px(80),
         height: Dimension::Px(20),
         ..LayoutStyle::default()
     });
-    let id = input.id();
-    let root = Widget::column(vec![input]).with_layout(LayoutStyle {
+    let id = text.id();
+    let root = Widget::column(vec![text]).with_layout(LayoutStyle {
         width: Dimension::Px(100),
         height: Dimension::Px(40),
         ..LayoutStyle::default()

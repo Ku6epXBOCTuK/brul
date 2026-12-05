@@ -24,5 +24,4 @@ display_cases! {
     button_states,
     card_shadow_clip,
     canvas_bars,
-    input_caret,
 }

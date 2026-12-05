@@ -83,7 +83,6 @@ pub enum WidgetKind {
     Structure,
     Text,
     Image,
-    Input,
     Canvas,
     PlatformView,
 }
@@ -136,11 +135,6 @@ enum Content {
         content: String,
         styles: Box<TextStyleSet>,
     },
-    Input {
-        edit: EditBuffer,
-        styles: Box<TextStyleSet>,
-        wrap: bool,
-    },
     Image(Image),
     Canvas(CanvasSpec),
     PlatformView(PlatformViewSpec),
@@ -152,7 +146,6 @@ impl Content {
             Self::View => WidgetKind::View,
             Self::Structure => WidgetKind::Structure,
             Self::Text { .. } => WidgetKind::Text,
-            Self::Input { .. } => WidgetKind::Input,
             Self::Image(_) => WidgetKind::Image,
             Self::Canvas(_) => WidgetKind::Canvas,
             Self::PlatformView(_) => WidgetKind::PlatformView,
@@ -252,26 +245,6 @@ impl Widget {
         .focusable(true)
     }
 
-    pub fn input(value: impl Into<String>) -> Self {
-        Self::input_with_styles(value, TextStyleSet::default())
-    }
-
-    pub fn input_with_styles(value: impl Into<String>, styles: TextStyleSet) -> Self {
-        Self::new(Content::Input {
-            edit: EditBuffer::from_text(value),
-            styles: Box::new(styles),
-            wrap: false,
-        })
-        .focusable(true)
-    }
-
-    pub fn wrap(mut self, wrap: bool) -> Self {
-        if let Content::Input { wrap: current, .. } = &mut self.data {
-            *current = wrap;
-        }
-        self
-    }
-
     fn new(data: Content) -> Self {
         Self {
             id: WidgetId(NEXT_WIDGET_ID.fetch_add(1, Ordering::Relaxed)),
@@ -342,9 +315,6 @@ impl Widget {
         match &mut self.data {
             Content::Text {
                 styles: current, ..
-            }
-            | Content::Input {
-                styles: current, ..
             } => **current = styles,
             Content::View
             | Content::Structure
@@ -360,9 +330,6 @@ impl Widget {
         self.styles.apply_layers(&class.style, class.transitions);
         match &mut self.data {
             Content::Text {
-                styles: current, ..
-            }
-            | Content::Input {
                 styles: current, ..
             } => current.apply_layers(&class.text),
             Content::View

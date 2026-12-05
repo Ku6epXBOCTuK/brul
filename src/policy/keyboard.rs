@@ -55,9 +55,6 @@ fn keyboard_raw(
     if activate
         && let Some(focused) = build.focused()
         && build.focusables().contains(&focused)
-        && build
-            .element_for(focused)
-            .is_some_and(|element| !element.is_input())
     {
         for id in build.path_to(focused).into_iter().rev() {
             build.emit_event(UiEvent::widget(id, Event::click()));

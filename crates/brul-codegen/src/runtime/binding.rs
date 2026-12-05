@@ -12,9 +12,7 @@ use tracing::error;
 
 use super::ComponentHandle;
 use super::error::ViewError;
-use super::paint::{
-    Textures, set_effect, set_flag, set_input, set_offset, set_text, set_texture, texture,
-};
+use super::paint::{Textures, set_effect, set_flag, set_offset, set_text, set_texture, texture};
 
 pub type Expression = fn(&mut Component) -> Result<Dyn, ScriptError>;
 pub type TextExpression = fn(&mut Component) -> Result<String, ScriptError>;
@@ -74,7 +72,6 @@ pub struct PropBinding {
 #[derive(Debug, Clone)]
 pub enum BindingTarget {
     Text(TextExpression),
-    Input(TextExpression),
     Image(Expression),
     Checked(FlagExpression),
     Selected(FlagExpression),
@@ -124,7 +121,6 @@ impl Bindings {
 
 pub enum Write {
     Text(Option<String>),
-    Input(Option<String>),
     Image(Option<Image>),
     Checked(Option<bool>),
     Selected(Option<bool>),
@@ -143,7 +139,6 @@ pub fn evaluate(binding: &Binding, textures: &Textures) -> Write {
     let component = &binding.component;
     match &binding.target {
         BindingTarget::Text(expression) => Write::Text(string(component, *expression)),
-        BindingTarget::Input(expression) => Write::Input(string(component, *expression)),
         BindingTarget::Image(expression) => Write::Image(texture(component, *expression, textures)),
         BindingTarget::Checked(expression) => Write::Checked(flag(component, *expression)),
         BindingTarget::Selected(expression) => Write::Selected(flag(component, *expression)),
@@ -164,7 +159,6 @@ pub fn evaluate(binding: &Binding, textures: &Textures) -> Write {
 pub fn write(write: Write, widget: WidgetId, tree: &mut WidgetTree) {
     match write {
         Write::Text(value) => set_text(tree, widget, value),
-        Write::Input(value) => set_input(tree, widget, value),
         Write::Image(value) => set_texture(tree, widget, value),
         Write::Checked(value) => set_flag(tree, widget, value, WidgetTree::set_checked),
         Write::Selected(value) => set_flag(tree, widget, value, WidgetTree::set_selected),

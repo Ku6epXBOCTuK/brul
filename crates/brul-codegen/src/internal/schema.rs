@@ -28,7 +28,6 @@ impl BindingTargetKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Flag {
     Focusable,
-    Multiline,
     Modal,
 }
 
@@ -75,7 +74,6 @@ impl BuiltinProp for Prop {
     fn flag(self) -> Option<Flag> {
         match self {
             Self::Focusable => Some(Flag::Focusable),
-            Self::Multiline => Some(Flag::Multiline),
             Self::Modal => Some(Flag::Modal),
             _ => None,
         }

@@ -56,10 +56,6 @@ pub(super) fn text_widget(out: &mut Out<'_>, element: &Element) -> Result<Option
     field_widget(out, element, "text", "Text")
 }
 
-pub(super) fn input_widget(out: &mut Out<'_>, element: &Element) -> Result<Option<Expr>, Error> {
-    field_widget(out, element, "input", "TextInput")
-}
-
 fn field_widget(
     out: &mut Out<'_>,
     element: &Element,

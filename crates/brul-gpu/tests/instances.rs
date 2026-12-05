@@ -1,8 +1,7 @@
 use brul_gpu::{clip_set, decoration_instances, shape_instances};
 use brul_gui::{
-    BorderWidths, CaretPosition, ClipRect, Color, Dimension, Dirty, DrawCommand, Gradient,
-    LayoutStyle, Paint, SelectionRect, Shadow, Size, StyleSet, TextEngine, Widget, WidgetKind,
-    WidgetStyle, WidgetTree, draw_commands,
+    BorderWidths, ClipRect, Color, Dimension, Dirty, DrawCommand, Gradient, LayoutStyle, Paint,
+    Shadow, Size, StyleSet, TextEngine, Widget, WidgetStyle, WidgetTree, draw_commands,
 };
 
 fn snapshot(style: WidgetStyle, border_width: u32) -> brul_gui::WidgetSnapshot {
@@ -213,34 +212,6 @@ fn clip_ranges_are_flattened_and_encoded_into_shapes() {
 }
 
 #[test]
-fn input_decorations_become_unfilled_shapes() {
-    let mut snapshot = snapshot(WidgetStyle::default(), 0);
-    let node = &mut snapshot.nodes[0];
-    node.kind = WidgetKind::Input;
-    node.selection = vec![SelectionRect {
-        x: 1,
-        y: 2,
-        width: 5,
-        height: 3,
-    }];
-    node.caret = Some(CaretPosition {
-        x: 3,
-        y: 4,
-        height: 7,
-    });
-    let clips = clip_set(&snapshot, &Dirty::all());
-
-    let shapes = decoration_instances(&draw(&snapshot, &Dirty::all()), &clips);
-    assert_eq!(shapes.len(), 2);
-    assert_eq!(shapes[0].bounds, [1.0, 2.0, 5.0, 3.0]);
-    assert_eq!(shapes[0].fill[3], 60.0 / 255.0);
-    assert_eq!(shapes[1].bounds, [3.0, 4.0, 1.0, 7.0]);
-    assert_eq!(shapes[1].fill[3], 1.0);
-    assert_eq!(shapes[1].params[1], 0.0);
-    assert_eq!(shapes[1].padding[0], 0.0);
-}
-
-#[test]
 fn instances_are_a_projection_of_the_draw_commands() {
     let mut snapshot = snapshot(
         WidgetStyle {
@@ -250,20 +221,8 @@ fn instances_are_a_projection_of_the_draw_commands() {
         0,
     );
     let node = &mut snapshot.nodes[0];
-    node.kind = WidgetKind::Input;
     node.content_x = 3;
     node.content_y = 5;
-    node.selection = vec![SelectionRect {
-        x: 1,
-        y: 2,
-        width: 4,
-        height: 6,
-    }];
-    node.caret = Some(CaretPosition {
-        x: 7,
-        y: 1,
-        height: 9,
-    });
     let clips = brul_gpu::ClipSet::default();
 
     let mut engine = TextEngine::new();

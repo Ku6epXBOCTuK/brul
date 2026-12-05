@@ -96,12 +96,6 @@ pub fn set_text(tree: &mut WidgetTree, widget: WidgetId, value: Option<String>) 
     }
 }
 
-pub fn set_input(tree: &mut WidgetTree, widget: WidgetId, value: Option<String>) {
-    if let Some(value) = value {
-        tree.set_input_text(widget, value);
-    }
-}
-
 pub fn set_flag(
     tree: &mut WidgetTree,
     widget: WidgetId,

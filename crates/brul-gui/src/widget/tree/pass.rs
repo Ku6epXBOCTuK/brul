@@ -1,4 +1,4 @@
-use super::frame::{build_snapshot, reveal_carets, snapshot_node};
+use super::frame::{build_snapshot, snapshot_node};
 use super::render::{Pass, measure_text};
 use super::style::Transition;
 use super::*;
@@ -78,9 +78,6 @@ impl WidgetTree {
             scale,
             boxes,
         });
-        if let Some(geometry) = self.geometry.as_ref() {
-            reveal_carets(&mut self.nodes, &self.texts, &geometry.boxes);
-        }
         self.stale.clear();
         self.snapshot = None;
         self.full_dirty = true;
@@ -153,7 +150,6 @@ impl WidgetTree {
                 geometry,
                 &self.texts,
                 &self.painters,
-                self.focused_slot(),
             );
             self.snapshot = Some(snapshot);
         }
@@ -166,7 +162,6 @@ impl WidgetTree {
         let Some(geometry) = self.geometry.as_ref() else {
             return false;
         };
-        let focused = self.focused_slot();
         let Some(snapshot) = self.snapshot.as_mut() else {
             return false;
         };
@@ -184,12 +179,10 @@ impl WidgetTree {
             let clips = std::mem::take(&mut snapshot.nodes[at].clips);
             let fresh = snapshot_node(
                 node,
-                slot,
                 &geometry.boxes[slot.index()],
                 &self.texts,
                 &self.painters,
                 &clips,
-                focused,
             );
             let old = &snapshot.nodes[at];
             if !old.same_child_clip(&fresh) {

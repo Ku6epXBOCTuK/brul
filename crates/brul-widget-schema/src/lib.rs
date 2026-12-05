@@ -2,7 +2,6 @@
 pub enum Widget {
     Container,
     Text,
-    TextInput,
     Image,
     Layer,
     Video,
@@ -38,7 +37,6 @@ impl Widget {
         match self {
             Self::Container => "Container",
             Self::Text => "Text",
-            Self::TextInput => "TextInput",
             Self::Image => "Image",
             Self::Layer => "Layer",
             Self::Video => "Video",
@@ -50,28 +48,21 @@ impl Widget {
     pub fn is_leaf(self) -> bool {
         match self {
             Self::Container | Self::Layer => false,
-            Self::Text
-            | Self::TextInput
-            | Self::Image
-            | Self::Video
-            | Self::WebView
-            | Self::Canvas => true,
+            Self::Text | Self::Image | Self::Video | Self::WebView | Self::Canvas => true,
         }
     }
 
     pub fn body(self) -> Body {
         match self {
             Self::Container | Self::Layer => Body::Children,
-            Self::Text | Self::TextInput | Self::Image => Body::Content,
+            Self::Text | Self::Image => Body::Content,
             Self::Video | Self::WebView | Self::Canvas => Body::None,
         }
     }
 
     pub fn props(self) -> &'static [Prop] {
         match self {
-            Self::Container | Self::Text | Self::TextInput | Self::Image | Self::Layer => {
-                COMMON_PROPS
-            }
+            Self::Container | Self::Text | Self::Image | Self::Layer => COMMON_PROPS,
             Self::Video => VIDEO_PROPS,
             Self::WebView => WEBVIEW_PROPS,
             Self::Canvas => CANVAS_PROPS,
@@ -80,12 +71,9 @@ impl Widget {
 
     pub fn events(self) -> &'static [Event] {
         match self {
-            Self::Container
-            | Self::Text
-            | Self::TextInput
-            | Self::Image
-            | Self::Layer
-            | Self::Canvas => COMMON_EVENTS,
+            Self::Container | Self::Text | Self::Image | Self::Layer | Self::Canvas => {
+                COMMON_EVENTS
+            }
             Self::Video => VIDEO_EVENTS,
             Self::WebView => WEBVIEW_EVENTS,
         }

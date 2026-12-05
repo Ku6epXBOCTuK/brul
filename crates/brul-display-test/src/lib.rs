@@ -26,7 +26,6 @@ pub enum Action {
     Leave,
     Key(String),
     Checked(WidgetId, bool),
-    Caret(WidgetId, usize, usize),
     Advance(u64),
     Shot(String),
 }
@@ -68,20 +67,6 @@ impl Meta {
                         _ => return Err(format!("line {}: expected true or false", index + 1)),
                     };
                     Action::Checked(id, checked)
-                }
-                "caret" => {
-                    let id = id(parts.next(), index)?;
-                    let fragment = parts
-                        .next()
-                        .ok_or_else(|| missing(index, verb))?
-                        .parse()
-                        .map_err(|_| number(index, "fragment"))?;
-                    let offset = parts
-                        .next()
-                        .ok_or_else(|| missing(index, verb))?
-                        .parse()
-                        .map_err(|_| number(index, "offset"))?;
-                    Action::Caret(id, fragment, offset)
                 }
                 "advance" => Action::Advance(
                     parts
@@ -261,9 +246,6 @@ pub fn run<S: DisplayScene>(name: &str, meta: &str, expected: &[u8], expected_pa
             }
             Action::Checked(id, checked) => {
                 tree.set_checked(*id, *checked);
-            }
-            Action::Caret(id, _fragment, offset) => {
-                tree.set_caret_position(*id, *offset);
             }
             Action::Advance(milliseconds) => {
                 tree.advance(Duration::from_millis(*milliseconds));

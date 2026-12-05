@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use crate::{
-    AtlasFormat, AtlasSlot, CanvasPainter, CaretPosition, Color, Dirty, Gradient, Image, Paint,
-    PaintCommand, PaintCtx, Rect, Shadow, TextLayout, TextShaper, Texture, WidgetId, WidgetKind,
-    WidgetSnapshot, WidgetSnapshotNode, WidgetStyle,
+    AtlasFormat, AtlasSlot, CanvasPainter, Color, Dirty, Gradient, Image, Paint, PaintCommand,
+    PaintCtx, Rect, Shadow, TextLayout, TextShaper, Texture, WidgetId, WidgetKind, WidgetSnapshot,
+    WidgetSnapshotNode, WidgetStyle,
 };
 
 #[derive(Clone, Debug)]
@@ -71,16 +71,6 @@ pub fn draw_commands(
         match node.kind {
             WidgetKind::Text => push_text(index, node, opacity, out),
             WidgetKind::Image => push_image(index, node, opacity, out),
-            WidgetKind::Input => {
-                push_selection(index, node, opacity, out);
-                push_text(index, node, opacity, out);
-                if let (Some(preedit), Some(caret)) = (&node.preedit, node.caret) {
-                    let shift = preedit_shift(caret.x, preedit.size.width);
-                    push_glyphs(index, node, preedit, shift, opacity, out);
-                    push_underline(index, node, preedit, caret, shift, opacity, out);
-                }
-                push_caret(index, node, opacity, out);
-            }
             WidgetKind::Canvas => {
                 if let Some(painter) = &node.canvas {
                     push_canvas(index, node, painter.as_ref(), opacity, shaper, scale, out);
@@ -147,77 +137,6 @@ fn push_glyphs(
             opacity,
         }));
     }
-}
-
-fn push_selection(
-    index: usize,
-    node: &WidgetSnapshotNode,
-    opacity: f32,
-    out: &mut Vec<DrawCommand>,
-) {
-    let height = node.text.as_ref().map_or(0, |text| text.size.height);
-    let offset = vertical_offset(node, height);
-    let color = node.style.text.with_alpha(60);
-    for rect in &node.selection {
-        out.push(DrawCommand::Rect(RectCommand {
-            node: index,
-            rect: [
-                node.content_x.saturating_add(rect.x),
-                node.content_y.saturating_add(rect.y).saturating_add(offset),
-                rect.width,
-                rect.height,
-            ],
-            color,
-            opacity,
-        }));
-    }
-}
-
-fn push_underline(
-    index: usize,
-    node: &WidgetSnapshotNode,
-    preedit: &TextLayout,
-    caret: CaretPosition,
-    shift: i32,
-    opacity: f32,
-    out: &mut Vec<DrawCommand>,
-) {
-    let top = node
-        .content_y
-        .saturating_add(caret.y)
-        .saturating_add(caret_offset(node, caret))
-        .saturating_add(preedit.size.height as i32)
-        .saturating_sub(1);
-    out.push(DrawCommand::Rect(RectCommand {
-        node: index,
-        rect: [
-            node.content_x.saturating_add(shift),
-            top,
-            preedit.size.width as i32,
-            1,
-        ],
-        color: node.style.text,
-        opacity,
-    }));
-}
-
-fn push_caret(index: usize, node: &WidgetSnapshotNode, opacity: f32, out: &mut Vec<DrawCommand>) {
-    let Some(caret) = node.caret else {
-        return;
-    };
-    out.push(DrawCommand::Rect(RectCommand {
-        node: index,
-        rect: [
-            node.content_x.saturating_add(caret.x),
-            node.content_y
-                .saturating_add(caret.y)
-                .saturating_add(caret_offset(node, caret)),
-            1,
-            caret.height,
-        ],
-        color: node.style.text,
-        opacity,
-    }));
 }
 
 fn push_canvas(
@@ -330,19 +249,6 @@ fn vertical_offset(node: &WidgetSnapshotNode, height: u32) -> i32 {
         .vertical_align
         .offset(node.content_height, height) as i32
         - node.scroll
-}
-
-fn caret_offset(node: &WidgetSnapshotNode, caret: CaretPosition) -> i32 {
-    let height = node
-        .text
-        .as_ref()
-        .map_or(caret.y.max(0), |text| text.size.height as i32)
-        .max(0) as u32;
-    vertical_offset(node, height)
-}
-
-fn preedit_shift(caret_x: i32, width: u32) -> i32 {
-    caret_x.saturating_sub(width as i32)
 }
 
 fn glyph_tint(format: AtlasFormat, color: Color) -> Option<Color> {

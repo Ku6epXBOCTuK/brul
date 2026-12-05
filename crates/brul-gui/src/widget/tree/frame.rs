@@ -18,48 +18,10 @@ impl HitScratch {
     }
 }
 
-pub(super) fn reveal_carets(
-    nodes: &mut [Node],
-    texts: &HashMap<WidgetId, ShapedText>,
-    boxes: &[LayoutBox],
-) {
-    for (slot, node) in nodes.iter_mut().enumerate() {
-        let style = node.layout_style();
-        let Content::Input {
-            edit, wrap: true, ..
-        } = &mut node.data
-        else {
-            continue;
-        };
-        let Some(cached) = texts.get(&node.id) else {
-            continue;
-        };
-        let Some(placed) = boxes.get(slot) else {
-            continue;
-        };
-        let content_height = placed.height.saturating_sub(layout::inset_y(&style)) as i32;
-        let position = cached.variants.base.caret(edit.caret());
-        let height = cached.variants.base.size.height as i32;
-        let max = height.saturating_sub(content_height);
-        let mut next = edit.scroll();
-        if position.y < next {
-            next = position.y;
-        }
-        if position.y.saturating_add(position.height) > next.saturating_add(content_height) {
-            next = position
-                .y
-                .saturating_add(position.height)
-                .saturating_sub(content_height);
-        }
-        edit.set_scroll(next.clamp(0, max.max(0)));
-    }
-}
-
 struct SnapshotCtx<'a> {
     texts: &'a HashMap<WidgetId, ShapedText>,
     painters: &'a HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     clips: Vec<ClipRect>,
-    focused: Option<Slot>,
     nodes: &'a mut Vec<WidgetSnapshotNode>,
 }
 
@@ -69,14 +31,12 @@ pub(super) fn build_snapshot(
     geometry: &Geometry,
     texts: &HashMap<WidgetId, ShapedText>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
-    focused: Option<Slot>,
 ) -> WidgetSnapshot {
     let mut nodes = Vec::new();
     let mut ctx = SnapshotCtx {
         texts,
         painters,
         clips: Vec::new(),
-        focused,
         nodes: &mut nodes,
     };
     snapshot_widget(tree, root, &geometry.boxes, &mut ctx);
@@ -123,12 +83,10 @@ fn snapshot_widget(tree: &[Node], slot: Slot, boxes: &[LayoutBox], ctx: &mut Sna
     let style = node.style();
     ctx.nodes.push(snapshot_node(
         node,
-        slot,
         layout_box,
         ctx.texts,
         ctx.painters,
         &ctx.clips,
-        ctx.focused,
     ));
 
     let mut child_clips = ctx.clips.clone();
@@ -161,12 +119,10 @@ fn snapshot_widget(tree: &[Node], slot: Slot, boxes: &[LayoutBox], ctx: &mut Sna
 
 pub(super) fn snapshot_node(
     node: &Node,
-    slot: Slot,
     layout_box: &LayoutBox,
     texts: &HashMap<WidgetId, ShapedText>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     clips: &[ClipRect],
-    focused: Option<Slot>,
 ) -> WidgetSnapshotNode {
     let layout_style = node.layout_style();
     let style = node.style();
@@ -189,10 +145,7 @@ pub(super) fn snapshot_node(
         .height
         .saturating_sub(layout::inset_y(&layout_style));
     let mut node_clips = clips.to_vec();
-    if matches!(node.data, Content::Input { .. } | Content::Canvas(_))
-        && content_width > 0
-        && content_height > 0
-    {
+    if matches!(node.data, Content::Canvas(_)) && content_width > 0 && content_height > 0 {
         node_clips.push(ClipRect::new(
             content_x,
             content_y,
@@ -202,38 +155,10 @@ pub(super) fn snapshot_node(
         ));
     }
     let text = match &node.data {
-        Content::Text { .. } | Content::Input { .. } => texts
+        Content::Text { .. } => texts
             .get(&node.id)
             .map(|cached| cached.variants.resolve(node.state)),
         _ => None,
-    };
-    let preedit = match &node.data {
-        Content::Input { .. } if focused == Some(slot) => texts
-            .get(&node.id)
-            .and_then(|cached| cached.preedit.clone()),
-        _ => None,
-    };
-    let caret = match &node.data {
-        Content::Input { edit, .. } if focused == Some(slot) => texts.get(&node.id).map(|cached| {
-            let mut position = cached.variants.base.caret(edit.caret());
-            if let Some(preedit) = &cached.preedit {
-                position.x += preedit.size.width as i32;
-            }
-            position
-        }),
-        _ => None,
-    };
-    let selection = match &node.data {
-        Content::Input { edit, .. } if focused == Some(slot) => {
-            texts.get(&node.id).map_or_else(Vec::new, |cached| {
-                cached.variants.base.selection(edit.anchor(), edit.caret())
-            })
-        }
-        _ => Vec::new(),
-    };
-    let scroll = match &node.data {
-        Content::Input { edit, .. } => edit.scroll(),
-        _ => 0,
     };
     let image = match &node.data {
         Content::Image(image) => Some(image.clone()),
@@ -264,10 +189,10 @@ pub(super) fn snapshot_node(
         state: node.state,
         style,
         text,
-        preedit,
-        caret,
-        selection,
-        scroll,
+        preedit: None,
+        caret: None,
+        selection: Vec::new(),
+        scroll: 0,
         image,
         canvas,
         platform_view,

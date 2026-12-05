@@ -44,7 +44,6 @@ impl Pass<'_> {
                 (Direction::Row, ScrollOffset::ZERO, true)
             }
             Content::Text { .. }
-            | Content::Input { .. }
             | Content::Image(_)
             | Content::Canvas(_)
             | Content::PlatformView(_) => (Direction::Row, ScrollOffset::ZERO, false),
@@ -82,16 +81,8 @@ pub(super) fn measure_text(
     width: Option<u32>,
     scale: f32,
 ) -> Result<Size, WidgetError> {
-    let (content, styles, width, preedit) = match &node.data {
-        Content::Text { content, styles } => (content.as_str(), styles, width, ""),
-        Content::Input {
-            edit, styles, wrap, ..
-        } => (
-            edit.text(),
-            styles,
-            if *wrap { width } else { None },
-            edit.preedit(),
-        ),
+    let (content, styles, width) = match &node.data {
+        Content::Text { content, styles } => (content.as_str(), styles, width),
         Content::Image(image) => {
             return Ok(Size {
                 width: image.width(),
@@ -103,10 +94,7 @@ pub(super) fn measure_text(
 
     let max_width = width.map(|width| width as f32 / scale);
     let cached = texts.get(&node.id).filter(|cached| {
-        cached.width == width
-            && cached.scale == scale
-            && cached.content == content
-            && cached.preedit_text == preedit
+        cached.width == width && cached.scale == scale && cached.content == content
     });
     if cached.is_none() {
         let mut styles = styles.clone();
@@ -129,17 +117,6 @@ pub(super) fn measure_text(
                 Rc::new(engine.layout(content, &style, max_width, scale)?),
             );
         }
-        let preedit_text = preedit.to_owned();
-        let preedit = if preedit_text.is_empty() {
-            None
-        } else {
-            Some(Rc::new(engine.layout(
-                &preedit_text,
-                styles.base(),
-                None,
-                scale,
-            )?))
-        };
         texts.insert(
             node.id,
             ShapedText {
@@ -147,8 +124,6 @@ pub(super) fn measure_text(
                 width,
                 scale,
                 variants,
-                preedit,
-                preedit_text,
             },
         );
     }

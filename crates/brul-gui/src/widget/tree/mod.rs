@@ -132,8 +132,6 @@ struct ShapedText {
     width: Option<u32>,
     scale: f32,
     variants: TextVariants,
-    preedit: Option<Rc<TextLayout>>,
-    preedit_text: String,
 }
 
 #[derive(Clone, Debug)]
