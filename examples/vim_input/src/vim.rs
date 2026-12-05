@@ -1,11 +1,8 @@
 use std::rc::Rc;
 
-use brul::gui::{
-    CanvasPainter, Color, EventTarget, KeyCode, NamedKey, PaintCommand, PaintCtx, PaintGlyph,
-    PaintRect, RawEvent, RawUiEvent, TextStyle,
-};
-use brul::kit::{InputChange, InputState};
-use brul::{CapabilityContext, Dispatch, Event, Object, PainterGuard, UiEvent, Value, ViewError};
+use brul::gui::{KeyCode, NamedKey, RawEvent, RawUiEvent};
+use brul::kit::{InputChange, InputState, TextCanvasPainter, emit_input};
+use brul::{CapabilityContext, Dispatch, Event, PainterGuard, UiEvent, ViewError};
 
 pub struct VimEditor {
     input: InputState,
@@ -119,64 +116,6 @@ impl VimEditor {
 
 fn install_painter(build: &CapabilityContext, input: &InputState) -> PainterGuard {
     let focused = build.focused() == Some(build.element().id());
-    let painter = TextPainter::new(input.display().to_owned(), focused, input.style());
+    let painter = TextCanvasPainter::new(input.display().to_owned(), focused, input.style());
     build.element().set_painter(Rc::new(painter))
-}
-
-fn emit_input(build: &CapabilityContext, target: EventTarget, value: &str, caret: usize) {
-    let object = Object::builder()
-        .field("value", value)
-        .field("caret", caret as f64)
-        .into();
-    build.emit("input", vec![Value::Object(object)]);
-    build.emit_event(UiEvent::at(target, Event::input(value.to_owned(), caret)));
-}
-
-#[derive(Clone)]
-struct TextPainter {
-    text: String,
-    focused: bool,
-    style: TextStyle,
-}
-
-impl TextPainter {
-    fn new(text: String, focused: bool, style: &TextStyle) -> Self {
-        Self {
-            text,
-            focused,
-            style: style.clone(),
-        }
-    }
-}
-
-impl CanvasPainter for TextPainter {
-    fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
-        let Ok(layout) = ctx.layout(&self.text, &self.style, None) else {
-            return Vec::new();
-        };
-        let rect = ctx.rect();
-        let mut commands = Vec::new();
-        if self.focused {
-            commands.push(PaintCommand::Rect(PaintRect {
-                rect: [
-                    rect.x,
-                    rect.y,
-                    rect.x + rect.width as i32,
-                    rect.y + rect.height as i32,
-                ],
-                color: Color::rgb(226, 232, 240),
-            }));
-        }
-        let offset_x = (rect.width as i32 - layout.size.width as i32) / 2;
-        let offset_y = (rect.height as i32 - layout.size.height as i32) / 2;
-        for glyph in &layout.glyphs {
-            commands.push(PaintCommand::Glyph(PaintGlyph {
-                x: rect.x + offset_x + glyph.x,
-                y: rect.y + offset_y + glyph.y,
-                slot: glyph.slot,
-                tint: None,
-            }));
-        }
-        commands
-    }
 }

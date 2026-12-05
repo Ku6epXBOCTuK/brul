@@ -1,11 +1,8 @@
 use std::rc::Rc;
 
-use brul::gui::{
-    CanvasPainter, Color, EventTarget, KeyCode, NamedKey, PaintCommand, PaintCtx, PaintGlyph,
-    PaintRect, RawEvent, RawUiEvent, TextStyle,
-};
-use brul::kit::InputState;
-use brul::{CapabilityContext, Dispatch, Event, Object, PainterGuard, UiEvent, Value, ViewError};
+use brul::gui::{KeyCode, NamedKey, RawEvent, RawUiEvent};
+use brul::kit::{InputState, TextCanvasPainter, emit_input};
+use brul::{CapabilityContext, Dispatch, PainterGuard, ViewError};
 
 const CELLS: usize = 6;
 
@@ -32,12 +29,7 @@ impl PinEditor {
     }
 
     pub fn display(&self) -> String {
-        let mut shown = String::new();
-        for index in 0..CELLS {
-            let filled = self.text().chars().nth(index).is_some();
-            shown.push(if filled { '\u{2022}' } else { '\u{b7}' });
-        }
-        shown
+        shown(self.text())
     }
 
     pub fn caret(&self) -> usize {
@@ -97,91 +89,16 @@ fn digits(value: &str) -> String {
         .collect()
 }
 
+fn shown(value: &str) -> String {
+    let count = value.chars().count();
+    (0..CELLS)
+        .map(|index| if index < count { '\u{2022}' } else { '\u{b7}' })
+        .collect()
+}
+
 fn install_painter(build: &CapabilityContext, input: &InputState) -> PainterGuard {
     let focused = build.focused() == Some(build.element().id());
-    let display = {
-        let count = input.text().chars().count();
-        let mut shown = String::new();
-        for index in 0..CELLS {
-            shown.push(if index < count { '\u{2022}' } else { '\u{b7}' });
-        }
-        shown
-    };
-    let painter = TextPainter::new(display, focused, input.style());
+    let painter =
+        TextCanvasPainter::new(shown(input.text()), focused, input.style()).with_cells(CELLS);
     build.element().set_painter(Rc::new(painter))
-}
-
-fn emit_input(build: &CapabilityContext, target: EventTarget, value: &str, caret: usize) {
-    let object = Object::builder()
-        .field("value", value)
-        .field("caret", caret as f64)
-        .into();
-    build.emit("input", vec![Value::Object(object)]);
-    build.emit_event(UiEvent::at(target, Event::input(value.to_owned(), caret)));
-}
-
-#[derive(Clone)]
-struct TextPainter {
-    display: String,
-    focused: bool,
-    style: TextStyle,
-}
-
-impl TextPainter {
-    fn new(display: String, focused: bool, style: &TextStyle) -> Self {
-        Self {
-            display,
-            focused,
-            style: style.clone(),
-        }
-    }
-}
-
-impl CanvasPainter for TextPainter {
-    fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
-        let Ok(layout) = ctx.layout(&self.display, &self.style, None) else {
-            return Vec::new();
-        };
-        let rect = ctx.rect();
-        let mut commands = Vec::new();
-        if self.focused {
-            commands.push(PaintCommand::Rect(PaintRect {
-                rect: [
-                    rect.x,
-                    rect.y,
-                    rect.x + rect.width as i32,
-                    rect.y + rect.height as i32,
-                ],
-                color: Color::rgb(226, 232, 240),
-            }));
-        }
-        for index in 0..CELLS {
-            let byte = self
-                .display
-                .char_indices()
-                .nth(index)
-                .map_or(self.display.len(), |(byte, _)| byte);
-            let cell = layout.caret_area(byte);
-            commands.push(PaintCommand::Rect(PaintRect {
-                rect: [
-                    rect.x + cell.x - 1,
-                    rect.y + cell.y,
-                    rect.x + cell.x + 11,
-                    rect.y + cell.y + cell.height as i32,
-                ],
-                color: Color::rgb(148, 163, 184),
-            }));
-        }
-        let offset_x = (rect.width as i32 - layout.size.width as i32) / 2;
-        let offset_y = (rect.height as i32 - layout.size.height as i32) / 2;
-        for glyph in &layout.glyphs {
-            commands.push(PaintCommand::Glyph(PaintGlyph {
-                x: rect.x + offset_x + glyph.x,
-                y: rect.y + offset_y + glyph.y,
-                slot: glyph.slot,
-                tint: None,
-            }));
-        }
-        commands
-    }
 }
