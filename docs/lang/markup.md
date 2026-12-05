@@ -183,10 +183,10 @@ fn custom_editor(ctx: &brul::CapabilityContext, value: String, multiline: bool)
     -> Result<EditorState, brul::ViewError> { /* состояние */ }
 ```
 
-A full example of a custom input is `examples/custom_text_input`. Raw text lives
-in attach state. A painter in the same attach draws the display text, caret, and
-selection on a `Canvas`. A separate use function on the focusable element
-catches `Tab` and `Escape`.
+Full examples of custom input live in `examples/vim_input`,
+`examples/password_input`, and `examples/pin_input`. Raw text lives in attach
+state. A painter draws the display text on a `Canvas`. The vim attach enters
+insert mode on `i` and returns to normal mode on `Escape`.
 
 `#[brul::attach]` and `#[brul::widget]` register capabilities. The first brings
 hooks. The second brings a view. Both go through `Build::capability(...)`. A
@@ -243,14 +243,13 @@ window Demo (title: "demo") {
 </markup>
 ```
 
-The component has the props `value: String` and `mode: String`. `value` is the
-text. `mode` selects the display: `plain`, `mask`, `reverse`, `digest`, or
-`pin`. The component has the events `input(ev: Object)`, `key(ev: Object)`, and
-`submit()`. A component call does not accept style classes. The root element has
-the class `field`. You can style that class in `<style>`.
+The component has one prop, `value: String`, and three events:
+`input(ev: Object)`, `key(ev: Object)`, and `submit()`. It has no mode prop. A
+component call does not accept style classes. The root element has the class
+`field`. You can style that class in `<style>`.
 
 The component root is a focusable `Canvas`. The `canvas_editor` attach owns the
-buffer, caret, selection, and preedit. It paints them through
+buffer, caret, selection, and preedit. It paints plain text through
 `PaintCtx::layout`. Script holds only `value`. An external write replaces the
 buffer. The caret moves to the end of the new text.
 
@@ -264,15 +263,16 @@ buffer. The caret moves to the end of the new text.
 Selection uses `Shift` with arrows, `Home`, `End`, a click, and a mouse drag
 from the caret. `Ctrl+A` selects all text. Typing, `Backspace`, or `Delete`
 replaces the selection. `Ctrl+C` copies. `Ctrl+X` cuts. `Ctrl+V` pastes from the
-system clipboard. In `plain` mode paste drops line breaks.
+system clipboard. Paste drops line breaks.
 
 IME preedit is drawn at the caret and underlined. Final text replaces it on
 confirm. The attach registers the caret area through `set_ime_caret_area`.
 `DeleteSurrounding` removes characters around the caret as the IME requests.
 
-To change behavior, copy `crates/brul-kit/kit/input.brul` and the
-`canvas_editor` source in `crates/brul-kit/src/render.rs`. A mask, a PIN, a vim
-keymap, or a custom painter needs no engine change.
+To change behavior, write your own attach in the application. The
+`examples/vim_input`, `examples/password_input`, and `examples/pin_input`
+directories show a local attach for each case. Each one owns its buffer and
+painter. No engine change is needed.
 
 ### Classes and states
 

@@ -128,14 +128,8 @@ pub struct CanvasEditor {
     update = canvas_editor_update,
     raw_event = canvas_editor_raw
 )]
-pub fn canvas_editor(
-    build: &CapabilityContext,
-    value: String,
-    mode: String,
-) -> Result<CanvasEditor, ViewError> {
-    let mut state = InputState::default()
-        .with_view(InputView::parse(&mode)?)
-        .with_scale(build.scale());
+pub fn canvas_editor(build: &CapabilityContext, value: String) -> Result<CanvasEditor, ViewError> {
+    let mut state = InputState::default().with_scale(build.scale());
     state.set_value(&value);
     let element = build.element();
     element.set_focused(true);
@@ -155,17 +149,8 @@ fn canvas_editor_update(
     editor: &mut CanvasEditor,
     build: &CapabilityContext,
     value: String,
-    mode: String,
 ) -> Result<(), ViewError> {
-    let view = InputView::parse(&mode)?;
-    if editor.state.view() != view {
-        editor.state = InputState::default()
-            .with_view(view)
-            .with_scale(build.scale());
-        editor.state.set_value(&value);
-    } else {
-        editor.state.set_value(&value);
-    }
+    editor.state.set_value(&value);
     repaint(editor, build);
     Ok(())
 }

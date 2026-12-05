@@ -1,0 +1,49 @@
+<script>
+    let value: String;
+    let caret: String;
+
+    function changed(ev: Object): Void {
+        value = String(ev.value);
+        caret = String(ev.caret);
+    }
+</script>
+
+<use>
+    import VimInput from "./vim_input.brul";
+    use @palette from "brul:palette";
+</use>
+
+<markup>
+    window Vim (title: "vim input", width: 360, height: 130, centered: true) {
+        Container (root) {
+            Text (title) { "Vim input" }
+            VimInput (value: value, on input: changed) { }
+            Text (raw) { value }
+            Text (position) { caret }
+        }
+    }
+</markup>
+
+<style>
+    .root {
+        width: 100%;
+        height: 100%;
+        padding: 18px;
+        gap: 10px;
+        background: theme.background;
+    }
+    .title { color: theme.text; font-size: 18px; }
+    .field {
+        width: 100%;
+        height: 32px;
+        padding-left: 10px;
+        padding-right: 10px;
+        background: theme.surface;
+        border: 1px theme.border;
+        border-radius: 10px;
+        color: theme.text;
+        font-size: 14px;
+    }
+    .raw { color: theme.text; font-size: 14px; }
+    .position { color: theme.muted; font-size: 12px; }
+</style>

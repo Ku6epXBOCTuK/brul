@@ -135,14 +135,9 @@ pub(crate) fn builtins() -> CapabilityTable {
     let name = "canvas_editor";
     let spec = CapabilitySpec::Hooks {
         name: name.to_owned(),
-        params: vec![
-            CapabilityParam {
-                name: "value".to_owned(),
-            },
-            CapabilityParam {
-                name: "mode".to_owned(),
-            },
-        ],
+        params: vec![CapabilityParam {
+            name: "value".to_owned(),
+        }],
         descriptor: format!(
             "{POLICY_PREFIX}{}",
             brul_capability::attach_policy_spec(name)

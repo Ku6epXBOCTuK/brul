@@ -43,13 +43,12 @@ bubble in flow, not above content.
 focusable `Canvas`. The `canvas_editor` attach owns the buffer, caret,
 selection, and preedit and draws them through `PaintCtx::layout`.
 
-Props: `value: String`, `mode: String` (`plain`, `mask`, `reverse`, `digest`,
-`pin`). Events: `input(ev)`, `key(ev)`, `submit()`. The root has the class
-`field`; component calls take no classes.
+Props: `value: String`. Events: `input(ev)`, `key(ev)`, `submit()`. The root has
+the class `field`; component calls take no classes. There is no mode prop.
 
-To change editing or rendering, copy `kit/input.brul` and `canvas_editor` in
-`src/render.rs`. Masks, PIN, vim keymaps, and custom painters need no engine
-change.
+To change editing or rendering, write a local attach in the application. The
+`vim_input`, `password_input`, and `pin_input` examples show one attach each.
+They need no engine change.
 
 `Dialog` lives on a modal `Layer`. Its body is a slot. It has its own Cancel and
 confirm buttons (`confirm`, default `Save`). A click on the scrim and Escape

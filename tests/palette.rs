@@ -3,9 +3,11 @@ use std::path::Path;
 
 const SERVICE: &str = r#"use @palette from "brul:palette";"#;
 
-const CONSUMERS: [&str; 7] = [
+const CONSUMERS: [&str; 9] = [
     "examples/hello/src/window.brul",
-    "examples/custom_text_input/src/window.brul",
+    "examples/vim_input/src/window.brul",
+    "examples/password_input/src/window.brul",
+    "examples/pin_input/src/window.brul",
     "tests/fixtures/display_brul/button_dark/window.brul",
     "tests/fixtures/display_brul/button_light/window.brul",
     "tests/fixtures/display_brul/input_checkbox/window.brul",

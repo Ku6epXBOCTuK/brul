@@ -1011,13 +1011,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
-name = "custom_text_input"
-version = "0.1.0"
-dependencies = [
- "brul",
-]
-
-[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2717,6 +2710,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "password_input"
+version = "0.1.0"
+dependencies = [
+ "brul",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2859,6 +2859,13 @@ name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+
+[[package]]
+name = "pin_input"
+version = "0.1.0"
+dependencies = [
+ "brul",
+]
 
 [[package]]
 name = "pkg-config"
@@ -4238,6 +4245,13 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vim_input"
+version = "0.1.0"
+dependencies = [
+ "brul",
+]
 
 [[package]]
 name = "walkdir"

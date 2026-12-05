@@ -1,5 +1,5 @@
 [package]
-name = "custom_text_input"
+name = "pin_input"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"

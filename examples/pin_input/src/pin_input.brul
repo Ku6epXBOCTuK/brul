@@ -1,0 +1,17 @@
+<script>
+    function changed(ev: Object): Void { input(ev); }
+</script>
+
+<markup>
+    component PinInput {
+        prop value: String = "";
+        event input(ev: Object);
+
+        Canvas (
+            field,
+            focusable: true,
+            use: pin_editor(value: value),
+            on input: changed
+        )
+    }
+</markup>

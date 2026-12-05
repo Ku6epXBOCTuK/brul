@@ -15,7 +15,6 @@
 <markup>
     component TextInput {
         prop value: String = "";
-        prop mode: String = "plain";
         event input(ev: Object);
         event key(ev: Object);
         event submit();
@@ -25,7 +24,7 @@
             field,
             brul-input,
             focusable: true,
-            use: canvas_editor(value: value, mode: mode),
+            use: canvas_editor(value: value),
             on input: changed,
             on key: typed,
             on submit: submitted

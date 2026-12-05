@@ -3,17 +3,14 @@
 </script>
 
 <markup>
-    component CustomTextInput {
+    component VimInput {
         prop value: String = "";
-        prop mode: String = "mask";
         event input(ev: Object);
-        event escape();
 
         Canvas (
             field,
             focusable: true,
-            use: canvas_editor(value: value, mode: mode),
-            use: custom_keys(),
+            use: vim_editor(value: value),
             on input: changed
         )
     }

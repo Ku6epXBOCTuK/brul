@@ -8,6 +8,6 @@
 
 <markup>
 window Demo (title: "demo") {
-    TextInput (value: draft, mode: "plain") { }
+    TextInput (value: draft) { }
 }
 </markup>
