@@ -7,6 +7,7 @@ use brul_widget_schema::Prop as CatalogProp;
 
 use crate::error_at;
 use crate::loader::Definition;
+use crate::root::RootShape;
 
 use super::Emit;
 use super::Frame;
@@ -21,7 +22,6 @@ pub(super) type Props<'a> = Vec<(&'a str, &'a PropType, &'a Expr)>;
 pub(super) type Events<'a> = Vec<(&'a str, &'a str, Vec<PropType>)>;
 
 pub(super) struct Call<'a> {
-    pub(super) element: &'a Element,
     pub(super) name: &'a str,
     pub(super) props: Props<'a>,
     pub(super) defaults: Props<'a>,
@@ -63,33 +63,8 @@ pub(super) fn component(
         ));
     }
     let name = &definition.name;
-    if element.args.iter().any(|arg| {
-        matches!(arg, Arg::Class(_))
-            || matches!(arg, Arg::Named { name, .. } if CatalogProp::from_name(name) == Some(CatalogProp::Class))
-    }) {
-        return Err(error_at(
-            element.position,
-            format!("component '{name}' does not accept classes"),
-        ));
-    }
-    if matches!(
-        crate::root::root_shape(&definition.declaration)?,
-        crate::root::RootShape::Fragment(_)
-    ) {
-        for arg in &element.args {
-            let position = match arg {
-                Arg::Attach { position, .. } => Some(*position),
-                Arg::Name(anchor) | Arg::Anchor(anchor) => Some(anchor.position),
-                _ => None,
-            };
-            if let Some(position) = position {
-                return Err(error_at(
-                    position,
-                    format!("component '{name}' has no widget for this argument"),
-                ));
-            }
-        }
-    }
+    let root = crate::root::root_shape(&definition.declaration)?;
+    validate_args(element, name, &root)?;
     let mut suffix = anchor::suffix(element, emit)?;
     suffix.push_str(&element::debug_named(element));
     let (props, events) = collect(element, definition, name, emit)?;
@@ -104,7 +79,6 @@ pub(super) fn component(
     write(
         out,
         Call {
-            element,
             name,
             props,
             defaults,
@@ -117,6 +91,41 @@ pub(super) fn component(
         index,
         frame,
     )?;
+    Ok(())
+}
+
+fn validate_args(element: &Element, name: &str, root: &RootShape<'_>) -> Result<(), Error> {
+    if element.args.iter().any(|arg| match arg {
+        Arg::Class(_) => true,
+        Arg::Named { name, .. } => CatalogProp::from_name(name) == Some(CatalogProp::Class),
+        _ => false,
+    }) {
+        return Err(error_at(
+            element.position,
+            format!("component '{name}' does not accept classes"),
+        ));
+    }
+    for arg in &element.args {
+        match arg {
+            Arg::Attach { position, .. } => {
+                return Err(error_at(
+                    *position,
+                    format!("component '{name}' does not accept 'use:'"),
+                ));
+            }
+            Arg::Name(anchor) | Arg::Anchor(anchor) if matches!(root, RootShape::Fragment(_)) => {
+                return Err(error_at(
+                    anchor.position,
+                    format!("component '{name}' has no widget for this argument"),
+                ));
+            }
+            Arg::Class(_)
+            | Arg::Named { .. }
+            | Arg::Handler { .. }
+            | Arg::Name(_)
+            | Arg::Anchor(_) => {}
+        }
+    }
     Ok(())
 }
 
@@ -316,18 +325,16 @@ fn collect<'a>(
     let mut events = Events::new();
     for arg in &element.args {
         match arg {
-            Arg::Class(_) | Arg::Anchor(_) | Arg::Name(_) | Arg::Attach { .. } => {}
             Arg::Handler { event, handler } => events.push(event_of(
                 element, definition, name, emit, &events, event, handler,
             )?),
-            Arg::Named {
-                name: property,
-                value,
-            } if CatalogProp::from_name(property) == Some(CatalogProp::Class) => {}
+            Arg::Named { name: property, .. }
+                if CatalogProp::from_name(property) == Some(CatalogProp::Class) => {}
             Arg::Named {
                 name: property,
                 value,
             } => props.push(property_of(definition, name, &props, property, value)?),
+            _ => {}
         }
     }
     Ok((props, events))

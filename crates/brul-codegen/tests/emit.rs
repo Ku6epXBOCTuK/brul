@@ -106,6 +106,7 @@ errors! {
     rejects_a_class_on_a_component,
     rejects_a_slot_at_the_window_root,
     rejects_a_structure_at_the_window_root,
+    rejects_a_use_on_a_component,
     rejects_an_anchor_on_a_fragment,
     rejects_component_children,
     rejects_component_events,
@@ -139,6 +140,15 @@ errors! {
     rejects_wrong_host_argument_type_at_build,
     rejects_wrong_script_argument_type_at_build,
     themes_that_share_a_variant_are_an_error,
+}
+
+#[test]
+fn a_use_on_a_component_is_reported_at_the_directive() {
+    let error = generate("rejects_a_use_on_a_component").expect_err("generation error");
+    let error = error
+        .downcast_ref::<SyntaxError>()
+        .expect("generation error type");
+    assert_eq!((error.line(), error.column()), (7, 12));
 }
 
 #[test]

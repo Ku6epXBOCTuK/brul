@@ -8,7 +8,7 @@ use super::Frame;
 use super::Out;
 use super::ScopeInfo;
 
-use super::{element, expression};
+use super::expression;
 
 use super::component::Call;
 
@@ -25,7 +25,6 @@ pub(super) fn write(
     let scope = frame.scope;
     let base = bases[index].as_str();
     let Call {
-        element,
         name,
         props,
         defaults,
@@ -88,7 +87,6 @@ pub(super) fn write(
             out.line(format_args!("{field}.extend(built.{field});"));
         }
         out.line(format_args!("let {widget} = built.widget{suffix};"));
-        element::attachment_bindings(out, element, &widget, emit.context, scopes, scope)?;
         out.line(format_args!("{widget}"));
         Ok(())
     })?;
