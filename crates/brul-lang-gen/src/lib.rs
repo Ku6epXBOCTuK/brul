@@ -2,7 +2,7 @@ mod builtins;
 mod docs;
 mod types;
 
-pub use docs::{builtins_doc, types_doc};
+pub use docs::{builtins_doc, types_doc, widget_catalog_doc};
 
 use std::fs;
 use std::path::Path;

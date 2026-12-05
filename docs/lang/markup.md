@@ -358,6 +358,8 @@ A parameter expression is a reactive binding. A change in its signals causes a
 point update. See
 [updates without VDOM](../dev/architecture.md#updates-without-vdom).
 
+{{#include widget-catalog.md}}
+
 ### Component properties and events
 
 ```brul

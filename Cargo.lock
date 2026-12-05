@@ -455,6 +455,7 @@ name = "brul-lang-gen"
 version = "0.1.0"
 dependencies = [
  "brul-lang-schema",
+ "brul-widget-schema",
  "prettyplease",
  "proc-macro2",
  "quote",

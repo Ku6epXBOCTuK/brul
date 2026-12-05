@@ -3,6 +3,7 @@ use brul_syntax::error::Error;
 use brul_syntax::markup::{
     Arg, Block, BlockItem, Element, Event, Member, Prop, PropType, Slot, StructureRef,
 };
+use brul_widget_schema::Prop as CatalogProp;
 
 use crate::error_at;
 use crate::loader::Definition;
@@ -63,7 +64,8 @@ pub(super) fn component(
     }
     let name = &definition.name;
     if element.args.iter().any(|arg| {
-        matches!(arg, Arg::Class(_)) || matches!(arg, Arg::Named { name, .. } if name == "class")
+        matches!(arg, Arg::Class(_))
+            || matches!(arg, Arg::Named { name, .. } if CatalogProp::from_name(name) == Some(CatalogProp::Class))
     }) {
         return Err(error_at(
             element.position,
@@ -321,7 +323,7 @@ fn collect<'a>(
             Arg::Named {
                 name: property,
                 value,
-            } if property == "class" => {}
+            } if CatalogProp::from_name(property) == Some(CatalogProp::Class) => {}
             Arg::Named {
                 name: property,
                 value,

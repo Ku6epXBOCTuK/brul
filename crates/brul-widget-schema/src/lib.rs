@@ -88,155 +88,165 @@ pub enum Body {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Prop {
-    Checked,
-    Selected,
-    Disabled,
-    Visible,
-    Class,
-    X,
-    Y,
-    Focusable,
-    Multiline,
-    Modal,
-    Source,
-    Playing,
-    Animated,
+pub enum ValueType {
+    Bool,
+    Number,
+    String,
+    Object,
 }
 
-impl Prop {
-    pub const ALL: &'static [Self] = &[
-        Self::Checked,
-        Self::Selected,
-        Self::Disabled,
-        Self::Visible,
-        Self::Class,
-        Self::X,
-        Self::Y,
-        Self::Focusable,
-        Self::Multiline,
-        Self::Modal,
-        Self::Source,
-        Self::Playing,
-        Self::Animated,
-    ];
-
-    pub fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "checked" => Self::Checked,
-            "selected" => Self::Selected,
-            "disabled" => Self::Disabled,
-            "visible" => Self::Visible,
-            "class" => Self::Class,
-            "x" => Self::X,
-            "y" => Self::Y,
-            "focusable" => Self::Focusable,
-            "multiline" => Self::Multiline,
-            "modal" => Self::Modal,
-            "source" => Self::Source,
-            "playing" => Self::Playing,
-            "animated" => Self::Animated,
-            _ => return None,
-        })
-    }
-
+impl ValueType {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Checked => "checked",
-            Self::Selected => "selected",
-            Self::Disabled => "disabled",
-            Self::Visible => "visible",
-            Self::Class => "class",
-            Self::X => "x",
-            Self::Y => "y",
-            Self::Focusable => "focusable",
-            Self::Multiline => "multiline",
-            Self::Modal => "modal",
-            Self::Source => "source",
-            Self::Playing => "playing",
-            Self::Animated => "animated",
+            Self::Bool => "Bool",
+            Self::Number => "Number",
+            Self::String => "String",
+            Self::Object => "Object",
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
-    Click,
-    Press,
-    Release,
-    Enter,
-    Leave,
-    Drag,
-    Focus,
-    Blur,
-    Key,
-    Input,
-    Submit,
-    Dismiss,
-    Ended,
-    Error,
-    Message,
+pub enum Binding {
+    Checked,
+    Selected,
+    Disabled,
+    Visible,
+    Class,
+    OffsetX,
+    OffsetY,
 }
 
-impl Event {
-    pub const ALL: &'static [Self] = &[
-        Self::Click,
-        Self::Press,
-        Self::Release,
-        Self::Enter,
-        Self::Leave,
-        Self::Drag,
-        Self::Focus,
-        Self::Blur,
-        Self::Key,
-        Self::Input,
-        Self::Submit,
-        Self::Dismiss,
-        Self::Ended,
-        Self::Error,
-        Self::Message,
-    ];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flag {
+    Focusable,
+    Modal,
+}
 
-    pub fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "click" => Self::Click,
-            "press" => Self::Press,
-            "release" => Self::Release,
-            "enter" => Self::Enter,
-            "leave" => Self::Leave,
-            "drag" => Self::Drag,
-            "focus" => Self::Focus,
-            "blur" => Self::Blur,
-            "key" => Self::Key,
-            "input" => Self::Input,
-            "submit" => Self::Submit,
-            "dismiss" => Self::Dismiss,
-            "ended" => Self::Ended,
-            "error" => Self::Error,
-            "message" => Self::Message,
-            _ => return None,
-        })
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Behavior {
+    Binding(Binding),
+    Flag(Flag),
+    Seed,
+}
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Click => "click",
-            Self::Press => "press",
-            Self::Release => "release",
-            Self::Enter => "enter",
-            Self::Leave => "leave",
-            Self::Drag => "drag",
-            Self::Focus => "focus",
-            Self::Blur => "blur",
-            Self::Key => "key",
-            Self::Input => "input",
-            Self::Submit => "submit",
-            Self::Dismiss => "dismiss",
-            Self::Ended => "ended",
-            Self::Error => "error",
-            Self::Message => "message",
+#[derive(Clone, Copy, Debug)]
+pub struct PropSpec {
+    pub key: Prop,
+    pub name: &'static str,
+    pub ty: ValueType,
+    pub behavior: Behavior,
+}
+
+macro_rules! props {
+    ($(($key:ident, $name:literal, $ty:expr, $behavior:expr)),* $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Prop {
+            $($key),*
         }
-    }
+
+        pub static PROPS: &[PropSpec] = &[
+            $(PropSpec { key: Prop::$key, name: $name, ty: $ty, behavior: $behavior }),*
+        ];
+
+        impl Prop {
+            pub const ALL: &'static [Self] = &[$(Self::$key),*];
+
+            pub fn spec(self) -> &'static PropSpec {
+                &PROPS[self as usize]
+            }
+
+            pub fn name(self) -> &'static str {
+                self.spec().name
+            }
+
+            pub fn ty(self) -> ValueType {
+                self.spec().ty
+            }
+
+            pub fn behavior(self) -> Behavior {
+                self.spec().behavior
+            }
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                PROPS.iter().find(|spec| spec.name == name).map(|spec| spec.key)
+            }
+        }
+    };
+}
+
+props! {
+    (Checked, "checked", ValueType::Bool, Behavior::Binding(Binding::Checked)),
+    (Selected, "selected", ValueType::Bool, Behavior::Binding(Binding::Selected)),
+    (Disabled, "disabled", ValueType::Bool, Behavior::Binding(Binding::Disabled)),
+    (Visible, "visible", ValueType::Bool, Behavior::Binding(Binding::Visible)),
+    (Class, "class", ValueType::String, Behavior::Binding(Binding::Class)),
+    (X, "x", ValueType::Number, Behavior::Binding(Binding::OffsetX)),
+    (Y, "y", ValueType::Number, Behavior::Binding(Binding::OffsetY)),
+    (Focusable, "focusable", ValueType::Bool, Behavior::Flag(Flag::Focusable)),
+    (Multiline, "multiline", ValueType::Bool, Behavior::Seed),
+    (Modal, "modal", ValueType::Bool, Behavior::Flag(Flag::Modal)),
+    (Source, "source", ValueType::String, Behavior::Seed),
+    (Playing, "playing", ValueType::Bool, Behavior::Seed),
+    (Animated, "animated", ValueType::Bool, Behavior::Seed),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct EventSpec {
+    pub key: Event,
+    pub name: &'static str,
+    pub params: &'static [ValueType],
+}
+
+macro_rules! events {
+    ($(($key:ident, $name:literal, $params:expr)),* $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Event {
+            $($key),*
+        }
+
+        pub static EVENTS: &[EventSpec] = &[
+            $(EventSpec { key: Event::$key, name: $name, params: $params }),*
+        ];
+
+        impl Event {
+            pub const ALL: &'static [Self] = &[$(Self::$key),*];
+
+            pub fn spec(self) -> &'static EventSpec {
+                &EVENTS[self as usize]
+            }
+
+            pub fn name(self) -> &'static str {
+                self.spec().name
+            }
+
+            pub fn params(self) -> &'static [ValueType] {
+                self.spec().params
+            }
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                EVENTS.iter().find(|spec| spec.name == name).map(|spec| spec.key)
+            }
+        }
+    };
+}
+
+events! {
+    (Click, "click", &[]),
+    (Press, "press", &[]),
+    (Release, "release", &[]),
+    (Enter, "enter", &[]),
+    (Leave, "leave", &[]),
+    (Drag, "drag", &[]),
+    (Focus, "focus", &[]),
+    (Blur, "blur", &[]),
+    (Key, "key", &[ValueType::Object]),
+    (Input, "input", &[ValueType::Object]),
+    (Submit, "submit", &[]),
+    (Dismiss, "dismiss", &[]),
+    (Ended, "ended", &[]),
+    (Error, "error", &[ValueType::String]),
+    (Message, "message", &[ValueType::String]),
 }
 
 const COMMON_PROPS: &[Prop] = &[
@@ -283,9 +293,11 @@ mod tests {
             assert_eq!(Widget::from_name(widget.name()), Some(*widget));
         }
         for prop in Prop::ALL {
+            assert_eq!(prop.spec().key, *prop);
             assert_eq!(Prop::from_name(prop.name()), Some(*prop));
         }
         for event in Event::ALL {
+            assert_eq!(event.spec().key, *event);
             assert_eq!(Event::from_name(event.name()), Some(*event));
         }
     }

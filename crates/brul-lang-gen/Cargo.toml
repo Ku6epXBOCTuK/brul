@@ -8,6 +8,7 @@ workspace = true
 
 [dependencies]
 brul-lang-schema = { workspace = true }
+brul-widget-schema = { workspace = true }
 prettyplease = { workspace = true }
 proc-macro2 = { workspace = true }
 quote = { workspace = true }

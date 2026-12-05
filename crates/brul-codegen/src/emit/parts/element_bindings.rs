@@ -4,11 +4,11 @@ use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Element};
 use brul_syntax::style::EffectRule;
 use brul_syntax::types::Type;
-use brul_widget_schema::Prop;
+use brul_widget_schema::{Behavior, Binding, Prop};
 
 use crate::capability::CapabilitySpec;
 use crate::error_at;
-use crate::schema::{BindingTargetKind, BuiltinProp};
+use crate::schema::BuiltinBinding;
 use crate::window::AttachParam;
 
 use super::CodegenContext;
@@ -230,7 +230,7 @@ pub(super) struct PropArg<'a> {
 
 pub(super) fn class_value(element: &Element) -> Option<&Expr> {
     element.args.iter().find_map(|arg| match arg {
-        Arg::Named { name, value } if name == "class" => Some(value),
+        Arg::Named { name, value } if Prop::from_name(name) == Some(Prop::Class) => Some(value),
         _ => None,
     })
 }
@@ -244,7 +244,7 @@ pub(super) fn collect_props<'a>(
         let Arg::Named { name, value } = arg else {
             continue;
         };
-        if name == "class" {
+        if Prop::from_name(name) == Some(Prop::Class) {
             continue;
         }
         if props
@@ -294,26 +294,24 @@ pub(super) fn parameters(
         let Some(catalog) = Prop::from_name(prop.name) else {
             continue;
         };
-        let Some(target) = catalog.binding() else {
-            continue;
+        let binding = match catalog.behavior() {
+            Behavior::Binding(binding) => binding,
+            Behavior::Flag(_) | Behavior::Seed => continue,
         };
-        match target {
-            BindingTargetKind::Class => {
+        match binding {
+            Binding::Class => {
                 class = Some(prop.value);
                 continue;
             }
-            BindingTargetKind::Offset => {
-                match catalog {
-                    Prop::X => x = Some(prop.value),
-                    Prop::Y => y = Some(prop.value),
-                    _ => continue,
-                }
+            Binding::OffsetX => {
+                x = Some(prop.value);
                 continue;
             }
-            BindingTargetKind::Checked
-            | BindingTargetKind::Selected
-            | BindingTargetKind::Disabled
-            | BindingTargetKind::Visible => {}
+            Binding::OffsetY => {
+                y = Some(prop.value);
+                continue;
+            }
+            Binding::Checked | Binding::Selected | Binding::Disabled | Binding::Visible => {}
         }
         let closure = expression::typed_closure(
             prop.value,
@@ -324,7 +322,7 @@ pub(super) fn parameters(
         )?;
         out.line(format_args!(
             "bindings.push(brul::Binding::new(component, {name}.id(), {}({closure})));",
-            target.as_str()
+            binding.target_code()
         ));
     }
     if x.is_some() || y.is_some() {

@@ -9,7 +9,7 @@ use brul_widget_schema::{Prop, Widget};
 use syn::{FnArg, ItemFn, Pat};
 
 use crate::error_at;
-use crate::schema::{BuiltinEvent, BuiltinProp};
+use crate::schema::BuiltinType;
 
 #[derive(Clone, Debug)]
 pub struct CapabilityProp {
@@ -95,7 +95,7 @@ pub(crate) fn builtins() -> CapabilityTable {
             .iter()
             .map(|prop| CapabilityProp {
                 name: prop.name().to_owned(),
-                ty: prop.ty(),
+                ty: prop.ty().syntax(),
                 default: default(widget, *prop),
             })
             .collect();
@@ -104,7 +104,12 @@ pub(crate) fn builtins() -> CapabilityTable {
             .iter()
             .map(|event| CapabilityEvent {
                 name: event.name().to_owned(),
-                params: event.params(),
+                params: event
+                    .params()
+                    .iter()
+                    .copied()
+                    .map(BuiltinType::syntax)
+                    .collect(),
             })
             .collect();
         let name = widget.name().to_owned();
@@ -301,11 +306,19 @@ mod tests {
             assert_eq!(spec.events().len(), widget.events().len());
             for (built, expected) in spec.props().iter().zip(widget.props()) {
                 assert_eq!(built.name, expected.name());
-                assert_eq!(built.ty, expected.ty());
+                assert_eq!(built.ty, expected.ty().syntax());
             }
             for (built, expected) in spec.events().iter().zip(widget.events()) {
                 assert_eq!(built.name, expected.name());
-                assert_eq!(built.params, expected.params());
+                assert_eq!(
+                    built.params,
+                    expected
+                        .params()
+                        .iter()
+                        .copied()
+                        .map(BuiltinType::syntax)
+                        .collect::<Vec<_>>()
+                );
             }
             assert_eq!(
                 matches!(spec, CapabilitySpec::View { .. }),

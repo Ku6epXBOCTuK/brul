@@ -3,11 +3,11 @@ use brul_syntax::ast::{ExprKind, Position};
 use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Element, PropType};
 use brul_syntax::script::Program;
-use brul_widget_schema::{Event as CatalogEvent, Prop as CatalogProp};
+use brul_widget_schema::{Behavior, Event as CatalogEvent, Flag, Prop as CatalogProp};
 
 use crate::capability::CapabilitySpec;
 use crate::error_at;
-use crate::schema::{BuiltinEvent, BuiltinProp, Flag};
+use crate::schema::BuiltinEvent;
 use crate::window::HandlerArg;
 
 pub(crate) struct HandlerSpec {
@@ -42,7 +42,7 @@ pub(super) fn element(
     for arg in &element.args {
         if let Arg::Named { name, value } = arg
             && let Some(prop) = CatalogProp::from_name(name)
-            && let Some(flag) = prop.flag()
+            && let Behavior::Flag(flag) = prop.behavior()
         {
             let ExprKind::Bool(enabled) = value.kind else {
                 return Err(error_at(

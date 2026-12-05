@@ -5,7 +5,8 @@
       "**/*.md",
       "!docs/lang/style_properties.md",
       "!docs/lang/builtins.md",
-      "!docs/lang/types.md"
+      "!docs/lang/types.md",
+      "!docs/lang/widget-catalog.md"
     ]
   },
   "formatter": {

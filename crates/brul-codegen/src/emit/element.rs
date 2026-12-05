@@ -4,10 +4,10 @@ use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Block, BlockItem, Element, Widget};
 use brul_syntax::style::EffectRule;
 use brul_syntax::types::Type;
+use brul_widget_schema::{Flag, Prop};
 
 use crate::capability::CapabilitySpec;
 use crate::error_at;
-use crate::schema::Flag;
 use crate::styles;
 
 use super::Emit;
@@ -44,7 +44,8 @@ pub(super) fn widget(
         && element.args.iter().any(|arg| {
             matches!(
                 arg,
-                Arg::Named { name, .. } if name == "x" || name == "y"
+                Arg::Named { name, .. }
+                    if Prop::from_name(name).is_some_and(|prop| prop == Prop::X || prop == Prop::Y)
             )
         })
     {
