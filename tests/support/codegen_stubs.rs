@@ -106,3 +106,34 @@ attachment!(
     __brul_attach_keyboard_raw_event,
     __brul_attach_keyboard_cleanup,
 );
+
+pub fn state_probe_apply(
+    ctx: &brul::CapabilityContext,
+    params: &[brul::Dyn],
+) -> Result<(), brul::ViewError> {
+    let amount = params.first().expect("amount param").as_number()? as i32;
+    ctx.set_state::<i32>(amount);
+    Ok(())
+}
+
+fn state_probe_event(_ctx: &brul::CapabilityContext, _event: &brul::UiEvent) -> brul::Dispatch {
+    brul::Dispatch::CONTINUE
+}
+
+fn state_probe_raw_event(
+    _ctx: &brul::CapabilityContext,
+    _event: &brul::RawUiEvent,
+) -> brul::Dispatch {
+    brul::Dispatch::CONTINUE
+}
+
+fn state_probe_cleanup(_ctx: &brul::CapabilityContext) {}
+
+pub const __BRUL_ATTACH_STATE_PROBE: brul::Attachment = brul::Attachment {
+    events: brul::EventSet::empty(),
+    raw_events: brul::RawEventSet::empty(),
+    apply: state_probe_apply,
+    event: state_probe_event,
+    raw_event: state_probe_raw_event,
+    cleanup: state_probe_cleanup,
+};

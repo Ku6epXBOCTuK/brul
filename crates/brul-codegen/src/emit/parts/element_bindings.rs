@@ -113,11 +113,7 @@ pub(super) fn attachment_bindings(
         } = arg
         {
             let path = child(&element.name, &format!("attach:{name}"));
-            let id = context
-                .state_ids
-                .borrow_mut()
-                .register(context.base, &path)
-                .map_err(|error| error_at(*position, error))?;
+            let id = context.state_ids.borrow_mut().allocate(context.base, &path);
             let params: Vec<AttachParam> = params
                 .iter()
                 .map(|(name, value)| AttachParam {

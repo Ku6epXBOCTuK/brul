@@ -153,8 +153,7 @@ pub(super) fn registered_widget(
         .context
         .state_ids
         .borrow_mut()
-        .register(emit.context.base, &path)
-        .map_err(|error| error_at(element.position, error))?;
+        .allocate(emit.context.base, &path);
     let element_classes = classes(element);
     let class_indices = element_classes
         .iter()

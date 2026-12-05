@@ -1,0 +1,12 @@
+<use>
+    @attach state_probe from "src/state_probe.rs";
+</use>
+
+<markup>
+window TwoCanvases (title: "two canvases") {
+    Container {
+        Canvas (use: state_probe(amount: 1.0))
+        Canvas (use: state_probe(amount: 2.0))
+    }
+}
+</markup>

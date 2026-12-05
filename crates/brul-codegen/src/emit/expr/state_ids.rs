@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StateKey {
@@ -14,18 +14,25 @@ impl StateKey {
 
 #[derive(Default)]
 pub(crate) struct StateIds {
-    seen: HashSet<(String, String)>,
+    occurrences: HashMap<(String, String), usize>,
 }
 
 impl StateIds {
-    pub(crate) fn register(&mut self, module: &str, path: &str) -> Result<StateKey, String> {
-        if !self.seen.insert((module.to_owned(), path.to_owned())) {
-            return Err(format!("duplicate state key '{module}/{path}'"));
-        }
-        Ok(StateKey {
+    pub(crate) fn allocate(&mut self, module: &str, path: &str) -> StateKey {
+        let count = self
+            .occurrences
+            .entry((module.to_owned(), path.to_owned()))
+            .or_insert(0);
+        let allocated = if *count == 0 {
+            path.to_owned()
+        } else {
+            child(path, &count.to_string())
+        };
+        *count += 1;
+        StateKey {
             module: module.to_owned(),
-            path: path.to_owned(),
-        })
+            path: allocated,
+        }
     }
 }
 
@@ -78,13 +85,18 @@ mod tests {
     }
 
     #[test]
-    fn a_duplicate_key_is_rejected() {
+    fn repeated_paths_get_distinct_keys_and_the_first_keeps_its_path() {
         let mut ids = StateIds::default();
-        ids.register("module", "Widget/attach:editor")
-            .expect("first");
+        let first = ids.allocate("module", "Canvas/view");
+        let second = ids.allocate("module", "Canvas/view");
+        let third = ids.allocate("module", "Canvas/view");
+
         assert_eq!(
-            ids.register("module", "Widget/attach:editor"),
-            Err("duplicate state key 'module/Widget/attach:editor'".to_owned())
+            first.literal(),
+            "brul::StateId::source(\"module\", \"Canvas/view\")"
         );
+        assert_ne!(first.literal(), second.literal());
+        assert_ne!(second.literal(), third.literal());
+        assert_eq!(ids.allocate("other", "Canvas/view").path, "Canvas/view");
     }
 }

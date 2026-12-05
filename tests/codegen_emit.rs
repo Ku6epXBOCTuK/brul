@@ -249,6 +249,27 @@ fn run_case<C: Case>(name: &str) {
     }
 }
 
+fn apply_hook(services: &Services, tree: &Rc<RefCell<WidgetTree>>, hooks: &brul::Hooks) {
+    let context = brul::CapabilityContext::new(
+        services.clone(),
+        Rc::clone(tree),
+        hooks.target,
+        hooks.state,
+        Rc::clone(&hooks.component),
+        None,
+        brul::EventQueue::default(),
+    );
+    brul::apply_capability(&context, &hooks.params, hooks.apply).expect("apply attach");
+}
+
+fn attach_value(services: &Services, id: brul::StateId) -> Option<i32> {
+    services
+        .states
+        .borrow()
+        .get_cloned::<RefCell<i32>>(id)
+        .map(|value| *value.borrow())
+}
+
 // NOTE: generated fixtures are compiled as-is; their lint debt belongs to codegen.
 macro_rules! codegen_case {
     ($name:ident, window) => {
@@ -349,6 +370,32 @@ macro_rules! syntax_case {
 }
 
 include!(concat!(env!("OUT_DIR"), "/codegen_cases.rs"));
+
+#[test]
+fn two_canvases_keep_separate_attach_state() {
+    type Apply = fn(&brul::CapabilityContext, &[brul::Dyn]) -> Result<(), brul::ViewError>;
+    type C = emits_two_canvas_widgets_with_separate_attach_state::Case;
+    let component = component(C::names(), C::script(), None);
+    let services = Services::default();
+    let mut build = Build::new(services.clone());
+    let built = C::view()(None, &mut build, &component).expect("two canvases view");
+    let tree = Rc::new(RefCell::new(WidgetTree::new(built.widget)));
+    let capabilities = build.finish().capabilities;
+    let probes: Vec<_> = capabilities
+        .iter()
+        .filter(|hooks| std::ptr::fn_addr_eq(hooks.apply, state_probe_apply as Apply))
+        .collect();
+    assert_eq!(probes.len(), 2, "one attach per canvas");
+    assert_ne!(probes[0].state, probes[1].state);
+
+    apply_hook(&services, &tree, probes[0]);
+    assert_eq!(attach_value(&services, probes[0].state), Some(1));
+    assert_eq!(attach_value(&services, probes[1].state), None);
+
+    apply_hook(&services, &tree, probes[1]);
+    assert_eq!(attach_value(&services, probes[0].state), Some(1));
+    assert_eq!(attach_value(&services, probes[1].state), Some(2));
+}
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/brul-codegen/tests/fixtures/codegen")

@@ -305,12 +305,9 @@ fn module_at(
             .iter()
             .map(|attach| {
                 let path = format!("attach:{}", attach.name);
-                state_ids
-                    .borrow_mut()
-                    .register(&view.base, &path)
-                    .map_err(|error| error_at(view.declaration.position, error))
+                state_ids.borrow_mut().allocate(&view.base, &path)
             })
-            .collect::<Result<Vec<StateKey>, Error>>()?;
+            .collect::<Vec<StateKey>>();
         let types = prop_types(&view.declaration.members);
         head.push('\n');
         head.push_str(HEADER);
