@@ -1,30 +1,30 @@
 # custom_text_input
 
-Пример `CustomTextInput` на `.brul` + `#[brul::attach]`: приложение меняет
-политику ввода, не трогая ядро BRUL.
+A `.brul` component with a Rust attach. The example changes display and key
+handling without changing the BRUL engine.
 
-## Запуск
+## Run
 
 ```sh
 cargo run -p custom_text_input
 ```
 
-## Что внутри
+## Files
 
-| Файл                    | Что делает                                                                   |
-| ----------------------- | ---------------------------------------------------------------------------- |
-| `src/window.brul`       | окно: состояние приложения, кнопки режимов, вывод сырого значения и каретки  |
-| `src/custom_input.brul` | компонент `CustomTextInput`: пропсы `value`/`mode`, события `input`/`escape` |
-| `src/main.rs`           | политики `masked_editor` и `custom_keys`, запуск и тесты                     |
-| `build.rs`              | `brul::build::app("src/window.brul")`                                        |
+| File                    | Purpose                                                              |
+| ----------------------- | -------------------------------------------------------------------- |
+| `src/window.brul`       | window state, mode buttons, raw value, kit `TextInput` field         |
+| `src/custom_input.brul` | `CustomTextInput` component: `value` and `mode` props, `input` event |
+| `src/main.rs`           | `custom_keys` attach, mode helpers, launcher                         |
+| `build.rs`              | `brul::build::app("src/window.brul")`                                |
 
-`masked_editor` держит сырой текст в состоянии capability и сам записывает в
-буфер только результат: маску, обратный порядок или хеш. Сырое значение уходит в
-состояние приложения через `Event::input`, каретка переводится между raw и
-display в символах. `custom_keys` на том же фокусируемом элементе перехватывает
-`Tab` и `Escape`, подменяя window-политику `keyboard`.
+`CustomTextInput` uses a focusable `Canvas`. The `canvas_editor` attach owns the
+edit buffer and draws text, caret, selection, and preedit. `mode` selects the
+display: `mask`, `reverse`, `digest`, or `pin`. The app receives the raw value
+through `on input`. `custom_keys` catches `Tab` and `Escape` on the same
+focusable element. The window also shows the default `TextInput` from the kit.
 
-## Тесты
+## Tests
 
 ```sh
 cargo test -p custom_text_input

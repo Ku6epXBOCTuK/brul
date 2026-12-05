@@ -10,14 +10,14 @@
 </script>
 
 <use>
-    import Input from "brul:input";
+    import TextInput from "brul:input";
 </use>
 
 <markup>
 window Demo (title: "demo") {
     Container {
-        Input (value: draft, on input: edited, on key: pressed) { }
-        Input { }
+        TextInput (value: draft, on input: edited, on key: pressed) { }
+        TextInput { }
     }
 }
 </markup>

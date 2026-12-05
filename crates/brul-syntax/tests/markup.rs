@@ -98,7 +98,7 @@ fn element_args_parse_handlers_and_expressions() {
 #[test]
 fn element_args_parse_attachments_with_params() {
     let source = r#"component Editor {
-        TextInput (field, use: editor(value: draft, multiline: true)) { draft }
+        Canvas (field, use: editor(value: draft, multiline: true))
     }"#;
     let file = parse_file(source).unwrap();
     let Member::Element(element) = &file.declaration.as_ref().unwrap().members[0] else {
@@ -117,7 +117,7 @@ fn element_args_parse_attachments_with_params() {
 
 #[test]
 fn attachment_without_params_parses() {
-    let file = parse_file("window Demo (root) { TextInput (use: editor) { draft } }").unwrap();
+    let file = parse_file("window Demo (root) { Canvas (use: editor) }").unwrap();
     let declaration = file.declaration.as_ref().unwrap();
     let Member::Element(element) = &declaration.members[0] else {
         panic!("element");
@@ -130,9 +130,7 @@ fn attachment_without_params_parses() {
 
 #[test]
 fn a_malformed_attachment_is_rejected() {
-    assert!(
-        parse_file("window Demo (root) { TextInput (use: editor(a: 1 b: 2)) { draft } }").is_err()
-    );
+    assert!(parse_file("window Demo (root) { Canvas (use: editor(a: 1 b: 2)) }").is_err());
 }
 
 #[test]

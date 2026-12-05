@@ -1,0 +1,13 @@
+<script>
+    let draft: String = "";
+</script>
+
+<use>
+    import TextInput from "brul:input";
+</use>
+
+<markup>
+window Demo (title: "demo") {
+    TextInput (value: draft, on input: 42) { }
+}
+</markup>

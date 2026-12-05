@@ -6,14 +6,29 @@
     function typed(ev: Object): Void {
         key(ev);
     }
+
+    function submitted(): Void {
+        submit();
+    }
 </script>
 
 <markup>
-    component Input {
+    component TextInput {
         prop value: String = "";
+        prop mode: String = "plain";
         event input(ev: Object);
         event key(ev: Object);
+        event submit();
 
-        TextInput (input-field, on input: changed, on key: typed) { value }
+        Canvas (
+            input-field,
+            field,
+            brul-input,
+            focusable: true,
+            use: canvas_editor(value: value, mode: mode),
+            on input: changed,
+            on key: typed,
+            on submit: submitted
+        )
     }
 </markup>

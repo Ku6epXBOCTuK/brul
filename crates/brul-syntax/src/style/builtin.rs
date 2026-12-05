@@ -25,7 +25,7 @@ mod tests {
 
     #[test]
     fn bindings_are_parsed_once() {
-        let source = "@apply TextInput brul-input;\n@apply on drag brul-draggable;\n.brul-input { cursor: text; }\n.brul-draggable { cursor: grab; }";
+        let source = "@apply Canvas brul-input;\n@apply on drag brul-draggable;\n.brul-input { cursor: text; }\n.brul-draggable { cursor: grab; }";
         let parsed = parse_builtin(source, &[]).unwrap();
         assert_eq!(parsed.bindings.len(), 2);
     }

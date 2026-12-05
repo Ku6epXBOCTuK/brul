@@ -30,6 +30,7 @@
     import Tooltip from "brul:tooltip";
     import Checkbox from "brul:checkbox";
     import Dialog from "brul:dialog";
+    import TextInput from "brul:input";
 </use>
 
 <markup>
@@ -44,7 +45,7 @@ window Demo (title: "demo") {
         Tooltip (text: "tip") { Text { "trigger" } }
         Checkbox (label: "Remember") { }
         Dialog (open: shown, title: "Edit") {
-            TextInput (name) { draft }
+            TextInput (value: draft) { }
         }
     }
 }

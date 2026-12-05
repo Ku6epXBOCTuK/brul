@@ -86,6 +86,10 @@ mod tests {
         ] {
             state.declare(name, value, false).expect("seed");
         }
+        let Some(brul::Script::Typed { init, .. }) = generated::script() else {
+            panic!("typed script expected");
+        };
+        init(&mut state).expect("script init");
         drop(state);
 
         let mut build = brul::Build::new(brul::Services::default());

@@ -6,6 +6,10 @@
     }
 </script>
 
+<use>
+    import TextInput from "brul:input";
+</use>
+
 <markup>
     window Aurora (
         title: "aurora",
@@ -17,7 +21,7 @@
             Container (pane) { Text (caption) { "Aurora" } }
             Container (second) { Text (second-caption) { "Plain" } }
             Container (third) { }
-            TextInput (phase-field, on input: setPhase) { "" }
+            TextInput (value: "", on input: setPhase) { }
         }
     }
 </markup>
@@ -49,7 +53,7 @@
     }
     .second { background: theme.surface; border-radius: 12px; }
     .third { background: theme.surface; border-radius: 12px; }
-    .phase-field {
+    .field {
         background: theme.surface;
         color: theme.text;
         font-size: 18px;

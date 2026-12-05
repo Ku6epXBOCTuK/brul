@@ -306,13 +306,10 @@ fn malformed_grid_areas_are_rejected() {
 
 #[test]
 fn bindings_are_declared_next_to_their_rules() {
-    let source = "@apply TextInput brul-input;\n@apply on drag brul-draggable;\n.brul-input { cursor: text; }\n.brul-draggable { cursor: grab; }";
+    let source = "@apply Canvas brul-input;\n@apply on drag brul-draggable;\n.brul-input { cursor: text; }\n.brul-draggable { cursor: grab; }";
     let builtin = parse_builtin(source, &[]).unwrap();
     assert_eq!(builtin.bindings.len(), 2);
-    assert_eq!(
-        builtin.bindings[0].target,
-        Target::Element("TextInput".into())
-    );
+    assert_eq!(builtin.bindings[0].target, Target::Element("Canvas".into()));
     assert_eq!(builtin.bindings[0].class, "brul-input");
     assert_eq!(builtin.bindings[1].target, Target::Event("drag".into()));
     assert_eq!(builtin.bindings[1].class, "brul-draggable");
@@ -322,14 +319,14 @@ fn bindings_are_declared_next_to_their_rules() {
 #[test]
 fn builtin_rules_use_the_root_palette() {
     let palette = parse_file("theme dark { accent: #fff; }").unwrap().themes;
-    let source = "@apply TextInput brul-input;\n.brul-input { color: theme.accent; }";
+    let source = "@apply Canvas brul-input;\n.brul-input { color: theme.accent; }";
     let builtin = parse_builtin(source, &palette).unwrap();
     assert_eq!(builtin.stylesheet.themes, palette);
 }
 
 #[test]
 fn a_binding_needs_a_declared_class() {
-    let source = "@apply TextInput brul-missing;";
+    let source = "@apply Canvas brul-missing;";
     let error = parse_builtin(source, &[]).unwrap_err();
     assert_eq!(
         error.message(),
@@ -339,7 +336,8 @@ fn a_binding_needs_a_declared_class() {
 
 #[test]
 fn a_binding_target_cannot_repeat() {
-    let source = "@apply TextInput brul-input;\n@apply TextInput brul-other;\n.brul-input { }\n.brul-other { }";
+    let source =
+        "@apply Canvas brul-input;\n@apply Canvas brul-other;\n.brul-input { }\n.brul-other { }";
     let error = parse_builtin(source, &[]).unwrap_err();
     assert!(error.message().contains("duplicate binding"));
 }
@@ -352,7 +350,7 @@ fn a_reserved_class_cannot_be_declared_by_the_user() {
 
 #[test]
 fn bindings_are_only_allowed_in_the_builtin_stylesheet() {
-    let error = parse_file("@apply TextInput brul-input;").unwrap_err();
+    let error = parse_file("@apply Canvas brul-input;").unwrap_err();
     assert_eq!(
         error.message(),
         "bindings are only allowed in the builtin stylesheet"

@@ -4,6 +4,6 @@
 
 <markup>
 window EditorDemo (title: "editor") {
-    TextInput (use: custom_editor(value: draft)) { draft }
+    Canvas (focusable: true, use: custom_editor(value: draft))
 }
 </markup>

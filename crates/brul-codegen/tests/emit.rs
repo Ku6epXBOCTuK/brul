@@ -24,7 +24,7 @@ fn discovers_capabilities_for_explicit_generation() {
     let input = dir.join("input.brul");
     let capabilities = Capabilities::discover(&dir).expect("capabilities");
     assert!(capabilities.commands.is_empty());
-    assert!(capabilities.specs.contains_key("editor"));
+    assert!(capabilities.specs.contains_key("canvas_editor"));
     assert!(capabilities.specs.contains_key("keyboard"));
     assert!(capabilities.specs.contains_key("pointer"));
     assert!(capabilities.specs.contains_key("scroll"));
@@ -81,7 +81,7 @@ errors! {
     rejects_a_focusable_that_is_not_a_literal,
     rejects_an_unknown_attachment,
     rejects_a_handler_that_ignores_the_event_arguments,
-    rejects_a_multiline_that_is_not_a_literal,
+    rejects_a_non_function_input_handler,
     rejects_a_slot_outside_a_component,
     rejects_a_window_handler_that_ignores_the_key,
     rejects_a_window_used_as_a_component,

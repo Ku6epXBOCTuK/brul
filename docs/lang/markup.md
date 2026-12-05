@@ -52,9 +52,9 @@ parameters. Parentheses hold only behavior and data.
 {{#include markup.ebnf}}
 ```
 
-The exception is **leaf widgets** (`Text`, `TextInput`, and `Image` in MVP).
-Their block holds one expression, that is content, not a list of children. The
-rule is semantic, not syntactic. The parser knows the widget class.
+The exception is **leaf widgets** (`Text` and `Image` in MVP). Their block holds
+one expression, that is content, not a list of children. The rule is semantic,
+not syntactic. The parser knows the widget class.
 
 ```brul
 Text (text-main) { name }
@@ -124,9 +124,9 @@ Built-in events:
   `ctrl`, `shift`, `alt`, `meta`, and `target` fields. Script is called only at
   the event target. There is no `Widget → Window` chain for `on ...`.
   Capabilities are walked from the target widget through its ancestors to the
-  window. There is no `text_unchanged` field. If `Backspace` or `Delete` does
-  not change the text, `editor` sends a raw `KeyNoop`. That reaches the `Key`
-  subscription and becomes an ordinary `key` without a special field.
+  window. There is no `text_unchanged` field. If an input attach does not change
+  the text on `Backspace` or `Delete`, it sends a raw `KeyNoop`. That reaches
+  the `Key` subscription and becomes an ordinary `key` without a special field.
 - `on close: fn` on a window handles a close request from the window system: the
   close button or `Alt+F4`. Without a handler the window closes by default. With
   a handler it stays open until script calls `exit()` or `closeWindow()`. A
@@ -156,24 +156,24 @@ markup order. It wraps to the first and last item. It stops the chain, so
 expression. The list of focusable elements is known at compile time. A hidden or
 `disabled` element does not enter the list. On `Enter` or Space at a focused
 non-input element, the `keyboard` policy sends `click` to the element and to
-each ancestor on the path to the root. In `TextInput` this branch excludes
-typing. On `Enter`, `editor` sends `submit` in a single-line field and inserts
-`\n` in a multi-line field. Space inserts a space. No `click` is sent.
+each ancestor on the path to the root. The `TextInput` kit component uses
+`canvas_editor`. It consumes typing keys, sends `submit` on `Enter`, and does
+not send `click`.
 
 ### Code on an element: `use:`
 
 `use: name(a: expr, ...)` attaches a Rust function to an element. Parameters are
 script expressions, as for props. The function can be on an Element or on a
 component. The name is looked up in the `#[brul::attach]` registry of
-application sources and among the built-in policies `editor`, `keyboard`,
-`pointer`, and `scroll`.
+application sources and among the built-in policies `keyboard`, `pointer`, and
+`scroll`.
 
-All four attach to each window implicitly in that order. A `use:` with the same
+All three attach to each window implicitly in that order. A `use:` with the same
 name replaces only the built-in policy with that name. Window is last in the
 event chain. A user attach on an element therefore runs earlier.
 
 ```brul
-TextInput (use: custom_editor(value: draft, multiline: true)) { draft }
+Canvas (focusable: true, use: custom_editor(value: draft))
 ```
 
 ```rust,ignore
@@ -183,10 +183,10 @@ fn custom_editor(ctx: &brul::CapabilityContext, value: String, multiline: bool)
     -> Result<EditorState, brul::ViewError> { /* состояние */ }
 ```
 
-A full example of policy replacement is `examples/custom_text_input`. Raw text
-lives in capability state. Only display reaches the widget buffer. The caret is
-translated between them in characters. A separate use function on the focusable
-element catches `Tab` and `Escape`.
+A full example of a custom input is `examples/custom_text_input`. Raw text lives
+in attach state. A painter in the same attach draws the display text, caret, and
+selection on a `Canvas`. A separate use function on the focusable element
+catches `Tab` and `Escape`.
 
 `#[brul::attach]` and `#[brul::widget]` register capabilities. The first brings
 hooks. The second brings a view. Both go through `Build::capability(...)`. A
@@ -228,68 +228,51 @@ is removed.
 
 ### Input field
 
-`TextInput` is a leaf widget. Its block holds one expression, the initial value.
+`TextInput` is a kit component. Import it before use; markup has no input
+widget.
 
 ```brul
-TextInput (field) { draft }
+<use>
+    import TextInput from "brul:input";
+</use>
+
+<markup>
+window Demo (title: "demo") {
+    TextInput (value: draft, on input: edited, on submit: submitted) { }
+}
+</markup>
 ```
 
-The field value is application state. The expression sets it at build time and
-on change. `on input` returns the new value. The caret, selection, preedit, and
-scroll are interactive state of the leaf widget. Script does not hold them. An
-external write replaces the buffer and moves the caret to the bounds of the new
-text.
+The component has the props `value: String` and `mode: String`. `value` is the
+text. `mode` selects the display: `plain`, `mask`, `reverse`, `digest`, or
+`pin`. The component has the events `input(ev: Object)`, `key(ev: Object)`, and
+`submit()`. A component call does not accept style classes. The root element has
+the class `field`. You can style that class in `<style>`.
 
-The field is focusable by default. It receives the built-in class `.brul-input`
-with a `text` cursor. The binding is declared in `builtin/widgets.brul`. You can
-override the class in `<style>`.
-
-The built-in `editor` policy implements key reactions, selection, clipboard, and
-IME. It edits the buffer through `with_edit` and sends `input`, `submit`, and
-`copy` to script. You can attach a custom policy through `use:`.
+The component root is a focusable `Canvas`. The `canvas_editor` attach owns the
+buffer, caret, selection, and preedit. It paints them through
+`PaintCtx::layout`. Script holds only `value`. An external write replaces the
+buffer. The caret moves to the end of the new text.
 
 - `on input: fn(ev)` reports changed text. `ev.value` is the new string.
-  `ev.caret` is the caret position in UTF-8 bytes. The `editor` policy emits
-  `input` and `submit`. The widget core holds only the buffer, caret, selection,
-  and preedit.
-- `on key: fn(ev)` delivers an ordinary key with the same field set as on an
-  element. If `Backspace` or `Delete` does not change the text, `editor` sends a
-  raw `KeyNoop`. That reaches the `Key` subscription and becomes an ordinary
-  `key` without a special field. The component can then handle the key itself,
-  for example to remove the last tag.
-- `on submit: fn` reports `Enter` in a single-line field.
-- The editor passes `Escape` and `Tab` through. On `Escape`, `keyboard` sends
-  `dismiss` to a modal layer and stops the chain. Otherwise the key becomes
-  `on key` at the same target. `Tab` changes focus and does not reach `on key`.
-  The editor handles `ArrowUp` and `ArrowDown` only in a multi-line field. In a
-  single-line field they arrive as `on key` on the field. `Ctrl+Enter` is not
-  handled by the editor in either mode and also arrives as `on key` on the
-  field. `on submit` is not called.
-
-`multiline: true` makes the field multi-line. Text wraps at field width. `Enter`
-inserts a line break. `ArrowUp` and `ArrowDown` move the caret between lines.
-The field scrolls to keep the caret visible. In a single-line field there is no
-wrap. Long text is cut at the field boundary.
-
-```brul
-TextInput (note, multiline: true) { draft }
-```
-
-`multiline` is a static flag such as `focusable`.
+  `ev.caret` is the caret position in UTF-8 bytes.
+- `on key: fn(ev)` delivers an ordinary key. The event has `key`, `code`,
+  `ctrl`, `shift`, `alt`, and `meta`. `Escape` and `Tab` pass through to the
+  window policies.
+- `on submit: fn` reports `Enter`.
 
 Selection uses `Shift` with arrows, `Home`, `End`, a click, and a mouse drag
-from the caret. `Ctrl+A` selects all text. Selection is highlighted. Typing a
-character, `Backspace`, or `Delete` replaces it. In a multi-line field `Home`
-and `End` go to the start and end of the current line. In a single-line field
-they go to the start and end of all text.
+from the caret. `Ctrl+A` selects all text. Typing, `Backspace`, or `Delete`
+replaces the selection. `Ctrl+C` copies. `Ctrl+X` cuts. `Ctrl+V` pastes from the
+system clipboard. In `plain` mode paste drops line breaks.
 
-`Ctrl+C` copies the selection. `Ctrl+X` cuts it. `Ctrl+V` pastes from the system
-clipboard in place of the selection. Paste into a single-line field drops line
-breaks. Paste into a multi-line field keeps them as `\n`.
+IME preedit is drawn at the caret and underlined. Final text replaces it on
+confirm. The attach registers the caret area through `set_ime_caret_area`.
+`DeleteSurrounding` removes characters around the caret as the IME requests.
 
-IME input is visible at once. The composition appears in the field at the caret
-and is underlined. Final text replaces it on confirm. `DeleteSurrounding`
-removes characters around the caret as the IME requests.
+To change behavior, copy `crates/brul-kit/kit/input.brul` and the
+`canvas_editor` source in `crates/brul-kit/src/render.rs`. A mask, a PIN, a vim
+keymap, or a custom painter needs no engine change.
 
 ### Classes and states
 
@@ -513,7 +496,6 @@ window Demo (title: "demo") {
 | `Container` | container  | universal container: panels, buttons, cards                 |
 | `Layer`     | container  | layer above the window, outside the flow                    |
 | `Text`      | expression | text: color, size, and alignment styles                     |
-| `TextInput` | expression | single-line input field with a caret                        |
 | `Image`     | expression | image: source is a resource or `Image`; tint comes from CSS |
 | `Video`     | expression | frames from a Rust decoder as an external texture           |
 | `WebView`   | expression | native WebView as a child window (Windows only)             |
@@ -523,10 +505,9 @@ window Demo (title: "demo") {
 direction comes from the `flex-direction` style property. It defaults to `row`,
 as in CSS. Gap and padding also come from styles.
 
-`Text`, `TextInput`, and `Image` are leaf widgets. Text and resources do not
-take part in layout. See
-[layout and styles](../dev/architecture.md#layout-and-styles). A container holds
-no raw text.
+`Text` and `Image` are leaf widgets. Text and resources do not take part in
+layout. See [layout and styles](../dev/architecture.md#layout-and-styles). A
+container holds no raw text.
 
 ### Layer
 
@@ -675,10 +656,10 @@ stores the returned `brul::PainterGuard`.
 The painter receives a mutable `PaintCtx`. It exposes `rect()`, `style()`,
 `scale()` and `layout(text, style, max_width)`. `layout()` shapes text through
 the engine shaper and returns `TextLayout` with glyphs, caret positions and
-selection rectangles. A painter can use these helpers to draw a custom text
-input without `TextInput`. It returns `Vec<PaintCommand>`. Commands turn into
-ordinary draw commands with clip and node opacity. When data changes, the attach
-calls `element.invalidate()`.
+selection rectangles. The `TextInput` kit component uses this path. Other custom
+inputs can use it directly. A painter returns `Vec<PaintCommand>`. Commands turn
+into ordinary draw commands with clip and node opacity. When data changes, the
+attach calls `element.invalidate()`.
 
 A custom input that draws its own caret can register an IME area through
 `element.set_ime_caret_area(Option<CaretArea>)`. A focused element with a

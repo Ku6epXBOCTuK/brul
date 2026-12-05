@@ -122,17 +122,17 @@ from the path tip to the root wins. The property is visual. You can change it in
 
 ## Built-in classes
 
-`builtin/widgets.brul` is an ordinary BRUL style table plus binding
-declarations: `@apply TextInput brul-input;` and
-`@apply on drag brul-draggable;`.
+`builtin/widgets.brul` is an ordinary BRUL style table plus binding declaration:
+`@apply on drag brul-draggable;`. The input cursor rule is explicit in the
+`TextInput` kit component.
 
-`@apply` binds a class name to a primitive or an event without selectors. `on`
-separates an event from an element name. The binding and the rules sit in one
-file. You can see which classes apply implicitly.
+`@apply` binds a class name to an event without selectors. `on` separates the
+event from an element name. The binding and the rules sit in one file. You can
+see which classes apply implicitly.
 
 | Class             | When applied           | Value                                    |
 | ----------------- | ---------------------- | ---------------------------------------- |
-| `.brul-input`     | `TextInput`            | `cursor: text`                           |
+| `.brul-input`     | `TextInput` root       | `cursor: text`                           |
 | `.brul-draggable` | element with `on drag` | `cursor: grab`; `grabbing` in `:pressed` |
 
 Rules in the built-in file pass the same parser and the same value and state

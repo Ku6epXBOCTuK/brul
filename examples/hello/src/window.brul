@@ -23,6 +23,7 @@
 
 <use>
     import Button from "brul:button";
+    import TextInput from "brul:input";
     use @palette from "brul:palette";
 </use>
 
@@ -36,7 +37,7 @@
     ) {
         Container (root) {
             Text (title) { "BRUL hello" }
-            TextInput (field, on input: updateName) { name }
+            TextInput (value: name, on input: updateName) { }
             Container (actions) {
                 Button (label: "Say hello", variant: "primary", on clicked: sayHello) { }
                 Button (label: "Clear", on clicked: clearGreeting) { }

@@ -142,7 +142,7 @@ mod tests {
         inject_window_policies(&mut declaration);
         assert_eq!(
             names(&declaration),
-            vec!["editor", "keyboard", "pointer", "scroll", "keys"]
+            vec!["keyboard", "pointer", "scroll", "keys"]
         );
     }
 
@@ -152,9 +152,9 @@ mod tests {
         inject_window_policies(&mut declaration);
         assert_eq!(
             names(&declaration),
-            vec!["editor", "keyboard", "pointer", "scroll", "keys"]
+            vec!["keyboard", "pointer", "scroll", "keys"]
         );
-        let keyboard = declaration.args()[1].clone();
+        let keyboard = declaration.args()[0].clone();
         assert_eq!(keyboard, attach("keyboard", 9));
     }
 }

@@ -1,9 +1,13 @@
 use std::rc::Rc;
 
 use crate::{
-    CapabilityContext, Dispatch, Event, PainterGuard, RawEvent, RawUiEvent, UiEvent, ViewError,
+    CapabilityContext, Dispatch, Event, Object, PainterGuard, RawEvent, RawUiEvent, UiEvent, Value,
+    ViewError,
     editor::{InputChange, InputState, InputView},
-    gui::{CanvasPainter, Color, PaintCommand, PaintCtx, PaintGlyph, PaintRect, TextStyle},
+    gui::{
+        CanvasPainter, Color, KeyModifiers, KeyPress, PaintCommand, PaintCtx, PaintGlyph,
+        PaintRect, TextStyle,
+    },
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -186,6 +190,9 @@ fn canvas_editor_raw(
     if build.handled() || build.focused() != Some(build.element().id()) {
         return Dispatch::CONTINUE;
     }
+    if let RawEvent::Key { key, modifiers } = &event.event {
+        emit_component_key(build, key, *modifiers);
+    }
     if let RawEvent::Press { x, y, .. } = &event.event {
         let Some((local_x, local_y)) = build.element().local_point(*x, *y) else {
             return Dispatch::CONTINUE;
@@ -208,6 +215,7 @@ fn canvas_editor_raw(
                     editor.state.text(),
                     editor.state.caret(),
                 );
+                emit_component_input(build, editor.state.text(), editor.state.caret());
             }
             Dispatch::handled()
         }
@@ -224,6 +232,7 @@ fn canvas_editor_raw(
                 editor.state.text(),
                 editor.state.caret(),
             );
+            emit_component_input(build, editor.state.text(), editor.state.caret());
             build.emit_event(UiEvent::at(event.target, Event::copy(text)));
             Dispatch::handled()
         }
@@ -233,6 +242,7 @@ fn canvas_editor_raw(
         }
         InputChange::Submit => {
             build.emit_event(UiEvent::at(event.target, Event::submit()));
+            build.emit("submit", Vec::new());
             Dispatch::handled()
         }
         InputChange::KeyNoop { key, modifiers } => {
@@ -252,6 +262,26 @@ fn emit_input(
     caret: usize,
 ) {
     build.emit_event(UiEvent::at(target, Event::input(text.to_owned(), caret)));
+}
+
+fn emit_component_input(build: &CapabilityContext, text: &str, caret: usize) {
+    let event = Object::builder()
+        .field("value", text)
+        .field("caret", caret as f64)
+        .into();
+    build.emit("input", vec![Value::Object(event)]);
+}
+
+fn emit_component_key(build: &CapabilityContext, key: &KeyPress, modifiers: KeyModifiers) {
+    let event = Object::builder()
+        .field("key", format!("{:?}", key.code))
+        .field("code", format!("{:?}", key.code))
+        .field("ctrl", modifiers.control)
+        .field("shift", modifiers.shift)
+        .field("alt", modifiers.alt)
+        .field("meta", modifiers.meta)
+        .into();
+    build.emit("key", vec![Value::Object(event)]);
 }
 
 #[cfg(test)]

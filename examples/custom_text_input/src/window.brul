@@ -36,6 +36,7 @@
 
 <use>
     import Button from "brul:button";
+    import TextInput from "brul:input";
     import CustomTextInput from "./custom_input.brul";
     use @palette from "brul:palette";
 </use>
@@ -56,7 +57,7 @@
                 on input: changed,
                 on escape: escaped
             ) { }
-            Canvas (other, focusable: true)
+            TextInput (value: secret, on input: changed) { }
             Text (raw) { secret }
             Text (position) { caret }
             Text (hint) { status }

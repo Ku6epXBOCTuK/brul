@@ -1,10 +1,15 @@
 <script>
+    let draft: String = "";
     function edited(ev: Object): Void { }
     function submitted(): Void { }
 </script>
 
+<use>
+    import TextInput from "brul:input";
+</use>
+
 <markup>
 window Demo (title: "demo") {
-    TextInput (field, on input: edited, on submit: submitted) { draft }
+    TextInput (value: draft, on input: edited, on submit: submitted) { }
 }
 </markup>

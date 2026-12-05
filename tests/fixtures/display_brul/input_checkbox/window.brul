@@ -1,5 +1,5 @@
 <use>
-    import Input from "brul:input";
+    import TextInput from "brul:input";
     import Checkbox from "brul:checkbox";
     use @palette from "brul:palette";
 </use>
@@ -11,7 +11,7 @@
         height: 140
     ) {
         Container (root) {
-            Input (value: "ab") { }
+            TextInput (value: "ab") { }
             Checkbox (label: "Remember", checked: true) { }
             Checkbox (label: "Notify") { }
         }

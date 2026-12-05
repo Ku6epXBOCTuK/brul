@@ -82,7 +82,7 @@ impl CapabilitySpec {
 
 pub type CapabilityTable = HashMap<String, CapabilitySpec>;
 
-pub const POLICY_NAMES: [&str; 4] = ["editor", "keyboard", "pointer", "scroll"];
+pub const POLICY_NAMES: [&str; 3] = ["keyboard", "pointer", "scroll"];
 
 pub(crate) fn builtins() -> CapabilityTable {
     let mut table = CapabilityTable::new();
@@ -356,11 +356,11 @@ mod tests {
     fn a_user_attach_replaces_a_builtin_policy() {
         let mut specs = builtins();
         let function = attach(
-            "#[brul::attach(name = \"editor\", raw_events(Key))]\n\
+            "#[brul::attach(name = \"keyboard\", raw_events(Key))]\n\
              pub fn custom(ctx: &CapabilityContext) -> Result<Editor, ViewError> { Ok(Editor) }",
         );
         collect_into(&mut specs, &function).expect("override");
-        let CapabilitySpec::Hooks { descriptor, .. } = &specs["editor"] else {
+        let CapabilitySpec::Hooks { descriptor, .. } = &specs["keyboard"] else {
             panic!("user attachment must be a hook");
         };
         assert!(descriptor.starts_with("crate::__BRUL_ATTACH_"));

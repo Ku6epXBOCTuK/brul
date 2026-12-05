@@ -14,7 +14,6 @@ impl Widget {
     pub const ALL: &'static [Self] = &[
         Self::Container,
         Self::Text,
-        Self::TextInput,
         Self::Image,
         Self::Layer,
         Self::Video,
@@ -26,7 +25,6 @@ impl Widget {
         Some(match name {
             "Container" => Self::Container,
             "Text" => Self::Text,
-            "TextInput" => Self::TextInput,
             "Image" => Self::Image,
             "Layer" => Self::Layer,
             "Video" => Self::Video,

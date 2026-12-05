@@ -1,9 +1,17 @@
+<script>
+    let draft: String = "";
+</script>
+
 <style>
-.field { cursor: pointer; }
+    .field { cursor: pointer; }
 </style>
+
+<use>
+    import TextInput from "brul:input";
+</use>
 
 <markup>
 window Demo (title: "demo") {
-    TextInput (field) { draft }
+    TextInput (value: draft) { }
 }
 </markup>

@@ -4,6 +4,6 @@
 
 <markup>
 window EditorDemo (title: "editor") {
-    TextInput (use: missing(value: draft)) { draft }
+    Canvas (use: missing(value: draft))
 }
 </markup>

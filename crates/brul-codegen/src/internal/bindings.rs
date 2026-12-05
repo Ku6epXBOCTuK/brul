@@ -97,7 +97,7 @@ mod tests {
                 at,
             },
             Binding {
-                target: Target::Element("TextInput".into()),
+                target: Target::Element("Canvas".into()),
                 class: "brul-input".into(),
                 at,
             },
@@ -148,7 +148,7 @@ window Demo (title: "demo") { Container (field, on drag: dragWindow) { } }
     fn implicit_classes_reach_nested_elements() {
         let source = crate::source::parse(
             r#"<markup>
-window Demo (title: "demo") { Container (field) { @each (items as item) { TextInput { item } } } }
+window Demo (title: "demo") { Container (field) { @each (items as item) { Canvas } } }
 </markup>"#,
         )
         .unwrap();
