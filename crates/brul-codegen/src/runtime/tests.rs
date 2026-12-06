@@ -251,9 +251,13 @@ fn an_offset_binding_rounds_and_ignores_what_it_has_no_number_for() {
 fn event_names_round_trip_and_stay_distinct() {
     let events = EventKind::ALL;
     for event in events {
-        assert_eq!(event.name().parse::<EventKind>().unwrap(), *event);
+        let name: &'static str = (*event).into();
+        assert_eq!(name.parse::<EventKind>().unwrap(), *event);
     }
-    let mut names: Vec<_> = events.iter().map(|event| event.name()).collect();
+    let mut names: Vec<_> = events
+        .iter()
+        .map(|event| Into::<&'static str>::into(*event))
+        .collect();
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), events.len());

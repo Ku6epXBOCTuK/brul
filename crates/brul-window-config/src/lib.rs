@@ -1,7 +1,5 @@
 //! Window config data shared by codegen and runtime without `winit`/`wgpu` deps.
 
-use std::fmt;
-use std::str::FromStr;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -10,7 +8,22 @@ pub struct WindowPosition {
     pub y: f64,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    PartialEq,
+    strum::EnumString,
+    strum::Display,
+    strum::IntoStaticStr,
+)]
+#[strum(
+    serialize_all = "lowercase",
+    parse_err_ty = UnknownBackend,
+    parse_err_fn = unknown_backend
+)]
 pub enum Backend {
     #[default]
     Software,
@@ -21,25 +34,8 @@ pub enum Backend {
 #[error("unknown backend: {0}")]
 pub struct UnknownBackend(pub String);
 
-impl FromStr for Backend {
-    type Err = UnknownBackend;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "software" => Ok(Self::Software),
-            "gpu" => Ok(Self::Gpu),
-            other => Err(UnknownBackend(other.to_owned())),
-        }
-    }
-}
-
-impl fmt::Display for Backend {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Software => f.write_str("software"),
-            Self::Gpu => f.write_str("gpu"),
-        }
-    }
+fn unknown_backend(value: &str) -> UnknownBackend {
+    UnknownBackend(value.to_owned())
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,6 +115,8 @@ mod tests {
         assert_eq!("software".parse(), Ok(Backend::Software));
         assert_eq!("gpu".parse(), Ok(Backend::Gpu));
         assert!("other".parse::<Backend>().is_err());
+        assert_eq!(Backend::Software.to_string(), "software");
+        assert_eq!(Backend::Gpu.to_string(), "gpu");
     }
 
     #[test]

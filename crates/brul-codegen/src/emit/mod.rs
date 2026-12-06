@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use brul_gui::Direction;
 use brul_script::Names;
 use brul_syntax::ast::{Expr, ExprKind};
 use brul_syntax::types::Type;
@@ -118,7 +119,7 @@ pub(super) use element::{contains_slot, items, items_spliced};
 #[derive(Clone, Copy)]
 pub(super) struct Frame<'a> {
     theme: Option<&'a str>,
-    direction: &'a str,
+    direction: Direction,
     row_gap: u32,
     column_gap: u32,
     pub(super) scope: Option<usize>,
@@ -128,14 +129,14 @@ impl<'a> Frame<'a> {
     pub(super) fn root(theme: Option<&'a str>) -> Self {
         Self {
             theme,
-            direction: "Column",
+            direction: Direction::Column,
             row_gap: 0,
             column_gap: 0,
             scope: None,
         }
     }
 
-    pub(super) fn inside(self, direction: &'a str, row_gap: u32, column_gap: u32) -> Self {
+    pub(super) fn inside(self, direction: Direction, row_gap: u32, column_gap: u32) -> Self {
         Self {
             direction,
             row_gap,
@@ -148,7 +149,7 @@ impl<'a> Frame<'a> {
         self.theme
     }
 
-    pub(super) fn direction(&self) -> &'a str {
+    pub(super) fn direction(&self) -> Direction {
         self.direction
     }
 

@@ -41,12 +41,6 @@ pub fn types() -> TokenStream {
             quote! { #name => Self::#variant, }
         });
 
-    let name_arms = TYPES.iter().map(|spec| {
-        let pattern = pattern(spec);
-        let name = spec.name;
-        quote! { #pattern => #name, }
-    });
-
     let path_arms = TYPES
         .iter()
         .filter(|spec| spec.payload.is_none())
@@ -179,7 +173,7 @@ pub fn types() -> TokenStream {
     });
 
     quote! {
-        #[derive(Debug, Clone, PartialEq, Eq)]
+        #[derive(Debug, Clone, PartialEq, Eq, strum::IntoStaticStr)]
         pub enum Type {
             #(#variants)*
         }
@@ -324,9 +318,7 @@ pub fn types() -> TokenStream {
 
         impl TypeName for Type {
             fn type_name(&self) -> &'static str {
-                match self {
-                    #(#name_arms)*
-                }
+                self.into()
             }
         }
     }

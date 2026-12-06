@@ -8,6 +8,7 @@ repository = "https://github.com/Ku6epXBOCTuK/brul"
 [dependencies]
 brul-ident = { workspace = true }
 keyboard-types = { workspace = true }
+strum = { workspace = true }
 
 [lints]
 workspace = true

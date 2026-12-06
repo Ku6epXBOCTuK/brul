@@ -310,16 +310,6 @@ impl Group {
             Self::Layer => String::new(),
         }
     }
-
-    fn direction(self, direction: Direction) -> &'static str {
-        match self {
-            Self::Container => match direction {
-                Direction::Row => "Row",
-                Direction::Column => "Column",
-            },
-            Self::Layer => "Column",
-        }
-    }
 }
 
 fn container(
@@ -342,10 +332,9 @@ fn container(
         out.push(format_args!("brul::gui::Widget::{call}({args}vec![])"));
         return Ok(());
     }
-    let frame_direction = group.direction(direction);
     let row_gap = resolved.layout.row_gap();
     let column_gap = resolved.layout.column_gap();
-    let children = frame.inside(frame_direction, row_gap, column_gap);
+    let children = frame.inside(direction, row_gap, column_gap);
     if contains_slot(&element.block) {
         out.push(format_args!("brul::gui::Widget::{call}({args}{{"));
         out.end();

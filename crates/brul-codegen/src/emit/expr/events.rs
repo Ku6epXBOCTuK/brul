@@ -191,13 +191,13 @@ pub(super) fn window(
         if event.dispatch_kind() != event {
             return Err(error_at(
                 item.position,
-                format!("window event '{}' is not supported yet", event.name()),
+                format!("window event '{event}' is not supported yet"),
             ));
         }
         if handlers.iter().any(|other| other.event == event) {
             return Err(error_at(
                 item.position,
-                format!("event '{}' is handled twice", event.name()),
+                format!("event '{event}' is handled twice"),
             ));
         }
         define(item.function.name(), program, params(event), item.position)?;

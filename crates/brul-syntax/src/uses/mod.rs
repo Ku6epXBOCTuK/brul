@@ -1,7 +1,6 @@
 mod rule;
 
 use std::ops::{Deref, DerefMut};
-use std::str::FromStr;
 
 use crate::error::{Error, Expected};
 use crate::lexer::{self, Punct, TokenStream};
@@ -20,7 +19,12 @@ pub struct Resource {
     pub path: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(
+    serialize_all = "lowercase",
+    parse_err_ty = Error,
+    parse_err_fn = unknown_use_service
+)]
 pub enum ServiceKind {
     Palette,
 }
@@ -29,17 +33,10 @@ impl ServiceKind {
     pub const ALL: &'static [&'static str] = &["palette"];
 }
 
-impl FromStr for ServiceKind {
-    type Err = Error;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "palette" => Ok(Self::Palette),
-            _ => Err(Error::UnknownUseService {
-                name: value.to_owned(),
-                available: Self::ALL.join(", "),
-            }),
-        }
+fn unknown_use_service(value: &str) -> Error {
+    Error::UnknownUseService {
+        name: value.to_owned(),
+        available: ServiceKind::ALL.join(", "),
     }
 }
 
@@ -164,5 +161,17 @@ impl Parser<'_> {
         let path = self.string(Expected::Word("export path"))?;
         self.expect_punct(Punct::Semicolon, Punct::Semicolon)?;
         Ok(Export { path })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_service_kind_round_trips_through_its_name() {
+        let name: &'static str = ServiceKind::Palette.into();
+        assert_eq!(name, "palette");
+        assert_eq!(name.parse(), Ok(ServiceKind::Palette));
     }
 }

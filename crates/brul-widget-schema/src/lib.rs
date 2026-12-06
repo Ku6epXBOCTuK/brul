@@ -1,4 +1,4 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
 pub enum Widget {
     Container,
     Text,
@@ -21,28 +21,11 @@ impl Widget {
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "Container" => Self::Container,
-            "Text" => Self::Text,
-            "Image" => Self::Image,
-            "Layer" => Self::Layer,
-            "Video" => Self::Video,
-            "WebView" => Self::WebView,
-            "Canvas" => Self::Canvas,
-            _ => return None,
-        })
+        name.parse().ok()
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Container => "Container",
-            Self::Text => "Text",
-            Self::Image => "Image",
-            Self::Layer => "Layer",
-            Self::Video => "Video",
-            Self::WebView => "WebView",
-            Self::Canvas => "Canvas",
-        }
+        self.into()
     }
 
     pub fn is_leaf(self) -> bool {
@@ -87,7 +70,7 @@ pub enum Body {
     Children,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
 pub enum ValueType {
     Bool,
     Number,
@@ -97,12 +80,7 @@ pub enum ValueType {
 
 impl ValueType {
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Bool => "Bool",
-            Self::Number => "Number",
-            Self::String => "String",
-            Self::Object => "Object",
-        }
+        self.into()
     }
 }
 

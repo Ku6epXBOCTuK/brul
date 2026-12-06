@@ -1,7 +1,6 @@
 //! `brul-event`: the shared vocabulary of raw input events and semantic UI events.
 
 use std::fmt;
-use std::str::FromStr;
 
 pub use keyboard_types::{Code as PhysicalKeyCode, Key as KeyCode, NamedKey};
 
@@ -62,6 +61,10 @@ impl fmt::Display for UnknownEvent {
 
 impl std::error::Error for UnknownEvent {}
 
+fn unknown_event(value: &str) -> UnknownEvent {
+    UnknownEvent(value.to_owned())
+}
+
 macro_rules! event_family {
     (
         $event:ident, $kind:ident, $set:ident,
@@ -94,20 +97,34 @@ macro_rules! event_family {
             )+
         }
 
-        #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+        #[derive(
+            Clone,
+            Copy,
+            Debug,
+            Eq,
+            Hash,
+            Ord,
+            PartialEq,
+            PartialOrd,
+            strum::EnumString,
+            strum::Display,
+            strum::IntoStaticStr,
+        )]
         #[repr(u8)]
+        #[strum(
+            ascii_case_insensitive,
+            parse_err_ty = UnknownEvent,
+            parse_err_fn = unknown_event
+        )]
         pub enum $kind {
-            $($variant),+
+            $(
+                #[strum(to_string = $name, serialize = $field)]
+                $variant,
+            )+
         }
 
         impl $kind {
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
-
-            pub const fn name(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $name),+
-                }
-            }
 
             pub const fn field(self) -> &'static str {
                 match self {
@@ -126,25 +143,6 @@ macro_rules! event_family {
                     $(Self::$from => Self::$to,)*
                     other => other,
                 }
-            }
-        }
-
-        impl fmt::Display for $kind {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(self.name())
-            }
-        }
-
-        impl FromStr for $kind {
-            type Err = UnknownEvent;
-
-            fn from_str(value: &str) -> Result<Self, Self::Err> {
-                $(
-                    if value.eq_ignore_ascii_case($name) || value.eq_ignore_ascii_case($field) {
-                        return Ok(Self::$variant);
-                    }
-                )+
-                Err(UnknownEvent(value.to_owned()))
             }
         }
 
@@ -281,12 +279,12 @@ mod tests {
     #[test]
     fn names_and_fields_share_one_table() {
         for kind in RawKind::ALL {
-            let name = kind.name();
+            let name: &'static str = (*kind).into();
             assert_eq!(name.parse::<RawKind>().unwrap(), *kind);
             assert_eq!(kind.field().parse::<RawKind>().unwrap(), *kind);
         }
         for kind in EventKind::ALL {
-            let name = kind.name();
+            let name: &'static str = (*kind).into();
             assert_eq!(name.parse::<EventKind>().unwrap(), *kind);
             assert_eq!(kind.field().parse::<EventKind>().unwrap(), *kind);
         }
