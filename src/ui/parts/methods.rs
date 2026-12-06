@@ -114,7 +114,7 @@ impl<T: Theme> Ui<T> {
             event,
             |hooks| hooks.raw_events.contains(kind),
             |hooks, context, event| (hooks.raw_event)(context, event),
-        );
+        )?;
         Ok(())
     }
 
@@ -139,8 +139,8 @@ impl<T: Theme> Ui<T> {
         path: &DispatchPath,
         event: &E,
         accepts: impl Fn(&Hooks) -> bool,
-        invoke: impl Fn(&Hooks, &CapabilityContext, &E) -> Dispatch,
-    ) -> Dispatch {
+        invoke: impl Fn(&Hooks, &CapabilityContext, &E) -> HookResult,
+    ) -> HookResult {
         let handled = Rc::new(Cell::new(false));
         let mut result = Dispatch::CONTINUE;
         'targets: for target in &path.capabilities {
@@ -155,7 +155,7 @@ impl<T: Theme> Ui<T> {
                     Rc::clone(&owner.hooks.component),
                     Some(Rc::clone(&handled)),
                 );
-                let dispatch = invoke(&owner.hooks, &context, event);
+                let dispatch = invoke(&owner.hooks, &context, event)?;
                 if dispatch.is_handled() {
                     handled.set(true);
                 }
@@ -165,7 +165,7 @@ impl<T: Theme> Ui<T> {
                 }
             }
         }
-        result
+        Ok(result)
     }
 
     fn dispatch_event(&self, event: &UiEvent) -> Result<(), RunError> {
@@ -176,7 +176,7 @@ impl<T: Theme> Ui<T> {
             event,
             |hooks| hooks.events.contains(kind),
             |hooks, context, event| (hooks.event)(context, event),
-        );
+        )?;
         if dispatch.stops_scripts() {
             return Ok(());
         }

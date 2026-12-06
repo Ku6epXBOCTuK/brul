@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use crate::{
-    CapabilityContext, Dispatch, Event, Object, PainterGuard, RawEvent, RawUiEvent, UiEvent, Value,
-    ViewError,
+    CapabilityContext, Dispatch, Event, HookResult, Object, PainterGuard, RawEvent, RawUiEvent,
+    UiEvent, Value, ViewError,
     editor::{InputChange, InputState, emit_input},
     gui::{
         CanvasPainter, Color, KeyModifiers, KeyPress, PaintCommand, PaintCtx, PaintGlyph,
@@ -235,26 +235,26 @@ fn canvas_editor_raw(
     editor: &mut CanvasEditor,
     build: &CapabilityContext,
     event: &RawUiEvent,
-) -> Dispatch {
+) -> HookResult {
     if build.handled() || build.focused() != Some(build.element().id()) {
-        return Dispatch::CONTINUE;
+        return Ok(Dispatch::CONTINUE);
     }
     if let RawEvent::Key { key, modifiers } = &event.event {
         emit_component_key(build, key, *modifiers);
     }
     if let RawEvent::Press { x, y, .. } = &event.event {
         let Some((local_x, local_y)) = build.element().local_point(*x, *y) else {
-            return Dispatch::CONTINUE;
+            return Ok(Dispatch::CONTINUE);
         };
         if !editor.state.set_pointer_caret(local_x, local_y) {
-            return Dispatch::CONTINUE;
+            return Ok(Dispatch::CONTINUE);
         }
         repaint(editor, build);
-        return Dispatch::handled();
+        return Ok(Dispatch::handled());
     }
     let change = editor.state.raw(build, event);
     match change {
-        InputChange::None => Dispatch::CONTINUE,
+        InputChange::None => Ok(Dispatch::CONTINUE),
         InputChange::Text | InputChange::Caret | InputChange::Preedit => {
             repaint(editor, build);
             if matches!(change, InputChange::Text) {
@@ -265,13 +265,13 @@ fn canvas_editor_raw(
                     editor.state.caret(),
                 );
             }
-            Dispatch::handled()
+            Ok(Dispatch::handled())
         }
         InputChange::Copy(Some(text)) => {
             build.emit_event(UiEvent::at(event.target, Event::copy(text)));
-            Dispatch::handled()
+            Ok(Dispatch::handled())
         }
-        InputChange::Copy(None) => Dispatch::handled(),
+        InputChange::Copy(None) => Ok(Dispatch::handled()),
         InputChange::Cut(text) => {
             repaint(editor, build);
             emit_input(
@@ -281,23 +281,23 @@ fn canvas_editor_raw(
                 editor.state.caret(),
             );
             build.emit_event(UiEvent::at(event.target, Event::copy(text)));
-            Dispatch::handled()
+            Ok(Dispatch::handled())
         }
         InputChange::Paste => {
             build.emit_raw_event(RawUiEvent::at(event.target, RawEvent::paste(String::new())));
-            Dispatch::handled()
+            Ok(Dispatch::handled())
         }
         InputChange::Submit => {
             build.emit_event(UiEvent::at(event.target, Event::submit()));
             build.emit("submit", Vec::new());
-            Dispatch::handled()
+            Ok(Dispatch::handled())
         }
         InputChange::KeyNoop { key, modifiers } => {
             build.emit_raw_event(RawUiEvent::at(
                 event.target,
                 RawEvent::key_noop(key, modifiers),
             ));
-            Dispatch::handled()
+            Ok(Dispatch::handled())
         }
     }
 }

@@ -43,17 +43,17 @@ fn vim_switches_modes_and_keeps_normal_keys_out() {
     __brul_attach_vim_editor_apply(&ctx, &[brul::Dyn::text("ab")]).expect("apply");
     let editor = || ctx.get_state::<VimEditor>().expect("vim editor");
 
-    __brul_attach_vim_editor_raw_event(&ctx, &key("x"));
+    __brul_attach_vim_editor_raw_event(&ctx, &key("x")).expect("raw event");
     assert_eq!(editor().borrow().text(), "ab");
     assert!(!editor().borrow().insert());
 
-    __brul_attach_vim_editor_raw_event(&ctx, &key("i"));
+    __brul_attach_vim_editor_raw_event(&ctx, &key("i")).expect("raw event");
     assert!(editor().borrow().insert());
-    __brul_attach_vim_editor_raw_event(&ctx, &key("x"));
+    __brul_attach_vim_editor_raw_event(&ctx, &key("x")).expect("raw event");
     assert_eq!(editor().borrow().text(), "abx");
 
-    __brul_attach_vim_editor_raw_event(&ctx, &key("Escape"));
+    __brul_attach_vim_editor_raw_event(&ctx, &key("Escape")).expect("raw event");
     assert!(!editor().borrow().insert());
-    __brul_attach_vim_editor_raw_event(&ctx, &key("y"));
+    __brul_attach_vim_editor_raw_event(&ctx, &key("y")).expect("raw event");
     assert_eq!(editor().borrow().text(), "abx");
 }

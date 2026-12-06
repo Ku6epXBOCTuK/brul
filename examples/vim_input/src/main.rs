@@ -1,4 +1,4 @@
-use brul::{CapabilityContext, Dispatch, RawUiEvent, Value, ViewError};
+use brul::{CapabilityContext, HookResult, RawUiEvent, Value, ViewError};
 
 mod generated;
 #[cfg(test)]
@@ -25,8 +25,8 @@ fn vim_update(
     Ok(())
 }
 
-fn vim_raw(editor: &mut VimEditor, build: &CapabilityContext, event: &RawUiEvent) -> Dispatch {
-    editor.raw(build, event)
+fn vim_raw(editor: &mut VimEditor, build: &CapabilityContext, event: &RawUiEvent) -> HookResult {
+    Ok(editor.raw(build, event))
 }
 
 fn main() -> brul::ExampleExit {

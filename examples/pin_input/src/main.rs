@@ -1,4 +1,4 @@
-use brul::{CapabilityContext, Dispatch, RawUiEvent, Value, ViewError};
+use brul::{CapabilityContext, HookResult, RawUiEvent, Value, ViewError};
 
 mod generated;
 mod pin;
@@ -25,8 +25,8 @@ fn pin_update(
     Ok(())
 }
 
-fn pin_raw(editor: &mut PinEditor, build: &CapabilityContext, event: &RawUiEvent) -> Dispatch {
-    editor.raw(build, event)
+fn pin_raw(editor: &mut PinEditor, build: &CapabilityContext, event: &RawUiEvent) -> HookResult {
+    Ok(editor.raw(build, event))
 }
 
 fn main() -> brul::ExampleExit {

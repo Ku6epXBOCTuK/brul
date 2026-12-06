@@ -12,8 +12,8 @@ use crate::policy::{
 use crate::ui::AssemblyParts;
 use crate::{
     Build, Built, CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventKind,
-    EventQueue, EventSet, EventTarget, Hooks, RawEvent, RawEventSet, RawKind, RawUiEvent, StateId,
-    TestTheme, Ui, UiEvent, ViewError,
+    EventQueue, EventSet, EventTarget, HookResult, Hooks, RawEvent, RawEventSet, RawKind,
+    RawUiEvent, StateId, TestTheme, Ui, UiEvent, ViewError,
     gui::{
         Dimension, KeyModifiers, KeyPress, LayoutStyle, Size, StyleSet, TextEngine, Widget,
         WidgetId, WidgetStyle,
@@ -28,7 +28,7 @@ fn seen() -> Vec<String> {
     SEEN.with(|seen| seen.borrow().clone())
 }
 
-fn record_event(_ctx: &CapabilityContext, event: &UiEvent) -> Dispatch {
+fn record_event(_ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
     match &event.event {
         Event::Key { key, .. } => {
             SEEN.with(|seen| seen.borrow_mut().push(format!("key:{}", key.code)))
@@ -44,15 +44,15 @@ fn record_event(_ctx: &CapabilityContext, event: &UiEvent) -> Dispatch {
         Event::Submit { .. } => SEEN.with(|seen| seen.borrow_mut().push("submit".into())),
         _ => {}
     }
-    Dispatch::CONTINUE
+    Ok(Dispatch::CONTINUE)
 }
 
-fn ignore_event(_ctx: &CapabilityContext, _event: &UiEvent) -> Dispatch {
-    Dispatch::CONTINUE
+fn ignore_event(_ctx: &CapabilityContext, _event: &UiEvent) -> HookResult {
+    Ok(Dispatch::CONTINUE)
 }
 
-fn ignore_raw(_ctx: &CapabilityContext, _event: &RawUiEvent) -> Dispatch {
-    Dispatch::CONTINUE
+fn ignore_raw(_ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
+    Ok(Dispatch::CONTINUE)
 }
 
 fn noop_apply(_ctx: &CapabilityContext, _params: &[Dyn]) -> Result<(), ViewError> {
@@ -61,8 +61,8 @@ fn noop_apply(_ctx: &CapabilityContext, _params: &[Dyn]) -> Result<(), ViewError
 
 fn noop_cleanup(_ctx: &CapabilityContext) {}
 
-fn mark_handled(_ctx: &CapabilityContext, _event: &RawUiEvent) -> Dispatch {
-    Dispatch::handled()
+fn mark_handled(_ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
+    Ok(Dispatch::handled())
 }
 
 fn observer(component: &ComponentHandle) -> Hooks {

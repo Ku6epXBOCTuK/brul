@@ -2,8 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use brul::{
-    CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventQueue, RawUiEvent,
-    Services, SharedStates, StateId, States, UiEvent, ViewError,
+    CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventQueue, HookResult,
+    RawUiEvent, Services, SharedStates, StateId, States, UiEvent, ViewError,
 };
 
 thread_local! {
@@ -52,16 +52,28 @@ fn counter_update(
     Ok(())
 }
 
-fn counter_event(_state: &mut CounterState, _ctx: &CapabilityContext, event: &UiEvent) -> bool {
-    matches!(event.event, Event::Key { .. })
+fn counter_event(
+    _state: &mut CounterState,
+    _ctx: &CapabilityContext,
+    event: &UiEvent,
+) -> HookResult {
+    Ok(if matches!(event.event, Event::Key { .. }) {
+        Dispatch::stop()
+    } else {
+        Dispatch::CONTINUE
+    })
 }
 
 fn counter_raw_event(
     _state: &mut CounterState,
     _ctx: &CapabilityContext,
     event: &RawUiEvent,
-) -> bool {
-    matches!(event.event, brul::gui::RawEvent::Key { .. })
+) -> HookResult {
+    Ok(if matches!(event.event, brul::gui::RawEvent::Key { .. }) {
+        Dispatch::stop()
+    } else {
+        Dispatch::CONTINUE
+    })
 }
 
 fn counter_cleanup(state: &mut CounterState, _ctx: &CapabilityContext) {
@@ -123,11 +135,11 @@ fn attach_shims_create_update_event_and_cleanup_state() {
     let modifiers = brul::gui::KeyModifiers::default();
     let key_event = UiEvent::widget(brul::gui::WidgetId::new(1), Event::key(key, modifiers));
     assert_eq!(
-        __brul_attach_counter_event(&ctx, &key_event),
+        __brul_attach_counter_event(&ctx, &key_event).expect("event"),
         Dispatch::stop()
     );
     assert_eq!(
-        __brul_attach_counter_event(&ctx, &UiEvent::window(Event::submit())),
+        __brul_attach_counter_event(&ctx, &UiEvent::window(Event::submit())).expect("event"),
         Dispatch::CONTINUE
     );
 
@@ -139,7 +151,7 @@ fn attach_shims_create_update_event_and_cleanup_state() {
         ),
     );
     assert_eq!(
-        __brul_attach_counter_raw_event(&ctx, &raw_key),
+        __brul_attach_counter_raw_event(&ctx, &raw_key).expect("event"),
         Dispatch::stop()
     );
 
@@ -244,4 +256,38 @@ fn cleanup_panics_and_keeps_state_when_state_is_already_borrowed() {
     assert!(result.is_err());
     assert!(ctx.get_state::<CounterState>().is_some());
     assert_eq!(cell.borrow().amount, 1.0);
+}
+
+struct FailingState;
+
+#[brul::attach(raw_events(Key), raw_event = failing_raw)]
+fn failing(_ctx: &CapabilityContext) -> Result<FailingState, ViewError> {
+    Ok(FailingState)
+}
+
+fn failing_raw(
+    _state: &mut FailingState,
+    _ctx: &CapabilityContext,
+    _event: &RawUiEvent,
+) -> HookResult {
+    Err(ViewError::UnknownValue {
+        target: "capability",
+        value: "boom".to_owned(),
+    })
+}
+
+#[test]
+fn a_failing_hook_reaches_the_generated_shim() {
+    let ctx = counter_context();
+    __brul_attach_failing_apply(&ctx, &[]).expect("apply");
+    let raw = RawUiEvent::widget(
+        brul::gui::WidgetId::new(1),
+        brul::gui::RawEvent::key(
+            brul::gui::KeyPress::from("Enter"),
+            brul::gui::KeyModifiers::default(),
+        ),
+    );
+
+    let error = __brul_attach_failing_raw_event(&ctx, &raw).expect_err("hook failure");
+    assert!(matches!(error, ViewError::UnknownValue { .. }));
 }

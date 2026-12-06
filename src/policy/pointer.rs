@@ -1,5 +1,6 @@
 use crate::{
-    CapabilityContext, Dispatch, Event, RawEvent, RawUiEvent, UiEvent, ViewError, gui::WidgetId,
+    CapabilityContext, Dispatch, Event, HookResult, RawEvent, RawUiEvent, UiEvent, ViewError,
+    gui::WidgetId,
 };
 
 pub struct PointerPolicy {
@@ -26,19 +27,19 @@ fn pointer_raw(
     state: &mut PointerPolicy,
     build: &CapabilityContext,
     event: &RawUiEvent,
-) -> Dispatch {
+) -> HookResult {
     if build.handled() {
-        return Dispatch::CONTINUE;
+        return Ok(Dispatch::CONTINUE);
     }
     match &event.event {
-        RawEvent::Press { x, y, .. } => press(state, build, event.target.widget(), *x, *y),
-        RawEvent::Release { x, y, .. } => release(state, build, event.target.widget(), *x, *y),
-        RawEvent::PointerMove { .. } => move_pointer(state, event.target.widget()),
-        RawEvent::PointerEnter {} => hover(build, event.target.widget(), true),
-        RawEvent::PointerLeave {} => hover(build, event.target.widget(), false),
-        RawEvent::PointerCancel {} => cancel(state, build, event.target.widget()),
-        RawEvent::Drag { .. } => Dispatch::CONTINUE,
-        _ => Dispatch::CONTINUE,
+        RawEvent::Press { x, y, .. } => Ok(press(state, build, event.target.widget(), *x, *y)),
+        RawEvent::Release { x, y, .. } => Ok(release(state, build, event.target.widget(), *x, *y)),
+        RawEvent::PointerMove { .. } => Ok(move_pointer(state, event.target.widget())),
+        RawEvent::PointerEnter {} => Ok(hover(build, event.target.widget(), true)),
+        RawEvent::PointerLeave {} => Ok(hover(build, event.target.widget(), false)),
+        RawEvent::PointerCancel {} => Ok(cancel(state, build, event.target.widget())),
+        RawEvent::Drag { .. } => Ok(Dispatch::CONTINUE),
+        _ => Ok(Dispatch::CONTINUE),
     }
 }
 

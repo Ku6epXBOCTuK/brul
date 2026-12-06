@@ -30,8 +30,8 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
         component: Rc::clone(&component),
         params: Vec::new(),
         apply: see_clipboard,
-        event: |_, _| Dispatch::CONTINUE,
-        raw_event: |_, _| Dispatch::CONTINUE,
+        event: |_, _| Ok(Dispatch::CONTINUE),
+        raw_event: |_, _| Ok(Dispatch::CONTINUE),
         cleanup: |_| {},
         events: EventSet::empty(),
         raw_events: RawEventSet::empty(),
@@ -103,20 +103,20 @@ pub(super) fn probe_apply(ctx: &CapabilityContext, params: &[Dyn]) -> Result<(),
     Ok(())
 }
 
-pub(super) fn probe_event(ctx: &CapabilityContext, event: &UiEvent) -> Dispatch {
+pub(super) fn probe_event(ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
     if matches!(event.event, Event::Click { .. }) {
         ctx.component()
             .borrow_mut()
             .assign("ran", Value::Bool(true))
             .expect("ran");
-        Dispatch::stop()
+        Ok(Dispatch::stop())
     } else {
-        Dispatch::CONTINUE
+        Ok(Dispatch::CONTINUE)
     }
 }
 
-pub(super) fn ignore_raw_event(_ctx: &CapabilityContext, _event: &RawUiEvent) -> Dispatch {
-    Dispatch::CONTINUE
+pub(super) fn ignore_raw_event(_ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
+    Ok(Dispatch::CONTINUE)
 }
 
 pub(super) fn probe_cleanup(ctx: &CapabilityContext) {
@@ -445,7 +445,7 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
     assert_ne!(component.read("ran"), Ok(Value::Bool(true)));
 }
 
-pub(super) fn window_raw_key(ctx: &CapabilityContext, _event: &RawUiEvent) -> Dispatch {
+pub(super) fn window_raw_key(ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
     ctx.component()
         .borrow_mut()
         .assign("attach", Value::Bool(true))
@@ -454,13 +454,13 @@ pub(super) fn window_raw_key(ctx: &CapabilityContext, _event: &RawUiEvent) -> Di
         brul_gui::KeyPress::from("Enter"),
         brul_gui::KeyModifiers::default(),
     )));
-    Dispatch::CONTINUE
+    Ok(Dispatch::CONTINUE)
 }
 
-pub(super) fn window_semantic_key(ctx: &CapabilityContext, _event: &UiEvent) -> Dispatch {
+pub(super) fn window_semantic_key(ctx: &CapabilityContext, _event: &UiEvent) -> HookResult {
     ctx.component()
         .borrow_mut()
         .assign("seen", Value::Bool(true))
         .expect("seen");
-    Dispatch::CONTINUE
+    Ok(Dispatch::CONTINUE)
 }

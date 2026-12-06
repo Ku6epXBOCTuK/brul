@@ -46,7 +46,7 @@ fn typing_updates_the_raw_value_and_the_mask() {
     assert_eq!(editor().borrow().text(), "abc");
     assert_eq!(editor().borrow().display(), "***");
 
-    __brul_attach_password_editor_raw_event(&ctx, &key("!"));
+    __brul_attach_password_editor_raw_event(&ctx, &key("!")).expect("raw event");
 
     assert_eq!(editor().borrow().text(), "abc!");
     assert_eq!(editor().borrow().caret(), 4);

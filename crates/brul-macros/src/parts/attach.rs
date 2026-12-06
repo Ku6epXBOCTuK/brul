@@ -89,20 +89,20 @@ pub(super) fn expand_attach(
     };
     let event_call = match &arguments.event {
         Some(hook) => quote! {
-            ::brul::IntoDispatch::into_dispatch(#hook(&mut *state, ctx, event))
+            #hook(&mut *state, ctx, event)
         },
         None => quote! {
             let _ = (&mut *state, &*ctx, event);
-            ::brul::Dispatch::CONTINUE
+            Ok(::brul::Dispatch::CONTINUE)
         },
     };
     let raw_event_call = match &arguments.raw_event {
         Some(hook) => quote! {
-            ::brul::IntoDispatch::into_dispatch(#hook(&mut *state, ctx, event))
+            #hook(&mut *state, ctx, event)
         },
         None => quote! {
             let _ = (&mut *state, &*ctx, event);
-            ::brul::Dispatch::CONTINUE
+            Ok(::brul::Dispatch::CONTINUE)
         },
     };
     let cleanup_call = match &arguments.cleanup {
@@ -131,9 +131,9 @@ pub(super) fn expand_attach(
         pub fn #event(
             ctx: &::brul::CapabilityContext,
             event: &::brul::UiEvent,
-        ) -> ::brul::Dispatch {
+        ) -> ::brul::HookResult {
             let Some(cell) = ::brul::CapabilityContext::get_state::<#state_ty>(ctx) else {
-                return ::brul::Dispatch::CONTINUE;
+                return Ok(::brul::Dispatch::CONTINUE);
             };
             let mut state = cell.borrow_mut();
             #event_call
@@ -142,9 +142,9 @@ pub(super) fn expand_attach(
         pub fn #raw_event(
             ctx: &::brul::CapabilityContext,
             event: &::brul::RawUiEvent,
-        ) -> ::brul::Dispatch {
+        ) -> ::brul::HookResult {
             let Some(cell) = ::brul::CapabilityContext::get_state::<#state_ty>(ctx) else {
-                return ::brul::Dispatch::CONTINUE;
+                return Ok(::brul::Dispatch::CONTINUE);
             };
             let mut state = cell.borrow_mut();
             #raw_event_call

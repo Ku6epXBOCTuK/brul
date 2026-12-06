@@ -1,4 +1,4 @@
-use brul::{CapabilityContext, Dispatch, RawUiEvent, Value, ViewError};
+use brul::{CapabilityContext, HookResult, RawUiEvent, Value, ViewError};
 
 mod generated;
 mod password;
@@ -32,8 +32,8 @@ fn password_raw(
     editor: &mut PasswordEditor,
     build: &CapabilityContext,
     event: &RawUiEvent,
-) -> Dispatch {
-    editor.raw(build, event)
+) -> HookResult {
+    Ok(editor.raw(build, event))
 }
 
 fn main() -> brul::ExampleExit {

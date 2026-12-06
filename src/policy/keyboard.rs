@@ -1,5 +1,5 @@
 use crate::{
-    CapabilityContext, Dispatch, Event, RawEvent, RawUiEvent, UiEvent, ViewError,
+    CapabilityContext, Dispatch, Event, HookResult, RawEvent, RawUiEvent, UiEvent, ViewError,
     gui::{KeyCode, NamedKey, WidgetId},
 };
 
@@ -17,22 +17,22 @@ fn keyboard_raw(
     _state: &mut KeyboardPolicy,
     build: &CapabilityContext,
     event: &RawUiEvent,
-) -> Dispatch {
+) -> HookResult {
     if build.handled() {
-        return Dispatch::CONTINUE;
+        return Ok(Dispatch::CONTINUE);
     }
     let (key, modifiers) = match &event.event {
         RawEvent::Key { key, modifiers } | RawEvent::KeyNoop { key, modifiers } => {
             (key, *modifiers)
         }
-        _ => return Dispatch::CONTINUE,
+        _ => return Ok(Dispatch::CONTINUE),
     };
 
     if key.code == KeyCode::Named(NamedKey::Escape)
         && let Some(scope) = build.modal_scope()
     {
         build.emit_event(UiEvent::widget(scope, Event::dismiss()));
-        return Dispatch::stop();
+        return Ok(Dispatch::stop());
     }
 
     if key.code == KeyCode::Named(NamedKey::Tab) {
@@ -40,17 +40,17 @@ fn keyboard_raw(
         let focusables = build.focusables();
         let current = build.focused();
         let Some(next) = next_focus(&focusables, current, modifiers.shift) else {
-            return Dispatch::stop();
+            return Ok(Dispatch::stop());
         };
         if Some(next) == current {
-            return Dispatch::stop();
+            return Ok(Dispatch::stop());
         }
         if let Some(id) = current {
             build.emit_event(UiEvent::widget(id, Event::blur()));
         }
         build.emit_event(UiEvent::widget(next, Event::focus()));
         build.focus(Some(next));
-        return Dispatch::stop();
+        return Ok(Dispatch::stop());
     }
 
     let activate = key.code == KeyCode::Named(NamedKey::Enter)
@@ -62,14 +62,14 @@ fn keyboard_raw(
         for id in build.path_to(focused).into_iter().rev() {
             build.emit_event(UiEvent::widget(id, Event::click()));
         }
-        return Dispatch::stop();
+        return Ok(Dispatch::stop());
     }
 
     build.emit_event(UiEvent::at(
         event.target,
         Event::key(key.clone(), modifiers),
     ));
-    Dispatch::CONTINUE
+    Ok(Dispatch::CONTINUE)
 }
 
 fn next_focus(

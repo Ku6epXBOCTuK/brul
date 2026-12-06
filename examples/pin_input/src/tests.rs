@@ -53,21 +53,21 @@ fn typing_and_pasting_fill_the_six_cells() {
     );
     assert_eq!(editor().borrow().caret(), 2);
 
-    __brul_attach_pin_editor_raw_event(&ctx, &key("3"));
+    __brul_attach_pin_editor_raw_event(&ctx, &key("3")).expect("raw event");
     assert_eq!(editor().borrow().text(), "123");
     assert_eq!(editor().borrow().caret(), 3);
 
-    __brul_attach_pin_editor_raw_event(&ctx, &paste("45-67 89"));
+    __brul_attach_pin_editor_raw_event(&ctx, &paste("45-67 89")).expect("raw event");
     assert_eq!(editor().borrow().text(), "456789");
     assert_eq!(
         editor().borrow().display(),
         "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}"
     );
 
-    __brul_attach_pin_editor_raw_event(&ctx, &key("7"));
+    __brul_attach_pin_editor_raw_event(&ctx, &key("7")).expect("raw event");
     assert_eq!(editor().borrow().text(), "456789");
 
-    __brul_attach_pin_editor_raw_event(&ctx, &key("Backspace"));
+    __brul_attach_pin_editor_raw_event(&ctx, &key("Backspace")).expect("raw event");
     assert_eq!(editor().borrow().text(), "45678");
     assert_eq!(editor().borrow().caret(), 5);
 }

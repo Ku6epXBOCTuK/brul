@@ -10,8 +10,9 @@ use super::{CapabilityContext, ComponentHandle, StateId, ViewError};
 
 pub type Param = fn(&mut Component) -> Result<Dyn, ScriptError>;
 pub type Apply = fn(&CapabilityContext, &[Dyn]) -> Result<(), ViewError>;
-pub type EventHook = fn(&CapabilityContext, &UiEvent) -> Dispatch;
-pub type RawEventHook = fn(&CapabilityContext, &RawUiEvent) -> Dispatch;
+pub type HookResult = Result<Dispatch, ViewError>;
+pub type EventHook = fn(&CapabilityContext, &UiEvent) -> HookResult;
+pub type RawEventHook = fn(&CapabilityContext, &RawUiEvent) -> HookResult;
 pub type CleanupHook = fn(&CapabilityContext);
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -93,26 +94,6 @@ impl BitOr for Dispatch {
             handled: self.handled || rhs.handled,
             stop_capabilities: self.stop_capabilities || rhs.stop_capabilities,
             stop_scripts: self.stop_scripts || rhs.stop_scripts,
-        }
-    }
-}
-
-pub trait IntoDispatch {
-    fn into_dispatch(self) -> Dispatch;
-}
-
-impl IntoDispatch for Dispatch {
-    fn into_dispatch(self) -> Dispatch {
-        self
-    }
-}
-
-impl IntoDispatch for bool {
-    fn into_dispatch(self) -> Dispatch {
-        if self {
-            Dispatch::stop()
-        } else {
-            Dispatch::CONTINUE
         }
     }
 }
@@ -407,12 +388,5 @@ mod tests {
 
         let merged = combined | Dispatch::stop_scripts();
         assert_eq!(merged, Dispatch::stop());
-    }
-
-    #[test]
-    fn bool_into_dispatch_preserves_legacy_stop() {
-        assert_eq!(true.into_dispatch(), Dispatch::stop());
-        assert_eq!(false.into_dispatch(), Dispatch::CONTINUE);
-        assert_eq!(Dispatch::handled().into_dispatch(), Dispatch::handled());
     }
 }

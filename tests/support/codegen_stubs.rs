@@ -54,15 +54,15 @@ macro_rules! attachment {
             Ok(())
         }
 
-        pub fn $event(_ctx: &brul::CapabilityContext, _event: &brul::UiEvent) -> brul::Dispatch {
-            brul::Dispatch::CONTINUE
+        pub fn $event(_ctx: &brul::CapabilityContext, _event: &brul::UiEvent) -> brul::HookResult {
+            Ok(brul::Dispatch::CONTINUE)
         }
 
         pub fn $raw_event(
             _ctx: &brul::CapabilityContext,
             _event: &brul::RawUiEvent,
-        ) -> brul::Dispatch {
-            brul::Dispatch::CONTINUE
+        ) -> brul::HookResult {
+            Ok(brul::Dispatch::CONTINUE)
         }
 
         pub fn $cleanup(_ctx: &brul::CapabilityContext) {}
@@ -116,15 +116,15 @@ pub fn state_probe_apply(
     Ok(())
 }
 
-fn state_probe_event(_ctx: &brul::CapabilityContext, _event: &brul::UiEvent) -> brul::Dispatch {
-    brul::Dispatch::CONTINUE
+fn state_probe_event(_ctx: &brul::CapabilityContext, _event: &brul::UiEvent) -> brul::HookResult {
+    Ok(brul::Dispatch::CONTINUE)
 }
 
 fn state_probe_raw_event(
     _ctx: &brul::CapabilityContext,
     _event: &brul::RawUiEvent,
-) -> brul::Dispatch {
-    brul::Dispatch::CONTINUE
+) -> brul::HookResult {
+    Ok(brul::Dispatch::CONTINUE)
 }
 
 fn state_probe_cleanup(_ctx: &brul::CapabilityContext) {}

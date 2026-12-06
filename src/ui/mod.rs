@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use brul_codegen::runtime::{
-    self, Build, BuildParts, CapabilityContext, Clipboard, EventQueue, Hooks, Services,
+    self, Build, BuildParts, CapabilityContext, Clipboard, EventQueue, HookResult, Hooks, Services,
     accepts_prop,
 };
 use brul_gui::{DispatchEvent, EventTarget, RawUiEvent, TimerOwner, UiEvent, WidgetId, WidgetTree};
