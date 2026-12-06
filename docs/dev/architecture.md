@@ -188,9 +188,10 @@ copies of the same pixels.
 A window uses winit 0.31-beta.4 with an exact version pin and wgpu 30. Config is
 in logical pixels. winit returns the physical surface size.
 
-`frameless` makes the window borderless, transparent when `transparent` is set,
-and fixed in size. Without it the window is decorated and resizable. Header drag
-works on any window. System close closes the window.
+`frameless` makes the window borderless, transparent when the `background` is
+transparent, and fixed in size. Without it the window is decorated and
+resizable. Every presented frame fills the surface with the configured
+background. Header drag works on any window. System close closes the window.
 
 winit is hidden in `brul-window`. The rest of the code sees `WindowConfig`,
 `WindowKey`, `WindowSpec`, and `WindowError`.

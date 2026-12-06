@@ -14,24 +14,6 @@ fn capabilities(alpha_modes: Vec<CompositeAlphaMode>) -> wgpu::SurfaceCapabiliti
 }
 
 #[test]
-fn a_transparent_window_clears_to_transparent_black() {
-    assert_eq!(
-        clear_color(true),
-        wgpu::Color {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 0.0,
-        }
-    );
-}
-
-#[test]
-fn an_opaque_window_keeps_the_regular_clear_color() {
-    assert_eq!(clear_color(false), crate::window::CLEAR);
-}
-
-#[test]
 fn an_srgb_surface_format_becomes_its_unorm_pair() {
     assert_eq!(
         unorm_format(wgpu::TextureFormat::Bgra8UnormSrgb),

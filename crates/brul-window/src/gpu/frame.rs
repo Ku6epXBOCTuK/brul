@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use brul_gpu::GpuColor;
 use brul_gpu::effect::{EffectFrame, effect_frame_bytes, effect_instance_bytes};
 use brul_gui::{Atlas, Dirty, TextEngine, Texture, WidgetSnapshot};
 
@@ -39,7 +40,7 @@ impl Gpu {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(self.clear_color),
+                        load: wgpu::LoadOp::Clear(GpuColor(self.background).into()),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -316,7 +317,7 @@ impl Gpu {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(self.clear_color),
+                        load: wgpu::LoadOp::Clear(GpuColor(self.background).into()),
                         store: wgpu::StoreOp::Store,
                     },
                 })],

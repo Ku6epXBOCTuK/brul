@@ -4,6 +4,7 @@ use std::mem;
 use std::ptr;
 use std::sync::Arc;
 
+use brul_gui::Color;
 use tracing::warn;
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::Gdi::{
@@ -19,7 +20,7 @@ use windows::core::Error as WinError;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use crate::window::{CLEAR, WindowError};
+use crate::window::WindowError;
 
 thread_local! {
     static LAYERED: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
@@ -208,13 +209,12 @@ impl LayeredSurface {
         self.update()
     }
 
-    pub(crate) fn clear_opaque(&mut self) -> bool {
+    pub(crate) fn clear_opaque(&mut self, background: Color) -> bool {
         let (width, height) = self.size;
         if width == 0 || height == 0 {
             return false;
         }
-        let channel = |value: f64| (value * 255.0).round() as u8;
-        let background = pack_argb(&[channel(CLEAR.r), channel(CLEAR.g), channel(CLEAR.b), 255]);
+        let background = pack_argb(&[background.r, background.g, background.b, 255]);
         unsafe {
             let target = self.pixels as *mut u32;
             for index in 0..(width as usize * height as usize) {

@@ -163,6 +163,7 @@ pub(super) fn window_config(
         Some(name) => format!("Some({prefix}resource_{name}().into())"),
         None => String::from("None"),
     };
+    let background = config.background.color();
     let _ = write!(
         out,
         "pub fn {base}_window() -> brul::WindowConfig {{
@@ -172,7 +173,7 @@ pub(super) fn window_config(
             width: {},
             height: {},
             frameless: {},
-            transparent: {},
+            background: brul::Background::solid(brul::style::Color::rgba({}, {}, {}, {})),
             visible: {},
             centered: {},
             scroll: {},
@@ -188,7 +189,10 @@ pub(super) fn window_config(
         config.width,
         config.height,
         config.frameless,
-        config.transparent,
+        background.r,
+        background.g,
+        background.b,
+        background.a,
         config.visible,
         config.centered,
         config.scroll

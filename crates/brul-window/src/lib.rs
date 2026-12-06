@@ -37,7 +37,7 @@ mod window;
 #[path = "internal/windows.rs"]
 mod windows;
 
-pub use brul_window_config::{Backend, UnknownBackend, WindowPosition, WindowSettings};
+pub use brul_window_config::{Backend, Background, UnknownBackend, WindowPosition, WindowSettings};
 pub use platform::{
     NoopPlatformBackendFactory, PlatformBackendFactory, PlatformCause, PlatformError,
     PlatformMessageHandler, PlatformResult, PlatformSpec, PlatformViewBackend, PlatformViewBounds,

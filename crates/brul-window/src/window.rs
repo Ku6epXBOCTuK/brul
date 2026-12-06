@@ -36,13 +36,6 @@ use crate::input::{Input, event_input, window_input};
 use crate::platform::{PlatformError, PlatformSpec};
 use crate::surface::{Renderer, create_renderer};
 
-pub(crate) const CLEAR: wgpu::Color = wgpu::Color {
-    r: 0.08,
-    g: 0.09,
-    b: 0.11,
-    a: 0.85,
-};
-
 #[derive(Clone, Debug, Default)]
 pub struct WindowConfig {
     pub settings: WindowSettings,
@@ -62,6 +55,10 @@ impl WindowConfig {
     pub fn with_effects(mut self, effects: Effects) -> Self {
         self.effects = effects;
         self
+    }
+
+    pub(crate) fn background(&self) -> Color {
+        self.settings.background.color().into()
     }
 
     pub fn validate(&self) -> Result<(), WindowError> {

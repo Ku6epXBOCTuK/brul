@@ -39,6 +39,28 @@ fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
 }
 
 #[test]
+fn an_unpainted_region_keeps_the_frame_background() {
+    let background = Color::rgb(20, 23, 28);
+    let mut engine = TextEngine::new();
+    let mut tree = WidgetTree::new(view(Color::rgb(255, 0, 0), 8, 8));
+    tree.layout(
+        &mut engine,
+        Size {
+            width: 16,
+            height: 16,
+        },
+        1.0,
+    )
+    .expect("layout");
+    let snapshot = tree.snapshot().expect("snapshot");
+    let mut frame = Frame::with_background(16, 16, background);
+
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
+
+    assert_eq!(pixel(&frame, 12, 12), [20, 23, 28, 255]);
+}
+
+#[test]
 fn paints_background_and_rounds_corners() {
     let red = Color::rgb(255, 0, 0);
     let root = Widget::column(Vec::new())

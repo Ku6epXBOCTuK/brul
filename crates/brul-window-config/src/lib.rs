@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use brul_style::Color;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowPosition {
     pub x: f64,
@@ -38,6 +40,43 @@ fn unknown_backend(value: &str) -> UnknownBackend {
     UnknownBackend(value.to_owned())
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Background(Color);
+
+impl Background {
+    pub const TRANSPARENT: Self = Self(Color::TRANSPARENT);
+    pub const DEFAULT_OPAQUE: Self = Self(Color {
+        r: 20,
+        g: 23,
+        b: 28,
+        a: 255,
+    });
+
+    pub const fn solid(color: Color) -> Self {
+        Self(color)
+    }
+
+    pub const fn color(self) -> Color {
+        self.0
+    }
+
+    pub const fn is_transparent(self) -> bool {
+        self.0.a == 0
+    }
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Self::TRANSPARENT
+    }
+}
+
+impl From<Color> for Background {
+    fn from(color: Color) -> Self {
+        Self(color)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct WindowSettings {
     pub title: String,
@@ -45,7 +84,7 @@ pub struct WindowSettings {
     pub height: u32,
     pub header_height: u32,
     pub frameless: bool,
-    pub transparent: bool,
+    pub background: Background,
     pub visible: bool,
     pub centered: bool,
     pub position: Option<WindowPosition>,
@@ -62,7 +101,7 @@ impl Default for WindowSettings {
             height: 640,
             header_height: 48,
             frameless: true,
-            transparent: true,
+            background: Background::TRANSPARENT,
             visible: true,
             centered: false,
             position: None,
@@ -108,6 +147,16 @@ mod tests {
     #[test]
     fn default_settings_are_valid() {
         assert!(WindowSettings::default().validate().is_ok());
+    }
+
+    #[test]
+    fn transparency_comes_from_the_background_alpha() {
+        assert!(Background::TRANSPARENT.is_transparent());
+        assert!(!Background::DEFAULT_OPAQUE.is_transparent());
+        assert_eq!(
+            Background::DEFAULT_OPAQUE.color(),
+            Color::rgba(20, 23, 28, 255)
+        );
     }
 
     #[test]

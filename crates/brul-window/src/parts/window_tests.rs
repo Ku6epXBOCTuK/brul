@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::{Backend, PlatformError, WindowConfig, WindowError, WindowKey, WindowSettings};
-use brul_window_config::WindowPosition;
+use brul_window_config::{Background, WindowPosition};
 
 #[test]
 fn default_config_is_valid() {
@@ -161,7 +161,7 @@ fn a_frameless_window_has_no_decorations_and_a_fixed_size() {
         settings: WindowSettings {
             width: 488,
             height: 800,
-            transparent: true,
+            background: Background::TRANSPARENT,
             ..WindowSettings::default()
         },
         ..WindowConfig::default()
@@ -184,7 +184,7 @@ fn a_frameless_window_has_no_decorations_and_a_fixed_size() {
 fn a_gpu_window_keeps_winit_transparency() {
     let config = WindowConfig {
         settings: WindowSettings {
-            transparent: true,
+            background: Background::TRANSPARENT,
             backend: Backend::Gpu,
             ..WindowSettings::default()
         },
@@ -230,7 +230,7 @@ fn a_decorated_window_is_resizable_without_a_size_cap() {
             width: 760,
             height: 560,
             frameless: false,
-            transparent: false,
+            background: Background::DEFAULT_OPAQUE,
             ..WindowSettings::default()
         },
         ..WindowConfig::default()

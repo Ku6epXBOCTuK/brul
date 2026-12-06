@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use brul_gpu::effect::Effects;
-use brul_gui::{Cursor, Dirty, TextEngine, WidgetSnapshot};
+use brul_gui::{Color, Cursor, Dirty, TextEngine, WidgetSnapshot};
 use winit::cursor::{Cursor as WinitCursor, CursorIcon};
 use winit::window::{Window, WindowLevel};
 
@@ -167,10 +167,10 @@ impl Renderer {
 pub(crate) fn create_renderer(
     backend: Backend,
     window: &Arc<dyn Window>,
-    transparent: bool,
+    background: Color,
 ) -> Result<Renderer, WindowError> {
     match backend {
-        Backend::Software => SoftwareRenderer::new(window, transparent).map(Renderer::Software),
-        Backend::Gpu => Gpu::new(window, transparent).map(|gpu| Renderer::Gpu(Box::new(gpu))),
+        Backend::Software => SoftwareRenderer::new(window, background).map(Renderer::Software),
+        Backend::Gpu => Gpu::new(window, background).map(|gpu| Renderer::Gpu(Box::new(gpu))),
     }
 }

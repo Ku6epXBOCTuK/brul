@@ -6,13 +6,15 @@ mod textures;
 
 use std::collections::HashMap;
 
+use brul_gui::Color;
+
 use crate::gpu_frame::FrameCache;
 
 use effects::EffectPipeline;
 use textures::Textures;
 
 pub(crate) struct Gpu {
-    clear_color: wgpu::Color,
+    background: Color,
     _instance: wgpu::Instance,
     pub(crate) surface: wgpu::Surface<'static>,
     pub(crate) device: wgpu::Device,

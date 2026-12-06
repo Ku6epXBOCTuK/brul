@@ -181,7 +181,8 @@ fn run_case<C: Case>(name: &str) {
             "{name}: frameless"
         );
         assert_eq!(
-            config.settings.transparent, wanted.transparent,
+            config.settings.background.is_transparent(),
+            wanted.transparent,
             "{name}: transparent"
         );
     }

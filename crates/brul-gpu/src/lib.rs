@@ -14,6 +14,21 @@ pub fn instance_usage() -> wgpu::BufferUsages {
     wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GpuColor(pub Color);
+
+impl From<GpuColor> for wgpu::Color {
+    fn from(value: GpuColor) -> Self {
+        let Color { r, g, b, a } = value.0;
+        Self {
+            r: f64::from(r) / 255.0,
+            g: f64::from(g) / 255.0,
+            b: f64::from(b) / 255.0,
+            a: f64::from(a) / 255.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct ShapeInstance {
@@ -339,4 +354,30 @@ fn rgba(color: Color) -> [f32; 4] {
         f32::from(color.b) / 255.0,
         f32::from(color.a) / 255.0,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_transparent_color_becomes_transparent_black() {
+        assert_eq!(
+            wgpu::Color::from(GpuColor(Color::TRANSPARENT)),
+            wgpu::Color::TRANSPARENT
+        );
+    }
+
+    #[test]
+    fn an_opaque_color_keeps_its_channels() {
+        assert_eq!(
+            wgpu::Color::from(GpuColor(Color::rgba(20, 23, 28, 255))),
+            wgpu::Color {
+                r: 20.0 / 255.0,
+                g: 23.0 / 255.0,
+                b: 28.0 / 255.0,
+                a: 1.0,
+            }
+        );
+    }
 }

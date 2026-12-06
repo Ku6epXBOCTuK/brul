@@ -12,22 +12,17 @@ use winit::window::Window;
 #[cfg(windows)]
 use crate::layered::LayeredSurface;
 use crate::surface::Surface;
-use crate::window::{CLEAR, WindowError};
+use crate::window::WindowError;
 
 #[cfg(windows)]
 type SurfacePresenter = LayeredSurface;
 #[cfg(not(windows))]
 type SurfacePresenter = SoftbufferPresenter;
 
-#[cfg(windows)]
-const SOFTWARE_ALPHA: bool = true;
-#[cfg(not(windows))]
-const SOFTWARE_ALPHA: bool = false;
-
 pub(crate) struct SoftwareRenderer {
     presenter: SurfacePresenter,
     frame: Frame,
-    transparent: bool,
+    background: Color,
 }
 
 impl SoftwareRenderer {
@@ -35,12 +30,12 @@ impl SoftwareRenderer {
         Some(self.frame.pixels().to_vec())
     }
 
-    pub(crate) fn new(window: &Arc<dyn Window>, transparent: bool) -> Result<Self, WindowError> {
+    pub(crate) fn new(window: &Arc<dyn Window>, background: Color) -> Result<Self, WindowError> {
         let presenter = SurfacePresenter::new(window)?;
         Ok(Self {
             presenter,
-            frame: Frame::new(1, 1),
-            transparent,
+            frame: Frame::with_background(1, 1, background),
+            background,
         })
     }
 
@@ -51,11 +46,16 @@ impl SoftwareRenderer {
     pub(crate) fn clear_buffer(&mut self) -> bool {
         #[cfg(windows)]
         {
-            if !self.transparent {
-                return self.presenter.clear_opaque();
+            if self.background.a == 0 {
+                self.presenter.clear()
+            } else {
+                self.presenter.clear_opaque(self.background)
             }
         }
-        self.presenter.clear()
+        #[cfg(not(windows))]
+        {
+            self.presenter.clear(self.background)
+        }
     }
 
     pub(crate) fn render(
@@ -70,9 +70,6 @@ impl SoftwareRenderer {
         self.frame.resize(width.max(1), height.max(1));
         self.presenter.resize(width, height);
         self.frame.paint(snapshot, engine, dirty, scale);
-        if !self.transparent || !SOFTWARE_ALPHA {
-            self.frame.composite(clear_color());
-        }
         self.presenter.present(self.frame.pixels())
     }
 }
@@ -113,11 +110,11 @@ impl SoftbufferPresenter {
         self.size = (width.get(), height.get());
     }
 
-    pub(crate) fn clear(&mut self) -> bool {
+    pub(crate) fn clear(&mut self, background: Color) -> bool {
         let Ok(mut buffer) = self.surface.buffer_mut() else {
             return false;
         };
-        let background = clear_rgb();
+        let background = rgb(&[background.r, background.g, background.b, background.a]);
         for pixel in buffer.iter_mut() {
             *pixel = background;
         }
@@ -133,17 +130,6 @@ impl SoftbufferPresenter {
         }
         buffer.present().is_ok()
     }
-}
-
-fn clear_color() -> Color {
-    let channel = |value: f64| (value * 255.0).round() as u8;
-    Color::rgb(channel(CLEAR.r), channel(CLEAR.g), channel(CLEAR.b))
-}
-
-#[cfg(not(windows))]
-fn clear_rgb() -> u32 {
-    let Color { r, g, b, .. } = clear_color();
-    (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
 }
 
 #[cfg(not(windows))]

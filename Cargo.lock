@@ -604,6 +604,7 @@ dependencies = [
 name = "brul-window-config"
 version = "0.1.0"
 dependencies = [
+ "brul-style",
  "strum",
  "thiserror 2.0.21",
 ]

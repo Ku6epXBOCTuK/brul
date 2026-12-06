@@ -148,11 +148,11 @@ pub(super) fn centered_position(
 fn winit_transparent(config: &WindowConfig) -> bool {
     #[cfg(windows)]
     {
-        config.settings.transparent && config.settings.backend != Backend::Software
+        config.settings.background.is_transparent() && config.settings.backend != Backend::Software
     }
     #[cfg(not(windows))]
     {
-        config.settings.transparent
+        config.settings.background.is_transparent()
     }
 }
 
@@ -210,7 +210,7 @@ impl ApplicationHandler for App {
         let renderer = match create_renderer(
             self.config.settings.backend,
             &window,
-            self.config.settings.transparent,
+            self.config.background(),
         ) {
             Ok(renderer) => renderer,
             Err(error) => return self.fail(event_loop, error),

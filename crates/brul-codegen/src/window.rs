@@ -1,7 +1,7 @@
 use brul_syntax::ast::{Expr, ExprKind, Position, UnaryOp};
 use brul_syntax::error::Error;
 use brul_syntax::markup::{Arg, Declaration, Element, EventName, HandlerName};
-use brul_window_config::{WindowPosition, WindowSettings};
+use brul_window_config::{Background, WindowPosition, WindowSettings};
 
 use crate::error_at;
 
@@ -31,7 +31,7 @@ pub struct WindowArgs {
 pub fn arguments(declaration: &Declaration) -> Result<WindowArgs, Error> {
     let mut config = WindowSettings {
         frameless: false,
-        transparent: false,
+        background: Background::DEFAULT_OPAQUE,
         ..WindowSettings::default()
     };
     let mut handlers = Vec::new();
@@ -129,7 +129,13 @@ fn apply(config: &mut WindowSettings, name: &str, value: &Expr) -> Result<(), Er
         "width" => config.width = size(value, "width")?,
         "height" => config.height = size(value, "height")?,
         "frameless" => config.frameless = flag(value, "frameless")?,
-        "transparent" => config.transparent = flag(value, "transparent")?,
+        "transparent" => {
+            config.background = if flag(value, "transparent")? {
+                Background::TRANSPARENT
+            } else {
+                Background::DEFAULT_OPAQUE
+            };
+        }
         "visible" => config.visible = flag(value, "visible")?,
         "centered" => config.centered = flag(value, "centered")?,
         "scroll" => config.scroll = flag(value, "scroll")?,
@@ -270,7 +276,7 @@ mod tests {
         let config = arguments(&window(Vec::new())).expect("arguments").config;
 
         assert!(!config.frameless);
-        assert!(!config.transparent);
+        assert!(!config.background.is_transparent());
     }
 
     #[test]
@@ -298,7 +304,7 @@ mod tests {
         let config = arguments(&window(args)).expect("arguments").config;
 
         assert!(!config.frameless);
-        assert!(!config.transparent);
+        assert!(!config.background.is_transparent());
     }
 
     #[test]

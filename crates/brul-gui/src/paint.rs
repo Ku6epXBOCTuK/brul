@@ -10,16 +10,24 @@ use crate::{Color, Shadow, TextEngine, WidgetSnapshot, WidgetSnapshotNode};
 pub struct Frame {
     width: u32,
     height: u32,
+    background: Color,
     pixels: Vec<u8>,
 }
 
 impl Frame {
     pub fn new(width: u32, height: u32) -> Self {
-        Self {
+        Self::with_background(width, height, Color::TRANSPARENT)
+    }
+
+    pub fn with_background(width: u32, height: u32, background: Color) -> Self {
+        let mut frame = Self {
             width,
             height,
-            pixels: vec![0; pixel_len(width, height)],
-        }
+            background,
+            pixels: Vec::new(),
+        };
+        frame.allocate();
+        frame
     }
 
     pub fn width(&self) -> u32 {
@@ -34,29 +42,29 @@ impl Frame {
         &self.pixels
     }
 
-    pub fn composite(&mut self, background: Color) {
-        let background = [background.r, background.g, background.b];
-        for pixel in self.pixels.as_chunks_mut::<4>().0 {
-            let inverse = 255 - u32::from(pixel[3]);
-            for (channel, value) in pixel[..3].iter_mut().zip(background) {
-                *channel =
-                    ((u32::from(*channel) * 255 + u32::from(value) * inverse) / 255).min(255) as u8;
-            }
-            pixel[3] = 255;
-        }
-    }
-
     pub fn resize(&mut self, width: u32, height: u32) {
         if self.width == width && self.height == height {
             return;
         }
         self.width = width;
         self.height = height;
-        self.pixels = vec![0; pixel_len(width, height)];
+        self.allocate();
     }
 
     pub fn clear(&mut self) {
-        self.pixels.fill(0);
+        self.fill(self.background);
+    }
+
+    fn allocate(&mut self) {
+        self.pixels = vec![0; pixel_len(self.width, self.height)];
+        self.fill(self.background);
+    }
+
+    fn fill(&mut self, background: Color) {
+        let pixel = [background.r, background.g, background.b, background.a];
+        for target in self.pixels.as_chunks_mut::<4>().0 {
+            *target = pixel;
+        }
     }
 
     pub fn paint(
@@ -295,10 +303,18 @@ impl Frame {
 
     fn clear_region(&mut self, clip: Clip) {
         let width = self.width as usize;
+        let pixel = [
+            self.background.r,
+            self.background.g,
+            self.background.b,
+            self.background.a,
+        ];
         for y in clip.top..clip.bottom {
             let start = (y as usize * width + clip.left as usize) * 4;
             let end = (y as usize * width + clip.right as usize) * 4;
-            self.pixels[start..end].fill(0);
+            for target in self.pixels[start..end].as_chunks_mut::<4>().0 {
+                *target = pixel;
+            }
         }
     }
 
@@ -443,14 +459,6 @@ fn pixel_len(width: u32, height: u32) -> usize {
 mod tests {
     use super::{Color, Frame};
 
-    fn frame(pixel: [u8; 4]) -> Frame {
-        Frame {
-            width: 1,
-            height: 1,
-            pixels: pixel.to_vec(),
-        }
-    }
-
     #[test]
     fn resize_keeps_the_buffer_of_the_same_size() {
         let mut frame = Frame::new(2, 3);
@@ -476,20 +484,18 @@ mod tests {
     }
 
     #[test]
-    fn an_opaque_pixel_keeps_its_channels() {
-        let mut frame = frame([0x12, 0x34, 0x56, 255]);
+    fn a_background_fill_replaces_every_pixel() {
+        let mut frame = Frame::with_background(1, 1, Color::rgb(20, 23, 28));
 
-        frame.composite(Color::rgb(20, 23, 28));
+        frame.clear();
 
-        assert_eq!(frame.pixels(), &[0x12, 0x34, 0x56, 255]);
+        assert_eq!(frame.pixels(), &[20, 23, 28, 255]);
     }
 
     #[test]
-    fn a_premultiplied_pixel_is_not_multiplied_again() {
-        let mut frame = frame([0x40, 0, 0, 64]);
+    fn a_transparent_background_keeps_alpha_zero() {
+        let frame = Frame::new(2, 1);
 
-        frame.composite(Color::rgb(20, 23, 28));
-
-        assert_eq!(frame.pixels()[0], 0x4e);
+        assert_eq!(frame.pixels(), &[0, 0, 0, 0, 0, 0, 0, 0]);
     }
 }

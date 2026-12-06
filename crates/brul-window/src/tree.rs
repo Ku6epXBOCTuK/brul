@@ -188,7 +188,7 @@ where
         let renderer = match create_renderer(
             self.config.settings.backend,
             &window,
-            self.config.settings.transparent,
+            self.config.background(),
         ) {
             Ok(renderer) => renderer,
             Err(error) => return self.fail(error.into()),

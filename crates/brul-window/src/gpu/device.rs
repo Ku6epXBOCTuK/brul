@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use brul_gpu::effect::{EFFECT_FRAME_SIZE, EFFECT_INSTANCE_SIZE};
+use brul_gui::Color;
 use winit::window::Window;
 
 use crate::gpu_frame::FrameCache;
@@ -12,19 +13,6 @@ use crate::window::WindowError;
 
 use super::effects;
 use super::{Gpu, Textures};
-
-fn clear_color(transparent: bool) -> wgpu::Color {
-    if transparent {
-        wgpu::Color {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-            a: 0.0,
-        }
-    } else {
-        crate::window::CLEAR
-    }
-}
 
 pub(crate) fn premultiplied_blend() -> wgpu::BlendState {
     wgpu::BlendState {
@@ -87,7 +75,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
 }
 
 impl Gpu {
-    pub(crate) fn new(window: &Arc<dyn Window>, transparent: bool) -> Result<Self, WindowError> {
+    pub(crate) fn new(window: &Arc<dyn Window>, background: Color) -> Result<Self, WindowError> {
         // NOTE: the GL backend parks a hidden window on a thread that pumps no messages, and a
         // keyboard layout switch then waits for it forever (wgpu#10504)
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -393,7 +381,7 @@ impl Gpu {
         let effect_targets = effects::targets(&device, config.width, config.height, config.format);
 
         Ok(Self {
-            clear_color: clear_color(transparent),
+            background,
             _instance: instance,
             surface,
             device,
