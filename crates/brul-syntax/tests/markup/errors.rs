@@ -204,7 +204,7 @@ fn each_blocks_parse() {
     let element = |name: &str| Element {
         position: Position::default(),
         name: name.to_owned(),
-        widget: Widget::from_name(name),
+        widget: name.parse().ok(),
         args: Vec::new(),
         block: Block { items: Vec::new() },
     };

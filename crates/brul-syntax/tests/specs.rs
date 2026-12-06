@@ -63,7 +63,7 @@ fn markup_widget_table_matches_the_catalog() {
             continue;
         };
         for name in names.split('`').skip(1).step_by(2) {
-            let Some(widget) = Widget::from_name(name) else {
+            let Ok(widget) = name.parse::<Widget>() else {
                 panic!("markup.md lists widget `{name}`, which the catalog lacks");
             };
             assert_eq!(
@@ -71,10 +71,10 @@ fn markup_widget_table_matches_the_catalog() {
                 *children == EXPRESSION,
                 "markup.md and `Widget::is_leaf` disagree about `{name}`"
             );
-            listed.push(widget.name());
+            listed.push(widget.to_string());
         }
     }
-    let mut expected: Vec<&str> = Widget::ALL.iter().map(|widget| widget.name()).collect();
+    let mut expected: Vec<String> = Widget::ALL.iter().map(ToString::to_string).collect();
     expected.sort_unstable();
     listed.sort_unstable();
     assert_eq!(

@@ -112,7 +112,7 @@ pub(crate) fn builtins() -> CapabilityTable {
                     .collect(),
             })
             .collect();
-        let name = widget.name().to_owned();
+        let name = widget.to_string();
         let spec = match view(widget) {
             Some(view) => CapabilitySpec::View {
                 name,
@@ -299,9 +299,10 @@ mod tests {
     #[test]
     fn every_builtin_widget_has_a_spec_from_the_catalog() {
         let specs = builtins();
-        for widget in Widget::ALL {
-            let spec = specs.get(widget.name()).expect("builtin widget");
-            assert_eq!(spec.name(), widget.name());
+        for &widget in Widget::ALL {
+            let name = widget.to_string();
+            let spec = specs.get(&name).expect("builtin widget");
+            assert_eq!(spec.name(), name.as_str());
             assert_eq!(spec.props().len(), widget.props().len());
             assert_eq!(spec.events().len(), widget.events().len());
             for (built, expected) in spec.props().iter().zip(widget.props()) {
@@ -322,7 +323,7 @@ mod tests {
             }
             assert_eq!(
                 matches!(spec, CapabilitySpec::View { .. }),
-                view(*widget).is_some()
+                view(widget).is_some()
             );
         }
     }

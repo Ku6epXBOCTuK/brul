@@ -40,14 +40,29 @@ macro_rules! define_states {
             $($syntax),+
         }
 
-        impl State {
-            pub const ALL: &'static [State] = &[$(State::$syntax),+];
-
-            pub fn name(self) -> &'static str {
-                match self {
-                    $(State::$syntax => $keyword),+
+        impl ::std::fmt::Display for State {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                match *self {
+                    $(State::$syntax => f.write_str($keyword)),+
                 }
             }
+        }
+
+        impl ::std::str::FromStr for State {
+            type Err = ();
+
+            fn from_str(name: &str) -> Result<Self, Self::Err> {
+                $(
+                    if name == $keyword {
+                        return Ok(State::$syntax);
+                    }
+                )+
+                Err(())
+            }
+        }
+
+        impl State {
+            pub const ALL: &'static [State] = &[$(State::$syntax),+];
         }
     };
 }
@@ -181,10 +196,13 @@ mod tests {
 
     #[test]
     fn every_state_has_its_own_name() {
-        let mut names: Vec<&str> = State::ALL.iter().map(|state| state.name()).collect();
+        let mut names: Vec<String> = State::ALL.iter().map(ToString::to_string).collect();
         assert!(names.iter().all(|name| !name.is_empty()));
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), State::ALL.len());
+        for &state in State::ALL {
+            assert_eq!(state.to_string().parse::<State>(), Ok(state));
+        }
     }
 }

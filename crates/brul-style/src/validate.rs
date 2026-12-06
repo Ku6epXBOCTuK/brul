@@ -164,10 +164,8 @@ pub fn states_with(
             return Err(ValidationError::at(
                 position.class_at,
                 format!(
-                    "state '.{}:{}' needs a base '.{}'",
-                    rule.class,
-                    state.name(),
-                    rule.class
+                    "state '.{}:{state}' needs a base '.{}'",
+                    rule.class, rule.class
                 ),
             ));
         }

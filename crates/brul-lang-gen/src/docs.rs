@@ -93,7 +93,7 @@ pub fn widget_catalog_doc() -> String {
             out,
             "| `{}` | {} | {} |",
             spec.name,
-            spec.ty.name(),
+            spec.ty,
             behavior_role(spec.behavior)
         );
     }
@@ -104,7 +104,7 @@ pub fn widget_catalog_doc() -> String {
         let params = spec
             .params
             .iter()
-            .map(|ty| ty.name())
+            .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", ");
         let _ = writeln!(

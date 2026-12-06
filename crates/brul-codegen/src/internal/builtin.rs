@@ -87,7 +87,7 @@ fn inject_window_policies(declaration: &mut Declaration) {
 fn known(binding: &Binding, widgets: &CapabilityTable, components: &[String]) -> bool {
     match &binding.target {
         Target::Element(name) => {
-            Widget::from_name(name).is_some()
+            name.parse::<Widget>().is_ok()
                 || widgets.contains_key(name)
                 || components.iter().any(|component| component == name)
         }

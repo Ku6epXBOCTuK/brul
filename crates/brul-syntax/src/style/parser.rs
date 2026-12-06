@@ -387,11 +387,9 @@ impl Cursor<'_> {
         }
         let at = self.value_start();
         let name = self.ident()?;
-        let state = State::ALL
-            .iter()
-            .find(|state| state.name() == name)
-            .copied()
-            .ok_or_else(|| Error::at(self.source(), at, Error::UnknownState))?;
+        let state = name
+            .parse::<State>()
+            .map_err(|_| Error::at(self.source(), at, Error::UnknownState))?;
         Ok(Some(state))
     }
 

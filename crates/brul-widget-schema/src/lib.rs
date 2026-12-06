@@ -1,4 +1,4 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString, strum::Display)]
 pub enum Widget {
     Container,
     Text,
@@ -19,14 +19,6 @@ impl Widget {
         Self::WebView,
         Self::Canvas,
     ];
-
-    pub fn from_name(name: &str) -> Option<Self> {
-        name.parse().ok()
-    }
-
-    pub fn name(self) -> &'static str {
-        self.into()
-    }
 
     pub fn is_leaf(self) -> bool {
         match self {
@@ -70,18 +62,12 @@ pub enum Body {
     Children,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
 pub enum ValueType {
     Bool,
     Number,
     String,
     Object,
-}
-
-impl ValueType {
-    pub fn name(self) -> &'static str {
-        self.into()
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,8 +253,9 @@ mod tests {
 
     #[test]
     fn names_round_trip() {
-        for widget in Widget::ALL {
-            assert_eq!(Widget::from_name(widget.name()), Some(*widget));
+        for &widget in Widget::ALL {
+            let name = widget.to_string();
+            assert_eq!(name.parse::<Widget>().ok(), Some(widget));
         }
         for prop in Prop::ALL {
             assert_eq!(prop.spec().key, *prop);

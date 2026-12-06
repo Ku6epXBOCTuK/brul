@@ -99,7 +99,7 @@ impl Cursor<'_> {
 
     fn element(&mut self, name: String, start: usize) -> Result<Element, Error> {
         self.skip_trivia();
-        let widget = Widget::from_name(&name);
+        let widget: Option<Widget> = name.parse().ok();
         let args = if self.peek() == Some('(') {
             self.arg_list()?
         } else {
