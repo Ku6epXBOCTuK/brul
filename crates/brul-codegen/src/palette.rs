@@ -79,6 +79,26 @@ mod tests {
     }
 
     #[test]
+    fn a_root_with_the_palette_service_accepts_theme_refs() {
+        let source = crate::parse_source(
+            r#"<use>use @palette from "palette";</use>
+<markup>window Demo (title: "demo") { }</markup>
+<style>.a { color: theme.accent; }</style>"#,
+        )
+        .expect("root with the palette service");
+        assert_eq!(source.stylesheet.themes.len(), 2);
+    }
+
+    #[test]
+    fn a_component_accepts_theme_refs_without_a_local_source() {
+        crate::parse_source(
+            r#"<markup>component Button { }</markup>
+<style>.button { color: theme.accent; }</style>"#,
+        )
+        .expect("component entry");
+    }
+
+    #[test]
     fn a_root_with_a_palette_service_cannot_declare_a_theme() {
         let Err(error) = crate::parse_source(
             r#"<use>use @palette from "palette";</use>

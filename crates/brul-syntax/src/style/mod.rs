@@ -12,7 +12,7 @@ pub use brul_style::{
 };
 pub use builtin::{Binding, BuiltinStyles, Target, parse_builtin};
 pub use parser::{
-    EffectRule, Override, Style, parse_file, parse_file_in, parse_file_in_with_effects, parse_root,
-    parse_root_with_palette,
+    EffectRule, Override, Style, parse_component, parse_file, parse_file_in,
+    parse_file_in_with_effects, parse_root, parse_root_with_palette,
 };
 pub use rule::Rule;

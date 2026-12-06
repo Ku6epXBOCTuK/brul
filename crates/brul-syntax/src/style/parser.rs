@@ -65,16 +65,41 @@ pub fn parse_file_in_with_effects(
 }
 
 pub fn parse_root(source: &str) -> Result<Style, Error> {
-    parse(source, Scope::Root(None))
+    parse(
+        source,
+        Scope::Root {
+            palette: None,
+            require_source: true,
+        },
+    )
 }
 
 pub fn parse_root_with_palette(source: &str, palette: &[Theme]) -> Result<Style, Error> {
-    parse(source, Scope::Root(Some(palette)))
+    parse(
+        source,
+        Scope::Root {
+            palette: Some(palette),
+            require_source: true,
+        },
+    )
+}
+
+pub fn parse_component(source: &str) -> Result<Style, Error> {
+    parse(
+        source,
+        Scope::Root {
+            palette: None,
+            require_source: false,
+        },
+    )
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum Scope<'a> {
-    Root(Option<&'a [Theme]>),
+    Root {
+        palette: Option<&'a [Theme]>,
+        require_source: bool,
+    },
     Standalone,
     Imported(&'a [Theme]),
     Builtin(&'a [Theme]),
@@ -83,15 +108,24 @@ pub(super) enum Scope<'a> {
 impl<'a> Scope<'a> {
     fn palette(self) -> Option<&'a [Theme]> {
         match self {
-            Self::Root(Some(palette)) | Self::Imported(palette) | Self::Builtin(palette) => {
-                Some(palette)
-            }
-            Self::Root(None) | Self::Standalone => None,
+            Self::Root { palette, .. } => palette,
+            Self::Imported(palette) | Self::Builtin(palette) => Some(palette),
+            Self::Standalone => None,
         }
     }
 
+    fn require_source(self) -> bool {
+        matches!(
+            self,
+            Self::Root {
+                require_source: true,
+                ..
+            }
+        )
+    }
+
     fn allows_overrides(self) -> bool {
-        matches!(self, Self::Root(_))
+        matches!(self, Self::Root { .. })
     }
 
     fn allows_bindings(self) -> bool {
@@ -134,7 +168,13 @@ pub(super) fn parse(source: &str, scope: Scope<'_>) -> Result<Style, Error> {
             bindings.push(binding);
         } else if cursor.eat_keyword("theme") {
             if scope.palette().is_some() {
-                let error = if matches!(scope, Scope::Root(Some(_))) {
+                let error = if matches!(
+                    scope,
+                    Scope::Root {
+                        palette: Some(_),
+                        ..
+                    }
+                ) {
                     Error::ThemeFromService
                 } else {
                     Error::ThemeNotRoot
@@ -181,9 +221,10 @@ pub(super) fn parse(source: &str, scope: Scope<'_>) -> Result<Style, Error> {
             &themes
         }
     };
-    validate::refs(declared, &rules, &positions).map_err(report)?;
+    let require_source = scope.require_source();
+    validate::refs(declared, &rules, &positions, require_source).map_err(report)?;
     for over in &overrides {
-        validate::refs(declared, &over.rules, &over.positions).map_err(report)?;
+        validate::refs(declared, &over.rules, &over.positions, require_source).map_err(report)?;
     }
     validate::states(&rules, &positions).map_err(report)?;
     for binding in &bindings {

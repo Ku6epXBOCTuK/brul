@@ -113,6 +113,28 @@ fn an_imported_stylesheet_checks_refs_against_the_palette() {
 }
 
 #[test]
+fn a_root_theme_ref_without_a_source_is_an_error() {
+    let error = parse_root(".a { color: theme.accent; }").unwrap_err();
+    assert_eq!(error.message(), "theme reference without a theme source");
+}
+
+#[test]
+fn a_root_with_a_local_theme_accepts_theme_refs() {
+    let source = "theme dark { accent: #fff; }\n.a { color: theme.accent; }";
+    assert!(parse_root(source).is_ok());
+}
+
+#[test]
+fn a_standalone_stylesheet_keeps_theme_refs_without_a_source() {
+    assert!(parse_file(".a { color: theme.accent; }").is_ok());
+}
+
+#[test]
+fn a_component_keeps_theme_refs_without_a_source() {
+    assert!(parse_component(".a { color: theme.accent; }").is_ok());
+}
+
+#[test]
 fn theme_keys_may_come_in_any_order() {
     let source =
         "theme light { accent: #fff; radius: 4px; }\ntheme dark { radius: 8px; accent: #000; }";

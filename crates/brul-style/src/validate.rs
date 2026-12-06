@@ -93,36 +93,31 @@ pub fn refs(
     themes: &[Theme],
     rules: &[ClassRule],
     positions: &[RuleAt],
+    require_source: bool,
 ) -> Result<(), ValidationError> {
-    let Some(declared) = themes.first() else {
-        return Ok(());
-    };
+    let declared = themes.first();
     for (rule, position) in rules.iter().zip(positions) {
         for (property, at) in rule.properties.iter().zip(&position.properties) {
-            match &property.value {
-                Value::ThemeRef(key) => {
-                    let Some(expected) = property.kind.theme_type() else {
-                        continue;
-                    };
-                    check(declared, key, expected, property.kind, at.at)?;
+            let expected = match &property.value {
+                Value::ThemeRef(_) => property.kind.theme_type(),
+                Value::ColorExpr(_) | Value::Gradient(_) => Some(ThemeType::Color),
+                _ => None,
+            };
+            let Some(expected) = expected else {
+                continue;
+            };
+            let keys = theme_keys(&property.value);
+            let Some(declared) = declared else {
+                if require_source && !keys.is_empty() {
+                    return Err(ValidationError::at(
+                        at.at,
+                        "theme reference without a theme source".to_owned(),
+                    ));
                 }
-                Value::ColorExpr(expr) => {
-                    let mut keys = Vec::new();
-                    expr.keys(&mut keys);
-                    for key in keys {
-                        check(declared, key, ThemeType::Color, property.kind, at.at)?;
-                    }
-                }
-                Value::Gradient(gradient) => {
-                    for stop in [&gradient.from, &gradient.to] {
-                        let mut keys = Vec::new();
-                        stop.keys(&mut keys);
-                        for key in keys {
-                            check(declared, key, ThemeType::Color, property.kind, at.at)?;
-                        }
-                    }
-                }
-                _ => {}
+                continue;
+            };
+            for key in keys {
+                check(declared, key, expected, property.kind, at.at)?;
             }
         }
     }
@@ -310,6 +305,20 @@ fn walk_key(
     }
     path.pop();
     Ok(())
+}
+
+fn theme_keys(value: &Value) -> Vec<&str> {
+    let mut keys = Vec::new();
+    match value {
+        Value::ThemeRef(key) => keys.push(key.as_str()),
+        Value::ColorExpr(expr) => expr.keys(&mut keys),
+        Value::Gradient(gradient) => {
+            gradient.from.keys(&mut keys);
+            gradient.to.keys(&mut keys);
+        }
+        _ => {}
+    }
+    keys
 }
 
 fn keys(value: &Value) -> Vec<&str> {

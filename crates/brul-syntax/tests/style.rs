@@ -9,8 +9,8 @@ use brul_style::{AreaTemplate, GridLine, LinePlacement, RepeatCount, TrackSize};
 use brul_syntax::markup::EventName;
 use brul_syntax::style::{
     Animation, ClassRule, Color, ColorExpr, ColorValue, Gradient, Kind, Property, Side, State,
-    Stylesheet, Target, Theme, ThemeEntry, Value, parse_builtin, parse_file, parse_file_in,
-    parse_root,
+    Stylesheet, Target, Theme, ThemeEntry, Value, parse_builtin, parse_component, parse_file,
+    parse_file_in, parse_root,
 };
 
 fn sheet(rules: Vec<ClassRule>) -> Stylesheet {

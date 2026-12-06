@@ -63,7 +63,9 @@ pub fn parse(source: &str) -> Result<Source, Error> {
         None => Block::default(),
     };
     let palette = palette::resolve(&uses.services)?;
+    let is_window = declaration.is_window();
     let style = match sfc.style {
+        Some(block) if !is_window => style::parse_component(&padded(source, block))?,
         Some(block) if palette.is_empty() => style::parse_root(&padded(source, block))?,
         Some(block) => style::parse_root_with_palette(&padded(source, block), &palette)?,
         None => style::Style {
