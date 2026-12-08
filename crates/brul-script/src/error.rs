@@ -95,6 +95,20 @@ impl Error {
         }
     }
 
+    pub fn arity(name: impl Into<String>, expected: usize) -> Self {
+        let expected = match expected {
+            0 => "no",
+            1 => "one",
+            2 => "two",
+            3 => "three",
+            _ => "the declared number of",
+        };
+        Self::Arity {
+            name: name.into(),
+            expected,
+        }
+    }
+
     pub fn at_command(self, command: &'static str) -> Self {
         match self {
             Error::Conversion { expected, found } => Error::Argument {

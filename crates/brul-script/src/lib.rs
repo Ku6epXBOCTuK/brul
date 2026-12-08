@@ -24,7 +24,7 @@ pub use host::{Host, HostCommand};
 pub use names::{Names, VariableId};
 pub use object::{Object, ObjectBuilder};
 pub use scope::Scope;
-pub use value::{Fields, Value};
+pub use value::{Fields, Value, command_argument};
 
 pub use brul_syntax::TypeName;
 

@@ -375,6 +375,7 @@ dependencies = [
 name = "brul-command"
 version = "0.1.0"
 dependencies = [
+ "brul-case",
  "syn 2.0.119",
 ]
 

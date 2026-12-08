@@ -43,7 +43,7 @@ pub use brul_reactive::{Effect, EffectScope, Reactive, ReactiveHandle, Signal};
 pub use brul_script::{
     Component, Dyn, Error, EventCall, Fields, FunctionName, Host, HostCommand, Items, Object,
     ObjectBuilder, Scope, Script, TimerId, TimerKind, TimerOwner, TimerRequest, Value, VariableId,
-    items, noop_event,
+    command_argument, items, noop_event,
 };
 pub use brul_style as style;
 pub use brul_syntax::ast;

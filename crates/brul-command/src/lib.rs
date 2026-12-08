@@ -1,3 +1,4 @@
+use brul_case::snake;
 use syn::{FnArg, GenericArgument, Ident, ItemFn, Pat, PathArguments, ReturnType, Type};
 
 pub struct Signature<'a> {
@@ -82,26 +83,67 @@ pub fn kind(ty: &Type) -> Kind {
     }
 }
 
-pub fn result_type(output: &ReturnType) -> Option<&Type> {
-    let ReturnType::Type(_, ty) = output else {
-        return None;
-    };
-    let Type::Path(path) = &**ty else {
-        return Some(ty);
-    };
-    let Some(segment) = path.path.segments.last() else {
-        return Some(ty);
-    };
-    if segment.ident != "Result" {
-        return Some(ty);
+pub fn marker_name(name: &Ident) -> String {
+    format!("__brul_command_{}", snake(&name.to_string()))
+}
+
+pub fn dispatch_name(name: &Ident) -> String {
+    format!("__brul_dispatch_{}", snake(&name.to_string()))
+}
+
+#[derive(Clone, Copy)]
+pub struct Output<'a> {
+    pub ty: Option<&'a Type>,
+    pub is_result: bool,
+}
+
+impl<'a> From<&'a ReturnType> for Output<'a> {
+    fn from(output: &'a ReturnType) -> Self {
+        let ReturnType::Type(_, ty) = output else {
+            return Self {
+                ty: None,
+                is_result: false,
+            };
+        };
+        let Type::Path(path) = &**ty else {
+            return Self {
+                ty: Some(ty),
+                is_result: false,
+            };
+        };
+        let Some(segment) = path.path.segments.last() else {
+            return Self {
+                ty: Some(ty),
+                is_result: false,
+            };
+        };
+        if segment.ident != "Result" {
+            return Self {
+                ty: Some(ty),
+                is_result: false,
+            };
+        }
+        let PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+            return Self {
+                ty: Some(ty),
+                is_result: false,
+            };
+        };
+        let payload = arguments.args.iter().find_map(|argument| match argument {
+            GenericArgument::Type(ty) => Some(ty),
+            _ => None,
+        });
+        match payload {
+            Some(ty) => Self {
+                ty: Some(ty),
+                is_result: true,
+            },
+            None => Self {
+                ty: Some(ty),
+                is_result: false,
+            },
+        }
     }
-    let PathArguments::AngleBracketed(arguments) = &segment.arguments else {
-        return Some(ty);
-    };
-    arguments.args.iter().find_map(|argument| match argument {
-        GenericArgument::Type(ty) => Some(ty),
-        _ => None,
-    })
 }
 
 #[cfg(test)]
@@ -126,8 +168,25 @@ mod tests {
     fn a_result_output_resolves_to_its_type() {
         let item = function("fn act(host: &Host) -> Result<bool, Error> { unimplemented!() }");
         let signature = parse(&item).expect("signature");
-        let ty = result_type(signature.output).expect("type");
-        assert_eq!(kind(ty), Kind::Bool);
+        let output = Output::from(signature.output);
+        assert!(output.is_result);
+        assert_eq!(kind(output.ty.expect("type")), Kind::Bool);
+    }
+
+    #[test]
+    fn a_plain_output_is_not_a_result() {
+        let item = function("fn act(host: &Host) -> bool { unimplemented!() }");
+        let signature = parse(&item).expect("signature");
+        let output = Output::from(signature.output);
+        assert!(!output.is_result);
+        assert_eq!(kind(output.ty.expect("type")), Kind::Bool);
+    }
+
+    #[test]
+    fn adapter_names_come_from_one_rule() {
+        let name: Ident = syn::parse_str("launch_browser").expect("name");
+        assert_eq!(marker_name(&name), "__brul_command_launch_browser");
+        assert_eq!(dispatch_name(&name), "__brul_dispatch_launch_browser");
     }
 
     #[test]

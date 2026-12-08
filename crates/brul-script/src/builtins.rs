@@ -60,10 +60,7 @@ pub fn len_value(mut arguments: Vec<Value>) -> Result<Value, Error> {
 
 fn single_argument(name: &'static str, arguments: &mut Vec<Value>) -> Result<Value, Error> {
     if arguments.len() != 1 {
-        return Err(Error::Arity {
-            name: name.to_owned(),
-            expected: "one",
-        });
+        return Err(Error::arity(name, 1));
     }
     Ok(arguments.remove(0))
 }

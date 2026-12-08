@@ -1,4 +1,4 @@
-use brul_case::{camel, constant, snake};
+use brul_case::{camel, constant};
 use brul_command::Kind;
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
@@ -80,6 +80,30 @@ use widget::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_expansion_keeps_the_annotated_function() {
+        let function: ItemFn = syn::parse_str(
+            "fn act(host: &mut Host, value: String) -> Result<Value, Error> { unimplemented!() }",
+        )
+        .expect("fn");
+        let command = Command::try_from(&function).expect("command");
+        let core = Core(&command);
+        let tokens = quote!(#core).to_string();
+        let parsed: ItemFn = syn::parse_str(&tokens).expect("generated function");
+        assert_eq!(parsed.sig.ident, function.sig.ident);
+        assert_eq!(parsed.sig.inputs.len(), 2);
+        assert!(matches!(parsed.sig.output, ReturnType::Type(..)));
+    }
+
+    #[test]
+    fn the_dynamic_adapter_has_a_generated_name() {
+        let function: ItemFn = syn::parse_str("fn launch_browser(host: &Host) {}").expect("fn");
+        let command = Command::try_from(&function).expect("command");
+        let entry = Entry(&command);
+        let tokens = quote!(#entry).to_string();
+        assert!(tokens.contains("__brul_dispatch_launch_browser"));
+    }
 
     #[test]
     fn a_command_name_is_the_function_name_in_camel_case() {

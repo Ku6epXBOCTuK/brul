@@ -218,6 +218,83 @@ impl TryFrom<&Value> for usize {
     }
 }
 
+pub fn command_argument<'a, T>(value: &'a Value, command: &'static str) -> Result<T, Error>
+where
+    T: TryFrom<&'a Value, Error = Error>,
+{
+    T::try_from(value).map_err(|error| error.at_command(command))
+}
+
+fn integer(number: f64, expected: &'static str, minimum: f64, maximum: f64) -> Result<f64, Error> {
+    if number.fract() == 0.0 && number >= minimum && number < maximum {
+        Ok(number)
+    } else {
+        Err(Error::conversion(expected, &Value::Number(number)))
+    }
+}
+
+impl TryFrom<&Value> for i32 {
+    type Error = Error;
+
+    fn try_from(value: &Value) -> Result<Self, Self::Error> {
+        let number = value
+            .as_number()
+            .ok_or_else(|| Error::conversion("Number", value))?;
+        Ok(integer(number, "a 32-bit integer", -2147483648.0, 2147483648.0)? as Self)
+    }
+}
+
+impl TryFrom<&Value> for i64 {
+    type Error = Error;
+
+    fn try_from(value: &Value) -> Result<Self, Self::Error> {
+        let number = value
+            .as_number()
+            .ok_or_else(|| Error::conversion("Number", value))?;
+        Ok(integer(
+            number,
+            "a 64-bit integer",
+            -9223372036854775808.0,
+            9223372036854775808.0,
+        )? as Self)
+    }
+}
+
+impl TryFrom<&Value> for u32 {
+    type Error = Error;
+
+    fn try_from(value: &Value) -> Result<Self, Self::Error> {
+        let number = value
+            .as_number()
+            .ok_or_else(|| Error::conversion("Number", value))?;
+        Ok(integer(number, "an unsigned 32-bit integer", 0.0, 4294967296.0)? as Self)
+    }
+}
+
+impl TryFrom<&Value> for u64 {
+    type Error = Error;
+
+    fn try_from(value: &Value) -> Result<Self, Self::Error> {
+        let number = value
+            .as_number()
+            .ok_or_else(|| Error::conversion("Number", value))?;
+        Ok(integer(
+            number,
+            "an unsigned 64-bit integer",
+            0.0,
+            18446744073709551616.0,
+        )? as Self)
+    }
+}
+
+impl TryFrom<&Value> for Value {
+    type Error = Error;
+
+    fn try_from(value: &Value) -> Result<Self, Self::Error> {
+        Ok(value.clone())
+    }
+}
+
 pub struct Fields<'a> {
     object: &'a Object,
 }
@@ -357,5 +434,40 @@ mod tests {
                 Object::builder().field("b", Value::Null).into()
             ))
         );
+    }
+
+    #[test]
+    fn every_integer_kind_converts_with_a_range_check() {
+        let number = Value::Number(3.0);
+        assert_eq!(i32::try_from(&number), Ok(3));
+        assert_eq!(i64::try_from(&number), Ok(3));
+        assert_eq!(u32::try_from(&number), Ok(3));
+        assert_eq!(u64::try_from(&number), Ok(3));
+        assert_eq!(Value::try_from(&number), Ok(number.clone()));
+
+        for bad in [-1.0, 3.5, f64::INFINITY] {
+            let value = Value::Number(bad);
+            assert!(u32::try_from(&value).is_err(), "{bad}");
+        }
+        for bad in [3.5, f64::INFINITY] {
+            let value = Value::Number(bad);
+            assert!(i32::try_from(&value).is_err(), "{bad}");
+        }
+        assert_eq!(i32::try_from(&Value::Number(-1.0)), Ok(-1));
+        assert!(u32::try_from(&Value::Number(4294967296.0)).is_err());
+    }
+
+    #[test]
+    fn a_command_argument_names_the_command_on_conversion_error() {
+        let value = Value::from("wrong");
+        assert_eq!(
+            command_argument::<i32>(&value, "act"),
+            Err(Error::Argument {
+                name: "act",
+                expected: "Number",
+                found: "String",
+            })
+        );
+        assert_eq!(command_argument::<i32>(&Value::Number(4.0), "act"), Ok(4));
     }
 }

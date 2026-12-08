@@ -59,7 +59,7 @@ pub(super) fn expand_widget(function: ItemFn) -> Result<TokenStream2> {
     let name = function.sig.ident.clone();
     let wrapper = brul_capability::widget_shim(&name);
     let call = quote! { #name(theme, build, component #(, #names)*) };
-    let result = if is_result(&function.sig.output) {
+    let result = if brul_command::Output::from(&function.sig.output).is_result {
         call
     } else {
         quote! { ::std::result::Result::Ok(#call) }
@@ -83,19 +83,6 @@ pub(super) fn expand_widget(function: ItemFn) -> Result<TokenStream2> {
             #result
         }
     })
-}
-
-pub(super) fn is_result(output: &ReturnType) -> bool {
-    let ReturnType::Type(_, ty) = output else {
-        return false;
-    };
-    let Type::Path(path) = &**ty else {
-        return false;
-    };
-    path.path
-        .segments
-        .last()
-        .is_some_and(|segment| segment.ident == "Result")
 }
 
 pub(super) struct EffectDefinition {

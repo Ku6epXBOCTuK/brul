@@ -9,4 +9,5 @@ repository = "https://github.com/Ku6epXBOCTuK/brul"
 workspace = true
 
 [dependencies]
+brul-case = { workspace = true }
 syn = { workspace = true }

@@ -137,10 +137,7 @@ fn no_arguments(arguments: &[Value], name: &str) -> Result<(), Error> {
     if arguments.is_empty() {
         Ok(())
     } else {
-        Err(Error::Arity {
-            name: name.to_owned(),
-            expected: "no",
-        })
+        Err(Error::arity(name, 0))
     }
 }
 
@@ -149,10 +146,7 @@ where
     T: for<'a> TryFrom<&'a Value, Error = Error>,
 {
     let [value] = arguments else {
-        return Err(Error::Arity {
-            name: name.to_owned(),
-            expected: "one",
-        });
+        return Err(Error::arity(name, 1));
     };
     T::try_from(value).map_err(|error| error.at_command(name))
 }

@@ -60,7 +60,29 @@ fn act(
     )))
 }
 
-host! { TestHost: act }
+#[command]
+fn typed(host: &mut TestHost, count: i32) -> Result<Value, Error> {
+    host.calls += 1;
+    Ok(Value::from(count.to_string()))
+}
+
+#[command]
+fn plain(host: &mut TestHost, value: String) -> Value {
+    host.calls += 1;
+    Value::from(value)
+}
+
+#[command]
+fn echo(host: &mut TestHost, value: &str) -> Result<&'static str, Error> {
+    host.calls += 1;
+    if value.is_empty() {
+        Ok("empty")
+    } else {
+        Ok("echo")
+    }
+}
+
+host! { TestHost: act, typed, plain, echo }
 
 fn draft(port: Option<Value>) -> Value {
     let mut object = Object::builder().field("name", Value::from("garden"));
@@ -123,7 +145,10 @@ fn a_missing_field_names_the_field() {
 
 #[test]
 fn the_generated_host_lists_its_commands() {
-    assert_eq!(TestHost { calls: 0 }.commands(), vec!["act"]);
+    assert_eq!(
+        TestHost { calls: 0 }.commands(),
+        vec!["act", "typed", "plain", "echo"]
+    );
 }
 
 #[test]
@@ -146,4 +171,67 @@ fn a_short_argument_list_is_an_arity_error() {
             expected: "the declared number of",
         })
     );
+}
+
+#[test]
+fn an_annotated_command_keeps_its_typed_rust_signature() {
+    let mut host = TestHost { calls: 0 };
+    let value = act(
+        &mut host,
+        Action::Hide,
+        Draft {
+            name: "garden".to_owned(),
+            port: 8080,
+        },
+        "tag",
+        2.5,
+        true,
+    )
+    .expect("command");
+
+    assert_eq!(
+        value,
+        Value::from("hide garden 8080 tag 2.5 true".to_owned())
+    );
+    assert_eq!(host.calls, 1);
+}
+
+#[test]
+fn an_integer_command_is_checked_on_the_dynamic_path() {
+    let mut host = TestHost { calls: 0 };
+    assert_eq!(
+        host.call("typed", &[Value::from(3.0)]).expect("command"),
+        Value::from("3".to_owned())
+    );
+    assert_eq!(
+        host.call("typed", &[Value::from(3.5)]),
+        Err(Error::Argument {
+            name: "typed",
+            expected: "a 32-bit integer",
+            found: "Number",
+        })
+    );
+}
+
+#[test]
+fn a_command_without_a_result_output_is_wrapped_by_the_adapter() {
+    let mut host = TestHost { calls: 0 };
+    assert_eq!(
+        host.call("plain", &[Value::from("hi")]).expect("command"),
+        Value::from("hi".to_owned())
+    );
+    assert_eq!(
+        plain(&mut host, "direct".to_owned()),
+        Value::from("direct".to_owned())
+    );
+}
+
+#[test]
+fn a_borrowed_result_is_owned_by_the_adapter() {
+    let mut host = TestHost { calls: 0 };
+    assert_eq!(
+        host.call("echo", &[Value::from("hi")]).expect("command"),
+        Value::from("echo".to_owned())
+    );
+    assert_eq!(echo(&mut host, "direct"), Ok("echo"));
 }

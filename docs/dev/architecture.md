@@ -306,7 +306,9 @@ typo in a name does not compile through the wrapper. Dynamic values pass through
 `script::validate_build` checks call names and types at build time. A typo or a
 wrong type stops `cargo build` with a path and line number from the `.brul`
 file. The generated call goes through the typed marker `HostCommand`.
-`Host::call(&str, &[Value])` remains the low-level path for dynamic calls.
+`Host::call(&str, &[Value])` remains the low-level path for dynamic calls. The
+annotated Rust function keeps its own name and typed signature; the macro adds
+hidden adapters for both paths and does not replace the function body.
 
 Why: a theme change tests the whole path before rewriting DSL. Selection, hover
 and press from the `pointer` policy, checkboxes, and startup all go through the

@@ -58,12 +58,11 @@ pub fn collect(root: &Path) -> Result<Commands, Error> {
                 .iter()
                 .map(|(_, ty)| command_type(brul_command::kind(ty)))
                 .collect();
-            let result = match signature.output {
-                syn::ReturnType::Default => Type::Null,
-                _ => brul_command::result_type(signature.output)
-                    .map(|ty| command_type(brul_command::kind(ty)))
-                    .unwrap_or(Type::Object),
-            };
+            let output = brul_command::Output::from(signature.output);
+            let result = output
+                .ty
+                .map(|ty| command_type(brul_command::kind(ty)))
+                .unwrap_or(Type::Null);
             let command = Command {
                 name: camel(&name),
                 path,
