@@ -1,5 +1,6 @@
 mod builtins;
 mod docs;
+mod keywords;
 mod types;
 
 pub use docs::{builtins_doc, types_doc, widget_catalog_doc};
