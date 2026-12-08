@@ -233,7 +233,7 @@ fn run_case<C: Case>(name: &str) {
         assert!(
             i64::from(node.y) + i64::from(node.height) <= i64::from(expected.size.height),
             "{name}: node {:?} at y={} height={} exceeds window {}",
-            node.kind,
+            node.content.kind(),
             node.y,
             node.height,
             expected.size.height
@@ -241,7 +241,10 @@ fn run_case<C: Case>(name: &str) {
     }
     for kind in expected.kinds {
         assert!(
-            snapshot.nodes.iter().any(|node| node.kind == *kind),
+            snapshot
+                .nodes
+                .iter()
+                .any(|node| node.content.kind() == *kind),
             "{name}: missing {kind:?} node"
         );
     }

@@ -2,8 +2,8 @@ use std::rc::Rc;
 
 use crate::{
     AtlasFormat, AtlasSlot, CanvasPainter, Color, Dirty, Gradient, Image, Paint, PaintCommand,
-    PaintCtx, Rect, Shadow, TextLayout, TextShaper, Texture, WidgetId, WidgetKind, WidgetSnapshot,
-    WidgetSnapshotNode, WidgetStyle,
+    PaintCtx, Rect, Shadow, SnapshotContent, TextLayout, TextShaper, Texture, WidgetId,
+    WidgetSnapshot, WidgetSnapshotNode, WidgetStyle,
 };
 
 #[derive(Clone, Debug)]
@@ -65,18 +65,22 @@ pub fn draw_commands(
         let Some(opacity) = opacity(node.style.opacity) else {
             continue;
         };
-        if node.kind != WidgetKind::PlatformView {
+        if !matches!(node.content, SnapshotContent::PlatformView { .. }) {
             push_shape(index, node, opacity, out);
         }
-        match node.kind {
-            WidgetKind::Text => push_text(index, node, opacity, out),
-            WidgetKind::Image => push_image(index, node, opacity, out),
-            WidgetKind::Canvas => {
-                if let Some(painter) = &node.canvas {
+        match &node.content {
+            SnapshotContent::Text { layout } => {
+                if let Some(layout) = layout {
+                    push_glyphs(index, node, layout, 0, opacity, out);
+                }
+            }
+            SnapshotContent::Image { image } => push_image(index, node, image, opacity, out),
+            SnapshotContent::Canvas { painter } => {
+                if let Some(painter) = painter {
                     push_canvas(index, node, painter.as_ref(), opacity, shaper, scale, out);
                 }
             }
-            WidgetKind::View | WidgetKind::Structure | WidgetKind::PlatformView => {}
+            SnapshotContent::View | SnapshotContent::PlatformView { .. } => {}
         }
     }
 }
@@ -102,13 +106,6 @@ fn push_shape(index: usize, node: &WidgetSnapshotNode, opacity: f32, out: &mut V
         draw_fill,
         opacity,
     }));
-}
-
-fn push_text(index: usize, node: &WidgetSnapshotNode, opacity: f32, out: &mut Vec<DrawCommand>) {
-    let Some(text) = &node.text else {
-        return;
-    };
-    push_glyphs(index, node, text, 0, opacity, out);
 }
 
 fn push_glyphs(
@@ -193,10 +190,13 @@ fn push_canvas(
     }
 }
 
-fn push_image(index: usize, node: &WidgetSnapshotNode, opacity: f32, out: &mut Vec<DrawCommand>) {
-    let Some(image) = &node.image else {
-        return;
-    };
+fn push_image(
+    index: usize,
+    node: &WidgetSnapshotNode,
+    image: &Image,
+    opacity: f32,
+    out: &mut Vec<DrawCommand>,
+) {
     let Some((texture, tint)) =
         resolved_image(image, node.content_width, node.content_height, &node.style)
     else {
@@ -248,7 +248,6 @@ fn vertical_offset(node: &WidgetSnapshotNode, height: u32) -> i32 {
     node.style
         .vertical_align
         .offset(node.content_height, height) as i32
-        - node.scroll
 }
 
 fn glyph_tint(format: AtlasFormat, color: Color) -> Option<Color> {

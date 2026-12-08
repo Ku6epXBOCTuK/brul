@@ -5,12 +5,14 @@ mod layout_cases;
 #[path = "widget/style_cases.rs"]
 mod style_cases;
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use brul_gui::{
-    Class, Color, Cursor, Dimension, Direction, DispatchEvent, KeyModifiers, Layers, LayoutPatch,
-    LayoutStyle, Padding, Paint, RawEvent, Size, StyleSet, StyleState, TextAlign, TextEngine,
-    TextStyle, TextStylePatch, TextStyleSet, Texture, Transitions, Widget, WidgetError, WidgetId,
+    CanvasSpec, Class, Color, Cursor, Dimension, Direction, DispatchEvent, KeyModifiers, Layers,
+    LayoutPatch, LayoutStyle, Padding, Paint, PlatformViewId, RawEvent, Size, SnapshotContent,
+    StateId, StyleSet, StyleState, TextAlign, TextEngine, TextLayout, TextStyle, TextStylePatch,
+    TextStyleSet, Texture, Transitions, Widget, WidgetError, WidgetId, WidgetSnapshotNode,
     WidgetStyle, WidgetStylePatch, WidgetTree,
 };
 
@@ -27,6 +29,16 @@ fn style(background: Color) -> WidgetStyle {
         background: Paint::Color(background),
         ..WidgetStyle::default()
     }
+}
+
+fn text_layout(node: &WidgetSnapshotNode) -> Rc<TextLayout> {
+    let SnapshotContent::Text {
+        layout: Some(layout),
+    } = &node.content
+    else {
+        panic!("text layout");
+    };
+    Rc::clone(layout)
 }
 
 #[test]
@@ -404,8 +416,8 @@ fn text_in_an_auto_container_shapes_inside_its_padding() {
     let node = snapshot.node(text_id).expect("text");
 
     assert_eq!(node.height, reference_node.height);
-    let text = node.text.as_ref().expect("text layout");
-    let reference_text = reference_node.text.as_ref().expect("text layout");
+    let text = text_layout(node);
+    let reference_text = text_layout(reference_node);
     assert_eq!(text.size, reference_text.size);
     assert!(text.size.width <= 360);
 }
@@ -436,7 +448,7 @@ fn text_is_measured_and_wrapped_by_layout() {
 
     assert_eq!(node.width, 80);
     assert!(node.height > 28);
-    let text = node.text.as_ref().expect("text layout");
+    let text = text_layout(node);
     assert!(!text.glyphs.is_empty());
     assert!(text.size.width <= 80);
 }
@@ -462,5 +474,47 @@ fn image_keeps_texture_size() {
     let node = snapshot.node(image_id).expect("image");
 
     assert_eq!((node.width, node.height), (2, 1));
-    assert!(node.image.is_some());
+    assert!(matches!(node.content, SnapshotContent::Image { .. }));
+}
+
+#[test]
+fn snapshot_carries_one_content_value_per_widget_kind() {
+    let texture = Texture::from_rgba(1, 1, &[255, 0, 0, 255]).expect("texture");
+    let platform = Widget::platform_view(
+        PlatformViewId::new(StateId::source("test", "view")),
+        "source",
+    );
+    let root = Widget::column(vec![
+        Widget::text("a"),
+        Widget::image(texture),
+        Widget::canvas(CanvasSpec::new()),
+        platform,
+    ]);
+    let mut tree = WidgetTree::new(root);
+    let mut engine = TextEngine::new();
+
+    tree.layout(
+        &mut engine,
+        Size {
+            width: 100,
+            height: 100,
+        },
+        1.0,
+    )
+    .expect("layout");
+    let snapshot = tree.snapshot().expect("snapshot");
+    let nodes = &snapshot.nodes;
+
+    assert_eq!(nodes.len(), 5);
+    assert!(matches!(nodes[0].content, SnapshotContent::View));
+    assert!(matches!(
+        nodes[1].content,
+        SnapshotContent::Text { layout: Some(_) }
+    ));
+    assert!(matches!(nodes[2].content, SnapshotContent::Image { .. }));
+    assert!(matches!(nodes[3].content, SnapshotContent::Canvas { .. }));
+    assert!(matches!(
+        nodes[4].content,
+        SnapshotContent::PlatformView { .. }
+    ));
 }

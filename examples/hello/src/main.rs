@@ -121,10 +121,10 @@ mod tests {
             .expect("nodes");
         assert!(bottom <= 240, "the content ends at {bottom}");
         assert!(
-            snapshot
-                .nodes
-                .iter()
-                .any(|node| node.kind == brul::gui::WidgetKind::View && node.height == 32),
+            snapshot.nodes.iter().any(|node| matches!(
+                node.content,
+                brul::gui::SnapshotContent::View
+            ) && node.height == 32),
             "the kit buttons are missing"
         );
     }

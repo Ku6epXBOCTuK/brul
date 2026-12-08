@@ -154,29 +154,24 @@ pub(super) fn snapshot_node(
             0,
         ));
     }
-    let text = match &node.data {
-        Content::Text { .. } => texts
-            .get(&node.id)
-            .map(|cached| cached.variants.resolve(node.state)),
-        _ => None,
-    };
-    let image = match &node.data {
-        Content::Image(image) => Some(image.clone()),
-        _ => None,
-    };
-    let platform_view = match &node.data {
-        Content::PlatformView(spec) => Some(spec.clone()),
-        _ => None,
-    };
-    let canvas = if matches!(node.data, Content::Canvas(_)) {
-        painters.get(&node.id).cloned()
-    } else {
-        None
+    let content = match &node.data {
+        Content::View | Content::Structure => SnapshotContent::View,
+        Content::Text { .. } => SnapshotContent::Text {
+            layout: texts
+                .get(&node.id)
+                .map(|cached| cached.variants.resolve(node.state)),
+        },
+        Content::Image(image) => SnapshotContent::Image {
+            image: image.clone(),
+        },
+        Content::Canvas(_) => SnapshotContent::Canvas {
+            painter: painters.get(&node.id).cloned(),
+        },
+        Content::PlatformView(spec) => SnapshotContent::PlatformView { spec: spec.clone() },
     };
 
     WidgetSnapshotNode {
         id: node.id,
-        kind: node.data.kind(),
         x: layout_box.x,
         y: layout_box.y,
         width: layout_box.width,
@@ -188,14 +183,7 @@ pub(super) fn snapshot_node(
         content_height,
         state: node.state,
         style,
-        text,
-        preedit: None,
-        caret: None,
-        selection: Vec::new(),
-        scroll: 0,
-        image,
-        canvas,
-        platform_view,
+        content,
         effect: node.effect.clone(),
         clips: node_clips,
     }

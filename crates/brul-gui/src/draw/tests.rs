@@ -29,21 +29,22 @@ fn draw(snapshot: &WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> {
 }
 
 #[test]
-fn vertical_offset_and_scroll_apply_to_glyphs() {
+fn vertical_align_offsets_glyphs() {
     let mut snapshot = text_snapshot();
     let node = text_node(&mut snapshot);
     node.content_x = 5;
     node.content_y = 7;
     node.content_height = 40;
-    node.scroll = 3;
     node.style.vertical_align = VerticalAlign::Center;
-    let text = node.text.as_ref().expect("text");
+    let SnapshotContent::Text { layout: Some(text) } = &node.content else {
+        panic!("text layout");
+    };
     let first = text.glyphs[0];
     let height = text.size.height;
 
     let commands = draw(&snapshot, &Dirty::all());
 
-    let offset = VerticalAlign::Center.offset(40, height) as i32 - 3;
+    let offset = VerticalAlign::Center.offset(40, height) as i32;
     let glyph = commands
         .iter()
         .find_map(|command| match command {
@@ -80,11 +81,12 @@ fn image_tint_is_resolved_once() {
         .with_tint(Color::rgb(10, 20, 30));
     let mut snapshot = text_snapshot();
     let node = text_node(&mut snapshot);
-    node.kind = WidgetKind::Image;
     node.content_width = 4;
     node.content_height = 5;
     node.style.tint = Some(Color::rgb(40, 50, 60));
-    node.image = Some(Image::from(texture));
+    node.content = SnapshotContent::Image {
+        image: Image::from(texture),
+    };
 
     let commands = draw(&snapshot, &Dirty::all());
 

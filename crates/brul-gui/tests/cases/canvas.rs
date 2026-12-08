@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use brul_gui::{
     CanvasPainter, CanvasSpec, CaretArea, Color, Dimension, Dirty, DrawCommand, LayoutStyle,
-    PaintCommand, PaintCtx, PaintGlyph, PaintRect, Size, StyleSet, TextEngine, TextStyle, Widget,
-    WidgetStyle, WidgetTree, draw_commands,
+    PaintCommand, PaintCtx, PaintGlyph, PaintRect, Size, SnapshotContent, StyleSet, TextEngine,
+    TextStyle, Widget, WidgetStyle, WidgetTree, draw_commands,
 };
 
 struct ShapingPainter;
@@ -129,7 +129,10 @@ fn canvas_clips_painter_output_to_content() {
         .find(|node| node.id == id)
         .expect("canvas");
     assert_eq!(node.clips.len(), 1);
-    assert!(node.canvas.is_some());
+    assert!(matches!(
+        node.content,
+        SnapshotContent::Canvas { painter: Some(_) }
+    ));
 }
 
 #[test]

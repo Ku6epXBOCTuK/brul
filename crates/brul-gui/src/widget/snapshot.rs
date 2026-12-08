@@ -4,7 +4,7 @@ use crate::effect::EffectSpec;
 use crate::image::Image;
 use crate::layout::Size;
 use crate::rect::ClipRect;
-use crate::text::{CaretPosition, SelectionRect, TextLayout};
+use crate::text::TextLayout;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -22,9 +22,37 @@ impl WidgetSnapshot {
 }
 
 #[derive(Clone)]
+pub enum SnapshotContent {
+    View,
+    Text {
+        layout: Option<Rc<TextLayout>>,
+    },
+    Image {
+        image: Image,
+    },
+    Canvas {
+        painter: Option<Rc<dyn CanvasPainter>>,
+    },
+    PlatformView {
+        spec: PlatformViewSpec,
+    },
+}
+
+impl SnapshotContent {
+    pub fn kind(&self) -> WidgetKind {
+        match self {
+            Self::View => WidgetKind::View,
+            Self::Text { .. } => WidgetKind::Text,
+            Self::Image { .. } => WidgetKind::Image,
+            Self::Canvas { .. } => WidgetKind::Canvas,
+            Self::PlatformView { .. } => WidgetKind::PlatformView,
+        }
+    }
+}
+
+#[derive(Clone)]
 pub struct WidgetSnapshotNode {
     pub id: WidgetId,
-    pub kind: WidgetKind,
     pub x: i32,
     pub y: i32,
     pub width: u32,
@@ -36,14 +64,7 @@ pub struct WidgetSnapshotNode {
     pub content_height: u32,
     pub state: WidgetState,
     pub style: WidgetStyle,
-    pub text: Option<Rc<TextLayout>>,
-    pub preedit: Option<Rc<TextLayout>>,
-    pub caret: Option<CaretPosition>,
-    pub selection: Vec<SelectionRect>,
-    pub scroll: i32,
-    pub image: Option<Image>,
-    pub canvas: Option<Rc<dyn CanvasPainter>>,
-    pub platform_view: Option<PlatformViewSpec>,
+    pub content: SnapshotContent,
     pub effect: Option<EffectSpec>,
     pub clips: Vec<ClipRect>,
 }

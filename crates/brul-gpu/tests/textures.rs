@@ -4,8 +4,8 @@ use std::time::Duration;
 use brul_gpu::{TEXTURE_INSTANCE_SIZE, texture_instance_bytes, texture_instances};
 use brul_gui::{
     Advance, ClipRect, Color, Dimension, Dirty, DrawCommand, ExternalTexture, Image, LayoutStyle,
-    Revision, Size, StyleSet, TextEngine, Texture, TextureSnapshot, Vector, Widget, WidgetKind,
-    WidgetStyle, WidgetTree, draw_commands,
+    Revision, Size, SnapshotContent, StyleSet, TextEngine, Texture, TextureSnapshot, Vector,
+    Widget, WidgetStyle, WidgetTree, draw_commands,
 };
 
 fn layout(widget: Widget) -> (TextEngine, brul_gui::WidgetSnapshot) {
@@ -213,7 +213,7 @@ fn a_dirty_filter_builds_only_changed_glyphs() {
     let text_id = snapshot
         .nodes
         .iter()
-        .find(|node| node.kind == WidgetKind::Text)
+        .find(|node| matches!(node.content, SnapshotContent::Text { .. }))
         .expect("text")
         .id;
     let clips = brul_gpu::ClipSet::default();

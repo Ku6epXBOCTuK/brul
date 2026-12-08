@@ -284,7 +284,7 @@ fn hover_switches_the_text_variant_without_relayout() {
     let base = {
         let snapshot = tree.snapshot().expect("snapshot");
         let node = snapshot.node(id).expect("text");
-        node.text.clone().expect("text layout")
+        text_layout(node)
     };
 
     tree.set_hovered(id, true);
@@ -293,7 +293,7 @@ fn hover_switches_the_text_variant_without_relayout() {
         let node = snapshot.node(id).expect("text");
         assert_eq!(node.width, 80);
         assert_eq!(node.height, 20);
-        node.text.clone().expect("text layout")
+        text_layout(node)
     };
     assert!(hovered.glyphs[0].x > base.glyphs[0].x);
 
@@ -301,7 +301,7 @@ fn hover_switches_the_text_variant_without_relayout() {
     let after = {
         let snapshot = tree.snapshot().expect("snapshot");
         let node = snapshot.node(id).expect("text");
-        node.text.clone().expect("text layout")
+        text_layout(node)
     };
     assert_eq!(after.glyphs[0].x, base.glyphs[0].x);
 }

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use brul_gui::{PlatformViewId, WidgetKind, WidgetSnapshot};
+use brul_gui::{PlatformViewId, SnapshotContent, WidgetSnapshot};
 use raw_window_handle::{HasWindowHandle, WindowHandle};
 use thiserror::Error;
 
@@ -338,9 +338,10 @@ impl PlatformViews {
         let targets = snapshot
             .nodes
             .iter()
-            .filter(|node| node.kind == WidgetKind::PlatformView)
             .filter_map(|node| {
-                let spec = node.platform_view.as_ref()?;
+                let SnapshotContent::PlatformView { spec } = &node.content else {
+                    return None;
+                };
                 let bounds = PlatformViewBounds {
                     x: node.x,
                     y: node.y,
