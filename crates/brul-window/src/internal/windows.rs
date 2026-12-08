@@ -11,6 +11,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
 
 use crate::input::{scheme, system_scheme};
+use crate::surface::RendererContext;
 use crate::tree::{Step, TreeApp, tree_app, wakeup_at};
 use crate::window::{ColorScheme, Waker, WindowCommand, WindowError, WindowKey, WindowSpec};
 
@@ -64,6 +65,7 @@ struct Windows<C, H, F, W, E> {
     waker: Waker,
     frame: W,
     error: Rc<Cell<Option<E>>>,
+    renderer_context: RendererContext,
     windows: Vec<(WindowKey, TreeApp<E>)>,
     opened: bool,
 }
@@ -93,6 +95,7 @@ where
             waker,
             frame,
             error,
+            renderer_context: RendererContext::default(),
             windows: Vec::new(),
             opened: false,
         }
@@ -147,7 +150,8 @@ where
             Rc::clone(&self.error),
             spec.commands,
             spec.platform,
-        );
+        )
+        .with_renderer_context(self.renderer_context.clone());
 
         if app.open(event_loop, Some(spec.tree)) == Step::Exit {
             event_loop.exit();

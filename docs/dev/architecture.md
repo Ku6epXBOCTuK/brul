@@ -217,8 +217,10 @@ The backend presents only when there is something to show: non-empty dirty after
 a rebuild, first display, a size change, or a lost frame. A wake-up without
 changes does not render or present a frame.
 
-Each window creates its own `wgpu::Instance` and device. A shared context is a
-separate task.
+All windows of one event loop share one `wgpu::Instance`, adapter, device, and
+queue. Each window owns its surface, configuration, buffers, and pipelines. A
+new device is created only when the shared adapter cannot present to a window's
+surface.
 
 A platform view is a snapshot node with its own `PlatformViewId` and source.
 BRUL neither draws its content nor owns its pixels. After layout, `brul-window`

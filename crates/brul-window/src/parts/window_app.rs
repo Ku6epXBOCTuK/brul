@@ -193,6 +193,7 @@ pub(super) struct App {
     pub(super) config: WindowConfig,
     pub(super) window: Option<Arc<dyn Window>>,
     pub(super) renderer: Option<Renderer>,
+    pub(super) renderer_context: RendererContext,
     pub(super) error: Rc<Cell<Option<WindowError>>>,
     pub(super) revealed: bool,
 }
@@ -207,7 +208,7 @@ impl ApplicationHandler for App {
             Ok(window) => window,
             Err(error) => return self.fail(event_loop, error),
         };
-        let renderer = match create_renderer(
+        let renderer = match self.renderer_context.create(
             self.config.settings.backend,
             &window,
             self.config.background(),

@@ -13,12 +13,19 @@ use crate::gpu_frame::FrameCache;
 use effects::EffectPipeline;
 use textures::Textures;
 
+pub(crate) struct GpuDevice {
+    pub(crate) adapter: wgpu::Adapter,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
+    pub(crate) instance: wgpu::Instance,
+}
+
 pub(crate) struct Gpu {
     background: Color,
-    _instance: wgpu::Instance,
     pub(crate) surface: wgpu::Surface<'static>,
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
+    _instance: wgpu::Instance,
     pub(crate) config: wgpu::SurfaceConfiguration,
     shape_layout: wgpu::BindGroupLayout,
     shape_pipeline: wgpu::RenderPipeline,

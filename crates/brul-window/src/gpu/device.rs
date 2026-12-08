@@ -1,18 +1,17 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::pin;
-use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
+use std::time::Instant;
 
 use brul_gpu::effect::{EFFECT_FRAME_SIZE, EFFECT_INSTANCE_SIZE};
 use brul_gui::Color;
-use winit::window::Window;
 
 use crate::gpu_frame::FrameCache;
 use crate::window::WindowError;
 
 use super::effects;
-use super::{Gpu, Textures};
+use super::{Gpu, GpuDevice, Textures};
 
 pub(crate) fn premultiplied_blend() -> wgpu::BlendState {
     wgpu::BlendState {
@@ -74,26 +73,52 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-impl Gpu {
-    pub(crate) fn new(window: &Arc<dyn Window>, background: Color) -> Result<Self, WindowError> {
+impl GpuDevice {
+    pub(crate) fn instance() -> wgpu::Instance {
         // NOTE: the GL backend parks a hidden window on a thread that pumps no messages, and a
         // keyboard layout switch then waits for it forever (wgpu#10504)
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         descriptor.backends = wgpu::Backends::PRIMARY;
+        let started = Instant::now();
         let instance = wgpu::Instance::new(descriptor);
-        let surface = instance.create_surface(Arc::clone(window))?;
+        crate::perf::gpu_instance(started.elapsed().as_secs_f64() * 1000.0);
+        instance
+    }
+
+    pub(crate) fn new(
+        instance: wgpu::Instance,
+        surface: Option<&wgpu::Surface<'static>>,
+    ) -> Result<Self, WindowError> {
+        let started = Instant::now();
         let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::None,
             force_fallback_adapter: false,
-            compatible_surface: Some(&surface),
+            compatible_surface: surface,
             apply_limit_buckets: false,
         }))?;
+        let adapter_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
+        crate::perf::gpu_device(adapter_ms, started.elapsed().as_secs_f64() * 1000.0);
+        Ok(Self {
+            adapter,
+            device,
+            queue,
+            instance,
+        })
+    }
+}
 
-        let size = window.surface_size();
-        let capabilities = surface.get_capabilities(&adapter);
+impl Gpu {
+    pub(crate) fn new(
+        shared: &GpuDevice,
+        surface: wgpu::Surface<'static>,
+        size: (u32, u32),
+        background: Color,
+    ) -> Result<Self, WindowError> {
+        let capabilities = surface.get_capabilities(&shared.adapter);
         let mut config = surface
-            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .get_default_config(&shared.adapter, size.0.max(1), size.1.max(1))
             .ok_or(WindowError::NoSurfaceConfig)?;
         config.alpha_mode = alpha_mode(&capabilities);
         let unorm = unorm_format(config.format);
@@ -114,7 +139,10 @@ impl Gpu {
         if surface_copy {
             config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
-        surface.configure(&device, &config);
+        let device = &shared.device;
+        let started = Instant::now();
+        surface.configure(device, &config);
+        crate::perf::gpu_window(started.elapsed().as_secs_f64() * 1000.0);
         if capture {
             tracing::info!("brul capture: surface format {:?}", config.format);
         }
@@ -378,14 +406,14 @@ impl Gpu {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let effect_targets = effects::targets(&device, config.width, config.height, config.format);
+        let effect_targets = effects::targets(device, config.width, config.height, config.format);
 
         Ok(Self {
             background,
-            _instance: instance,
             surface,
-            device,
-            queue,
+            device: shared.device.clone(),
+            queue: shared.queue.clone(),
+            _instance: shared.instance.clone(),
             config,
             shape_layout,
             shape_pipeline,

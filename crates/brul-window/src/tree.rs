@@ -15,7 +15,7 @@ use crate::input::system_scheme;
 use crate::platform::{
     PlatformBackendFactory, PlatformMessageHandler, PlatformSpec, PlatformViews, PlatformWindow,
 };
-use crate::surface::{Renderer, Surface, create_renderer};
+use crate::surface::{Renderer, RendererContext, Surface};
 use crate::window::{
     ColorScheme, WindowCommand, WindowConfig, WindowError, WindowKey, create_window,
 };
@@ -57,6 +57,7 @@ pub(crate) struct TreeApp<E = WindowError> {
     platform_messages: PlatformMessageHandler,
     window: Option<Arc<dyn Window>>,
     renderer: Option<Renderer>,
+    renderer_context: RendererContext,
     engine: Option<TextEngine>,
     error: Rc<Cell<Option<E>>>,
     pub(crate) timers: Vec<Timer>,
@@ -128,6 +129,7 @@ where
         handler,
         window: None,
         renderer: None,
+        renderer_context: RendererContext::default(),
         engine: None,
         platform: PlatformViews::default(),
         platform_factory,
@@ -159,6 +161,11 @@ impl<E> TreeApp<E>
 where
     E: From<WindowError> + std::fmt::Display + 'static,
 {
+    pub(crate) fn with_renderer_context(mut self, context: RendererContext) -> Self {
+        self.renderer_context = context;
+        self
+    }
+
     pub(crate) fn open(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
@@ -185,7 +192,7 @@ where
                 };
             self.platform.set_backend(backend);
         }
-        let renderer = match create_renderer(
+        let renderer = match self.renderer_context.create(
             self.config.settings.backend,
             &window,
             self.config.background(),

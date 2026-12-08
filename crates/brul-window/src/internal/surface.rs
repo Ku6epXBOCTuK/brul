@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use brul_gpu::effect::Effects;
@@ -5,7 +7,7 @@ use brul_gui::{Color, Cursor, Dirty, TextEngine, WidgetSnapshot};
 use winit::cursor::{Cursor as WinitCursor, CursorIcon};
 use winit::window::{Window, WindowLevel};
 
-use crate::gpu::Gpu;
+use crate::gpu::{Gpu, GpuDevice};
 use crate::software::SoftwareRenderer;
 use crate::window::{Backend, WindowError};
 
@@ -164,13 +166,43 @@ impl Renderer {
     }
 }
 
-pub(crate) fn create_renderer(
-    backend: Backend,
-    window: &Arc<dyn Window>,
-    background: Color,
-) -> Result<Renderer, WindowError> {
-    match backend {
-        Backend::Software => SoftwareRenderer::new(window, background).map(Renderer::Software),
-        Backend::Gpu => Gpu::new(window, background).map(|gpu| Renderer::Gpu(Box::new(gpu))),
+#[derive(Clone, Default)]
+pub(crate) struct RendererContext(Rc<RefCell<Option<Rc<GpuDevice>>>>);
+
+impl RendererContext {
+    pub(crate) fn create(
+        &self,
+        backend: Backend,
+        window: &Arc<dyn Window>,
+        background: Color,
+    ) -> Result<Renderer, WindowError> {
+        match backend {
+            Backend::Software => SoftwareRenderer::new(window, background).map(Renderer::Software),
+            Backend::Gpu => {
+                let size = window.surface_size();
+                let size = (size.width, size.height);
+                let current = self.0.borrow().clone();
+                let shared = match current {
+                    Some(shared) => shared,
+                    None => {
+                        let instance = GpuDevice::instance();
+                        let surface = instance.create_surface(Arc::clone(window))?;
+                        let shared = Rc::new(GpuDevice::new(instance, Some(&surface))?);
+                        *self.0.borrow_mut() = Some(Rc::clone(&shared));
+                        return Gpu::new(&shared, surface, size, background)
+                            .map(|gpu| Renderer::Gpu(Box::new(gpu)));
+                    }
+                };
+                let surface = shared.instance.create_surface(Arc::clone(window))?;
+                if !shared.adapter.is_surface_supported(&surface) {
+                    let replacement =
+                        Rc::new(GpuDevice::new(shared.instance.clone(), Some(&surface))?);
+                    *self.0.borrow_mut() = Some(Rc::clone(&replacement));
+                    return Gpu::new(&replacement, surface, size, background)
+                        .map(|gpu| Renderer::Gpu(Box::new(gpu)));
+                }
+                Gpu::new(&shared, surface, size, background).map(|gpu| Renderer::Gpu(Box::new(gpu)))
+            }
+        }
     }
 }

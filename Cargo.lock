@@ -594,6 +594,7 @@ dependencies = [
  "softbuffer",
  "thiserror 2.0.21",
  "tracing",
+ "tracing-subscriber",
  "wgpu",
  "windows 0.62.2",
  "winit",

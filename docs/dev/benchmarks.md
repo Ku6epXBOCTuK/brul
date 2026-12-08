@@ -240,6 +240,27 @@ difference.
 A repeat run gives the same order. The software backend starts faster. It draws
 a steady frame more slowly.
 
+## 2026-12-08, two GPU windows in one loop (BRUL-379)
+
+`docs/dev/scripts/measure-second-window.ps1` builds
+`brul-window/examples/two_windows.rs`, runs it five times, and prints medians.
+The example opens one window, opens a second one through a `Waker`, and closes
+both. `BRUL_STARTUP_LOG=1` prints one line per instance, device, and surface.
+
+| Mark                     |   Median |
+| ------------------------ | -------: |
+| device creations         |        1 |
+| `Instance`               | 130.8 ms |
+| `request_adapter`        | 205.1 ms |
+| `request_device`         |  46.3 ms |
+| first surface configure  | 211.9 ms |
+| second surface configure |  28.7 ms |
+
+The second window no longer pays for `Instance`, `request_adapter`, or
+`request_device`. The task's original four runs measured about 380 ms for those
+steps in the second window of `bropicker`. A repeated surface configure is still
+a separate cost. Numbers come from one machine.
+
 ## How to update
 
 A new snapshot replaces the old one. Git keeps history. A run on another machine

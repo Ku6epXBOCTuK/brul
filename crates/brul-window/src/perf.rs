@@ -4,7 +4,7 @@
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -53,6 +53,33 @@ pub(crate) fn first_frame() {
     if let Some(callback) = lock(&AFTER_FIRST_FRAME).take() {
         callback();
     }
+}
+
+pub(crate) fn gpu_instance(millis: f64) {
+    if wanted() {
+        tracing::info!(target: "brul", "brul gpu instance: {millis:.1} ms");
+    }
+}
+
+pub(crate) fn gpu_device(adapter: f64, device: f64) {
+    if !wanted() {
+        return;
+    }
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let index = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+    tracing::info!(
+        target: "brul",
+        "brul gpu device #{index}: adapter {adapter:.1} ms, device {device:.1} ms"
+    );
+}
+
+pub(crate) fn gpu_window(configure: f64) {
+    if !wanted() {
+        return;
+    }
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let index = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+    tracing::info!(target: "brul", "brul gpu window #{index}: configure {configure:.1} ms");
 }
 
 pub(crate) fn raster(backend: Backend, duration: Duration) {

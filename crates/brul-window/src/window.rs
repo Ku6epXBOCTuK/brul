@@ -34,7 +34,7 @@ pub(crate) use brul_window_config::Backend;
 
 use crate::input::{Input, event_input, window_input};
 use crate::platform::{PlatformError, PlatformSpec};
-use crate::surface::{Renderer, create_renderer};
+use crate::surface::{Renderer, RendererContext};
 
 #[derive(Clone, Debug, Default)]
 pub struct WindowConfig {
@@ -196,6 +196,7 @@ pub fn run(config: WindowConfig) -> Result<(), WindowError> {
         config,
         window: None,
         renderer: None,
+        renderer_context: RendererContext::default(),
         error: Rc::clone(&error),
         revealed: false,
     };
