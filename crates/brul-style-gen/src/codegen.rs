@@ -1,17 +1,16 @@
-use brul_style_schema::StyleOwner;
+use brul_style_schema::{StyleOwner, patches};
 use proc_macro2::TokenStream;
 use quote::quote;
 
 use crate::tokens::converter;
-use crate::util::{ident, patches};
+use crate::util::ident;
 
 pub(crate) fn codegen_fields() -> TokenStream {
     let emit = |owner, name, patch_type| {
         let fields: Vec<_> = patches(owner)
-            .iter()
-            .map(|patch| {
-                let field = ident(patch.name);
-                match converter(patch.converter) {
+            .map(|binding| {
+                let field = ident(binding.patch.name);
+                match converter(binding.patch.converter) {
                     Some(converter) => quote!(#field => #converter,),
                     None => quote!(#field,),
                 }

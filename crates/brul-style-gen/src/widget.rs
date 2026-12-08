@@ -1,153 +1,23 @@
-use brul_style_schema::{StyleOwner, TweenKind};
+use brul_style_schema::{
+    FieldSpec, PatchBinding, StyleOwner, TweenKind, fields, patches, tweenable_patches,
+};
 use proc_macro2::TokenStream;
 use quote::quote;
 
-use crate::tokens::{
-    default_expr, field_type, patch_field_type, patch_target, patch_tween, tween_expr,
-};
-use crate::util::{
-    apply_lines, fields, ident, is_side_patch, merge_lines, patches, side_of, side_variant,
-};
+use crate::tokens::{default_expr, field_type, patch_target, tween_expr};
+use crate::util::{apply_lines, ident, merge_lines, side_variant};
 
-pub(crate) fn widget() -> TokenStream {
-    let specs = fields(StyleOwner::Widget);
-    let style_fields: Vec<_> = specs
-        .iter()
-        .map(|spec| {
-            let name = ident(spec.name);
-            let ty = field_type(spec.ty);
-            quote!(pub #name: #ty,)
-        })
-        .collect();
-    let defaults: Vec<_> = specs
-        .iter()
-        .map(|spec| {
-            let name = ident(spec.name);
-            let default = default_expr(spec);
-            quote!(#name: #default,)
-        })
-        .collect();
-
-    let patch_list = patches(StyleOwner::Widget);
-    let patch_fields: Vec<_> = patch_list
-        .iter()
-        .map(|patch| {
-            let spec = specs
-                .iter()
-                .find(|spec| {
-                    spec.patches
-                        .iter()
-                        .any(|candidate| candidate.name == patch.name)
-                })
-                .expect("every patch belongs to a field of its owner");
-            let name = ident(patch.name);
-            let ty = patch_field_type(spec, patch);
-            quote!(pub #name: Option<#ty>,)
-        })
-        .collect();
-    let patch_defaults: Vec<_> = patch_list
-        .iter()
-        .map(|patch| {
-            let name = ident(patch.name);
-            quote!(#name: None,)
-        })
-        .collect();
-
-    let apply = apply_lines(&specs);
-    let merge = merge_lines(&patch_list);
-
-    let transitions = fields(StyleOwner::Transition);
-    let transition_fields: Vec<_> = transitions
-        .iter()
-        .map(|spec| {
-            let name = ident(spec.name);
-            quote!(pub #name: Option<Duration>,)
-        })
-        .collect();
-    let transition_defaults: Vec<_> = transitions
-        .iter()
-        .map(|spec| {
-            let name = ident(spec.name);
-            quote!(#name: None,)
-        })
-        .collect();
-    let transition_patches = patches(StyleOwner::Transition);
-    let transition_merge = merge_lines(&transition_patches);
-
-    let tracks: Vec<_> = specs
-        .iter()
-        .flat_map(|spec| {
-            spec.patches.iter().filter_map(move |patch| {
-                let tween = patch_tween(spec, patch);
-                (tween != TweenKind::None).then_some((spec, patch, tween))
-            })
-        })
-        .collect();
-    let track_fields: Vec<_> = tracks
-        .iter()
-        .map(|(_, patch, ..)| {
-            let name = ident(patch.name);
-            quote!(#name: Option<Track>,)
-        })
-        .collect();
-    let track_new: Vec<_> = tracks
-        .iter()
-        .map(|(_, patch, ..)| {
-            let name = ident(patch.name);
-            quote!(#name: durations.#name.map(Track::new),)
-        })
-        .collect();
-    let track_style: Vec<_> = {
-        let mut lines: Vec<_> = tracks
-            .iter()
-            .filter(|(spec, patch, _)| !is_side_patch(spec, patch))
-            .map(|(spec, patch, tween)| {
-                let name = ident(patch.name);
-                let target = patch_target(spec, patch);
-                let value = tween_expr(*tween, &target);
-                quote! {
-                    if let Some(track) = self.#name {
-                        style.#target = #value;
-                    }
-                }
-            })
-            .collect();
-        let sides: Vec<_> = tracks
-            .iter()
-            .filter(|(spec, patch, _)| is_side_patch(spec, patch))
-            .collect();
-        if !sides.is_empty() {
-            let arms: Vec<_> = sides
-                .iter()
-                .map(|(_, patch, _)| {
-                    let side = side_variant(side_of(patch));
-                    let name = ident(patch.name);
-                    quote!(Side::#side => self.#name,)
-                })
-                .collect();
-            let target = quote!(border[side]);
-            let value = tween_expr(TweenKind::Color, &target);
-            lines.push(quote! {
-                for side in Side::ALL {
-                    let Some(track) = (match side {
-                        #(#arms)*
-                    }) else {
-                        continue
-                    };
-                    style.#target = #value;
-                }
-            });
-        }
-        lines
-    };
-    let track_advance: Vec<_> = tracks
-        .iter()
-        .map(|(_, patch, ..)| {
-            let name = ident(patch.name);
-            quote!(&mut self.#name,)
-        })
-        .collect();
-
+fn style(specs: &[&'static FieldSpec]) -> TokenStream {
+    let style_fields = specs.iter().map(|spec| {
+        let name = ident(spec.name);
+        let ty = field_type(spec.ty);
+        quote!(pub #name: #ty,)
+    });
+    let defaults = specs.iter().map(|spec| {
+        let name = ident(spec.name);
+        let default = default_expr(spec);
+        quote!(#name: #default,)
+    });
     quote! {
         #[derive(Clone, Copy, Debug, PartialEq)]
         pub struct WidgetStyle {
@@ -161,7 +31,20 @@ pub(crate) fn widget() -> TokenStream {
                 }
             }
         }
+    }
+}
 
+fn patch(bindings: &[PatchBinding], merge: &[TokenStream]) -> TokenStream {
+    let patch_fields = bindings.iter().map(|binding| {
+        let name = ident(binding.patch.name);
+        let ty = field_type(binding.value_type());
+        quote!(pub #name: Option<#ty>,)
+    });
+    let defaults = bindings.iter().map(|binding| {
+        let name = ident(binding.patch.name);
+        quote!(#name: None,)
+    });
+    quote! {
         #[derive(Clone, Copy, Debug, Default, PartialEq)]
         pub struct WidgetStylePatch {
             #(#patch_fields)*
@@ -169,20 +52,37 @@ pub(crate) fn widget() -> TokenStream {
 
         impl WidgetStylePatch {
             pub const DEFAULT: Self = Self {
-                #(#patch_defaults)*
+                #(#defaults)*
             };
 
             pub(crate) fn merge(&mut self, other: &Self) {
                 #(#merge)*
             }
         }
+    }
+}
 
+fn apply() -> TokenStream {
+    let lines = apply_lines(StyleOwner::Widget);
+    quote! {
         impl WidgetStyle {
             fn apply(&mut self, patch: &WidgetStylePatch) {
-                #(#apply)*
+                #(#lines)*
             }
         }
+    }
+}
 
+fn transitions(specs: &[&'static FieldSpec], merge: &[TokenStream]) -> TokenStream {
+    let transition_fields = specs.iter().map(|spec| {
+        let name = ident(spec.name);
+        quote!(pub #name: Option<Duration>,)
+    });
+    let defaults = specs.iter().map(|spec| {
+        let name = ident(spec.name);
+        quote!(#name: None,)
+    });
+    quote! {
         #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
         pub struct Transitions {
             #(#transition_fields)*
@@ -190,7 +90,7 @@ pub(crate) fn widget() -> TokenStream {
 
         impl Transitions {
             pub const DEFAULT: Self = Self {
-                #(#transition_defaults)*
+                #(#defaults)*
             };
 
             pub fn is_empty(&self) -> bool {
@@ -198,10 +98,63 @@ pub(crate) fn widget() -> TokenStream {
             }
 
             pub(crate) fn merge(&mut self, other: &Self) {
-                #(#transition_merge)*
+                #(#merge)*
             }
         }
+    }
+}
 
+fn transition(tracks: &[PatchBinding]) -> TokenStream {
+    let track_fields = tracks.iter().map(|binding| {
+        let name = ident(binding.patch.name);
+        quote!(#name: Option<Track>,)
+    });
+    let track_new = tracks.iter().map(|binding| {
+        let name = ident(binding.patch.name);
+        quote!(#name: durations.#name.map(Track::new),)
+    });
+    let mut track_style: Vec<_> = tracks
+        .iter()
+        .filter(|binding| !binding.is_side())
+        .filter_map(|binding| {
+            let tween = binding.tween()?;
+            let name = ident(binding.patch.name);
+            let target = patch_target(*binding);
+            let value = tween_expr(tween, &target);
+            Some(quote! {
+                if let Some(track) = self.#name {
+                    style.#target = #value;
+                }
+            })
+        })
+        .collect();
+    let sides: Vec<_> = tracks.iter().filter(|binding| binding.is_side()).collect();
+    if !sides.is_empty() {
+        let arms = sides.iter().filter_map(|binding| {
+            binding.side().map(|side| {
+                let side = side_variant(side);
+                let name = ident(binding.patch.name);
+                quote!(Side::#side => self.#name,)
+            })
+        });
+        let target = quote!(border[side]);
+        let value = tween_expr(TweenKind::Color, &target);
+        track_style.push(quote! {
+            for side in Side::ALL {
+                let Some(track) = (match side {
+                    #(#arms)*
+                }) else {
+                    continue
+                };
+                style.#target = #value;
+            }
+        });
+    }
+    let track_advance = tracks.iter().map(|binding| {
+        let name = ident(binding.patch.name);
+        quote!(&mut self.#name,)
+    });
+    quote! {
         pub(super) struct Transition {
             from: WidgetStyle,
             pub(super) to: WidgetStyle,
@@ -232,5 +185,26 @@ pub(crate) fn widget() -> TokenStream {
                 running
             }
         }
+    }
+}
+
+pub(crate) fn widget() -> TokenStream {
+    let widgets: Vec<_> = fields(StyleOwner::Widget).collect();
+    let widget_patches: Vec<_> = patches(StyleOwner::Widget).collect();
+    let transition_specs: Vec<_> = fields(StyleOwner::Transition).collect();
+    let tracks: Vec<_> = tweenable_patches(StyleOwner::Widget).collect();
+
+    let style = style(&widgets);
+    let patch = patch(&widget_patches, &merge_lines(StyleOwner::Widget));
+    let apply = apply();
+    let transitions = transitions(&transition_specs, &merge_lines(StyleOwner::Transition));
+    let transition = transition(&tracks);
+
+    quote! {
+        #style
+        #patch
+        #apply
+        #transitions
+        #transition
     }
 }

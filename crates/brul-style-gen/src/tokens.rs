@@ -1,12 +1,12 @@
 use brul_style_schema::{
-    Converter, FieldDefault, FieldSpec, FieldType, LayoutField, PatchField, PatchTarget,
+    Converter, FieldDefault, FieldSpec, FieldType, LayoutField, PatchBinding, PatchTarget,
     PropertyKey, PropertySpec, ShorthandParser, SidesType, StatePolicy, StyleField, Target,
     TweenKind, Type,
 };
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
-use crate::util::{ident, owned_patch, side_ident, side_variant};
+use crate::util::{ident, side_ident, side_variant};
 
 pub(crate) fn converter(converter: Converter) -> Option<TokenStream> {
     let name = match converter {
@@ -126,37 +126,9 @@ pub(crate) fn default_label(field: &FieldSpec, target: Target) -> &'static str {
     default_repr(field, Some(target)).1
 }
 
-pub(crate) fn patch_field_type(spec: &FieldSpec, patch: &PatchField) -> TokenStream {
-    match patch.target {
-        PatchTarget::This => match spec.ty {
-            FieldType::OptionColor => quote!(Color),
-            FieldType::OptionString => quote!(String),
-            ty => field_type(ty),
-        },
-        PatchTarget::Side(_) => quote!(Color),
-        PatchTarget::Shadow(part) => field_type(part.ty()),
-        PatchTarget::Scaled(_) => quote!(f32),
-    }
-}
-
-pub(crate) fn patch_tween(spec: &FieldSpec, patch: &PatchField) -> TweenKind {
-    if spec.tween == TweenKind::None {
-        return TweenKind::None;
-    }
-    match (spec.ty, patch.target) {
-        (FieldType::Paint, _) => TweenKind::Paint,
-        (FieldType::OptionColor, _) => TweenKind::OptionColor,
-        (FieldType::F32, PatchTarget::This) => TweenKind::Float,
-        (FieldType::Color, _) => TweenKind::Color,
-        (FieldType::SidesColor, PatchTarget::Side(_)) => TweenKind::Color,
-        (FieldType::Shadow, PatchTarget::Shadow(part)) => part.tween(),
-        _ => TweenKind::None,
-    }
-}
-
-pub(crate) fn patch_target(spec: &FieldSpec, patch: &PatchField) -> TokenStream {
-    let field = ident(spec.name);
-    match patch.target {
+pub(crate) fn patch_target(binding: PatchBinding) -> TokenStream {
+    let field = ident(binding.field.name);
+    match binding.patch.target {
         PatchTarget::This => quote!(#field),
         PatchTarget::Side(side) => {
             let side = side_ident(side);
@@ -179,14 +151,13 @@ pub(crate) fn tween_expr(tween: TweenKind, target: &TokenStream) -> TokenStream 
         TweenKind::Color | TweenKind::Float => {
             quote!(self.from.#target.tween(self.to.#target, track.value()))
         }
-        TweenKind::None => unreachable!("only tweenable fields reach tween_expr"),
     }
 }
 
-pub(crate) fn apply_line(spec: &FieldSpec, patch: &PatchField) -> TokenStream {
-    let name = ident(patch.name);
-    let target = patch_target(spec, patch);
-    match patch.target {
+pub(crate) fn apply_line(binding: PatchBinding) -> TokenStream {
+    let name = ident(binding.patch.name);
+    let target = patch_target(binding);
+    match binding.patch.target {
         PatchTarget::Scaled(factor) => {
             quote! {
                 if let Some(value) = patch.#name {
@@ -194,12 +165,12 @@ pub(crate) fn apply_line(spec: &FieldSpec, patch: &PatchField) -> TokenStream {
                 }
             }
         }
-        PatchTarget::This if spec.ty == FieldType::OptionString => quote! {
+        PatchTarget::This if binding.field.ty == FieldType::OptionString => quote! {
             if let Some(value) = &patch.#name {
                 self.#target = Some(value.clone());
             }
         },
-        PatchTarget::This if spec.ty == FieldType::OptionColor => quote! {
+        PatchTarget::This if binding.field.ty == FieldType::OptionColor => quote! {
             if let Some(value) = patch.#name {
                 self.#target = Some(value);
             }
@@ -212,9 +183,9 @@ pub(crate) fn apply_line(spec: &FieldSpec, patch: &PatchField) -> TokenStream {
     }
 }
 
-pub(crate) fn merge_line(patch: &PatchField) -> TokenStream {
-    let name = ident(patch.name);
-    if owned_patch(patch) {
+pub(crate) fn merge_line(binding: PatchBinding) -> TokenStream {
+    let name = ident(binding.patch.name);
+    if binding.value_type() == FieldType::String {
         quote! {
             if other.#name.is_some() {
                 self.#name = other.#name.clone();

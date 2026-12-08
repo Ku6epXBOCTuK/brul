@@ -230,7 +230,6 @@ pub enum FieldDefault {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TweenKind {
-    None,
     Paint,
     Color,
     OptionColor,
@@ -263,10 +262,10 @@ impl ShadowPart {
         }
     }
 
-    pub const fn tween(self) -> TweenKind {
+    pub const fn tween(self) -> Option<TweenKind> {
         match self {
-            ShadowPart::Color => TweenKind::Color,
-            _ => TweenKind::None,
+            ShadowPart::Color => Some(TweenKind::Color),
+            _ => None,
         }
     }
 }
@@ -324,6 +323,51 @@ pub struct FieldSpec {
     pub name: &'static str,
     pub ty: FieldType,
     pub default: FieldDefault,
-    pub tween: TweenKind,
+    pub tween: Option<TweenKind>,
     pub patches: &'static [PatchField],
+}
+
+#[derive(Clone, Copy)]
+pub struct PatchBinding {
+    pub field: &'static FieldSpec,
+    pub patch: &'static PatchField,
+}
+
+impl PatchBinding {
+    pub fn value_type(self) -> FieldType {
+        match self.patch.target {
+            PatchTarget::This => match self.field.ty {
+                FieldType::OptionColor => FieldType::Color,
+                FieldType::OptionString => FieldType::String,
+                ty => ty,
+            },
+            PatchTarget::Side(_) => FieldType::Color,
+            PatchTarget::Shadow(part) => part.ty(),
+            PatchTarget::Scaled(_) => FieldType::F32,
+        }
+    }
+
+    pub fn tween(self) -> Option<TweenKind> {
+        self.field.tween?;
+        match (self.field.ty, self.patch.target) {
+            (FieldType::Paint, _) => Some(TweenKind::Paint),
+            (FieldType::OptionColor, _) => Some(TweenKind::OptionColor),
+            (FieldType::F32, PatchTarget::This) => Some(TweenKind::Float),
+            (FieldType::Color, _) => Some(TweenKind::Color),
+            (FieldType::SidesColor, PatchTarget::Side(_)) => Some(TweenKind::Color),
+            (FieldType::Shadow, PatchTarget::Shadow(part)) => part.tween(),
+            _ => None,
+        }
+    }
+
+    pub fn is_side(self) -> bool {
+        self.field.ty == FieldType::SidesColor && matches!(self.patch.target, PatchTarget::Side(_))
+    }
+
+    pub fn side(self) -> Option<Side> {
+        match self.patch.target {
+            PatchTarget::Side(side) => Some(side),
+            _ => None,
+        }
+    }
 }

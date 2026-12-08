@@ -1,12 +1,12 @@
-use brul_style_schema::StyleOwner;
+use brul_style_schema::{StyleOwner, fields};
 use proc_macro2::TokenStream;
 use quote::quote;
 
 use crate::tokens::{default_expr, field_type};
-use crate::util::{fields, ident, is_copy};
+use crate::util::{ident, is_copy};
 
 pub(crate) fn layout_style() -> TokenStream {
-    let specs = fields(StyleOwner::Layout);
+    let specs: Vec<_> = fields(StyleOwner::Layout).collect();
     let style_fields: Vec<_> = specs
         .iter()
         .map(|spec| {

@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use brul_style_schema::{
-    FIELDS, FieldSpec, FieldType, LayoutField, PROPERTIES, PatchField, PatchTarget, PropertySpec,
-    ShadowPart, StyleField, StyleOwner, Target, Type,
+    FIELDS, FieldSpec, FieldType, LayoutField, PROPERTIES, PatchBinding, PatchField, PatchTarget,
+    PropertySpec, ShadowPart, StyleField, StyleOwner, Target, Type,
 };
 use proc_macro2::{Ident, TokenStream};
 use quote::{format_ident, quote};
@@ -30,19 +30,6 @@ fn patch(spec: &PropertySpec, field: &FieldSpec) -> &'static PatchField {
             .find(|candidate| !matches!(candidate.target, PatchTarget::Scaled(_))),
     };
     chosen.unwrap_or_else(|| panic!("no patch for property {}", spec.name))
-}
-
-fn value_type(field: &FieldSpec, patch: &PatchField) -> FieldType {
-    match patch.target {
-        PatchTarget::This => match field.ty {
-            FieldType::OptionColor => FieldType::Color,
-            FieldType::OptionString => FieldType::String,
-            ty => ty,
-        },
-        PatchTarget::Side(_) => FieldType::Color,
-        PatchTarget::Shadow(part) => part.ty(),
-        PatchTarget::Scaled(_) => FieldType::F32,
-    }
 }
 
 fn reader(ty: &Type) -> Ident {
@@ -114,10 +101,14 @@ fn keyword_helper(field: &FieldSpec, names: &[&'static str]) -> TokenStream {
     }
 }
 
-fn expression(spec: &PropertySpec, field: &FieldSpec, patch: &PatchField) -> TokenStream {
+fn expression(
+    spec: &PropertySpec,
+    field: &'static FieldSpec,
+    patch: &'static PatchField,
+) -> TokenStream {
     let reader = reader(&spec.ty);
     let read = quote!(read::<#reader>(value, kind)?);
-    match (&spec.ty, value_type(field, patch)) {
+    match (&spec.ty, PatchBinding { field, patch }.value_type()) {
         (Type::Number | Type::NumberRange(..) | Type::NumberIn(..), FieldType::F32) => {
             quote!(#read as f32)
         }

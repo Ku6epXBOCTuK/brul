@@ -1,6 +1,6 @@
 use crate::{
-    Converter, FieldDefault, FieldSpec, FieldType, PatchField, PatchTarget, ShadowPart, Side,
-    Side::*, SidesType, StyleOwner, TweenKind,
+    Converter, FieldDefault, FieldSpec, FieldType, PatchBinding, PatchField, PatchTarget,
+    ShadowPart, Side, Side::*, SidesType, StyleOwner, TweenKind,
 };
 
 pub const fn patch(name: &'static str, order: u16, converter: Converter) -> PatchField {
@@ -54,7 +54,7 @@ pub const fn field(
     name: &'static str,
     ty: FieldType,
     default: FieldDefault,
-    tween: TweenKind,
+    tween: Option<TweenKind>,
     patches: &'static [PatchField],
 ) -> FieldSpec {
     FieldSpec {
@@ -82,7 +82,7 @@ fields! {
         "width",
         FieldType::Dimension,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("width", 0, Converter::Dimension)],
     ),
     LAYOUT_HEIGHT: field(
@@ -90,7 +90,7 @@ fields! {
         "height",
         FieldType::Dimension,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("height", 1, Converter::Dimension)],
     ),
     LAYOUT_PADDING: field(
@@ -98,7 +98,7 @@ fields! {
         "padding",
         FieldType::SidesU32,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("padding", 2, Converter::Sides(SidesType::Padding))],
     ),
     LAYOUT_BORDER_WIDTH: field(
@@ -106,7 +106,7 @@ fields! {
         "border_width",
         FieldType::SidesU32,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch(
             "border_width",
             3,
@@ -118,7 +118,7 @@ fields! {
         "gap",
         FieldType::U32,
         FieldDefault::Zero,
-        TweenKind::None,
+        None,
         &[patch("gap", 4, Converter::Raw)],
     ),
     LAYOUT_ROW_GAP: field(
@@ -126,7 +126,7 @@ fields! {
         "row_gap",
         FieldType::U32,
         FieldDefault::InheritGap,
-        TweenKind::None,
+        None,
         &[patch("row_gap", 5, Converter::Raw)],
     ),
     LAYOUT_COLUMN_GAP: field(
@@ -134,7 +134,7 @@ fields! {
         "column_gap",
         FieldType::U32,
         FieldDefault::InheritGap,
-        TweenKind::None,
+        None,
         &[patch("column_gap", 6, Converter::Raw)],
     ),
     LAYOUT_FLEX_GROW: field(
@@ -142,7 +142,7 @@ fields! {
         "flex_grow",
         FieldType::F32,
         FieldDefault::Zero,
-        TweenKind::None,
+        None,
         &[patch("flex_grow", 7, Converter::Float)],
     ),
     LAYOUT_FLEX_SHRINK: field(
@@ -150,7 +150,7 @@ fields! {
         "flex_shrink",
         FieldType::F32,
         FieldDefault::Zero,
-        TweenKind::None,
+        None,
         &[patch("flex_shrink", 8, Converter::Float)],
     ),
     LAYOUT_FLEX_BASIS: field(
@@ -158,7 +158,7 @@ fields! {
         "flex_basis",
         FieldType::Dimension,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("flex_basis", 9, Converter::Dimension)],
     ),
     LAYOUT_DISPLAY: field(
@@ -166,7 +166,7 @@ fields! {
         "display",
         FieldType::Display,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("display", 10, Converter::Display)],
     ),
     LAYOUT_FLEX_DIRECTION: field(
@@ -174,7 +174,7 @@ fields! {
         "flex_direction",
         FieldType::Direction,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("flex_direction", 11, Converter::Direction)],
     ),
     LAYOUT_JUSTIFY: field(
@@ -182,7 +182,7 @@ fields! {
         "justify",
         FieldType::Justify,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("justify", 12, Converter::Justify)],
     ),
     LAYOUT_ALIGN: field(
@@ -190,7 +190,7 @@ fields! {
         "align",
         FieldType::Align,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("align", 13, Converter::Align)],
     ),
     LAYOUT_GRID_TEMPLATE_COLUMNS: field(
@@ -198,7 +198,7 @@ fields! {
         "grid_template_columns",
         FieldType::TrackList,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("grid_template_columns", 14, Converter::Tracks)],
     ),
     LAYOUT_GRID_TEMPLATE_ROWS: field(
@@ -206,7 +206,7 @@ fields! {
         "grid_template_rows",
         FieldType::TrackList,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("grid_template_rows", 15, Converter::Tracks)],
     ),
     LAYOUT_GRID_COLUMN: field(
@@ -214,7 +214,7 @@ fields! {
         "grid_column",
         FieldType::GridLine,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("grid_column", 16, Converter::GridLine)],
     ),
     LAYOUT_GRID_ROW: field(
@@ -222,7 +222,7 @@ fields! {
         "grid_row",
         FieldType::GridLine,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("grid_row", 17, Converter::GridLine)],
     ),
     LAYOUT_GRID_AUTO_FLOW: field(
@@ -230,7 +230,7 @@ fields! {
         "grid_auto_flow",
         FieldType::GridAutoFlow,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("grid_auto_flow", 18, Converter::AutoFlow)],
     ),
     LAYOUT_GRID_TEMPLATE_AREAS: field(
@@ -238,7 +238,7 @@ fields! {
         "grid_template_areas",
         FieldType::AreaTemplate,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("grid_template_areas", 19, Converter::AreaTemplate)],
     ),
     LAYOUT_GRID_AREA: field(
@@ -246,7 +246,7 @@ fields! {
         "grid_area",
         FieldType::String,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("grid_area", 20, Converter::String)],
     ),
     LAYOUT_ANCHOR_SIDE: field(
@@ -254,7 +254,7 @@ fields! {
         "anchor_side",
         FieldType::AnchorSide,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("anchor_side", 21, Converter::AnchorSide)],
     ),
     LAYOUT_ANCHOR_GAP: field(
@@ -262,7 +262,7 @@ fields! {
         "anchor_gap",
         FieldType::I32,
         FieldDefault::Zero,
-        TweenKind::None,
+        None,
         &[patch("anchor_gap", 22, Converter::Raw)],
     ),
     LAYOUT_ANCHOR_ALIGN: field(
@@ -270,7 +270,7 @@ fields! {
         "anchor_align",
         FieldType::AnchorAlign,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("anchor_align", 23, Converter::AnchorAlign)],
     ),
     LAYOUT_ANCHOR_FLIP: field(
@@ -278,7 +278,7 @@ fields! {
         "anchor_flip",
         FieldType::Bool,
         FieldDefault::True,
-        TweenKind::None,
+        None,
         &[patch("anchor_flip", 24, Converter::Raw)],
     ),
     WIDGET_BACKGROUND: field(
@@ -286,7 +286,7 @@ fields! {
         "background",
         FieldType::Paint,
         FieldDefault::Default,
-        TweenKind::Paint,
+        Some(TweenKind::Paint),
         &[patch("background", 0, Converter::Paint)],
     ),
     WIDGET_BORDER: field(
@@ -294,7 +294,7 @@ fields! {
         "border",
         FieldType::SidesColor,
         FieldDefault::TransparentSides,
-        TweenKind::Color,
+        Some(TweenKind::Color),
         &[
             side_patch("border_left", 1, Left, Converter::Color),
             side_patch("border_top", 2, Top, Converter::Color),
@@ -307,7 +307,7 @@ fields! {
         "text",
         FieldType::Color,
         FieldDefault::ThemeText,
-        TweenKind::Color,
+        Some(TweenKind::Color),
         &[patch("text", 5, Converter::Color)],
     ),
     WIDGET_TINT: field(
@@ -315,7 +315,7 @@ fields! {
         "tint",
         FieldType::OptionColor,
         FieldDefault::None,
-        TweenKind::OptionColor,
+        Some(TweenKind::OptionColor),
         &[patch("tint", 6, Converter::Color)],
     ),
     WIDGET_OPACITY: field(
@@ -323,7 +323,7 @@ fields! {
         "opacity",
         FieldType::F32,
         FieldDefault::One,
-        TweenKind::Float,
+        Some(TweenKind::Float),
         &[patch("opacity", 7, Converter::Float)],
     ),
     WIDGET_VERTICAL_ALIGN: field(
@@ -331,7 +331,7 @@ fields! {
         "vertical_align",
         FieldType::VerticalAlign,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("vertical_align", 8, Converter::VerticalAlign)],
     ),
     WIDGET_CLIP: field(
@@ -339,7 +339,7 @@ fields! {
         "clip",
         FieldType::Bool,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("clip", 9, Converter::Raw)],
     ),
     WIDGET_SHADOW: field(
@@ -347,7 +347,7 @@ fields! {
         "shadow",
         FieldType::Shadow,
         FieldDefault::Default,
-        TweenKind::Color,
+        Some(TweenKind::Color),
         &[
             sub_patch("shadow", 10, ShadowPart::Color, Converter::Color),
             sub_patch("shadow_x", 13, ShadowPart::X, Converter::Raw),
@@ -360,7 +360,7 @@ fields! {
         "border_radius",
         FieldType::U32,
         FieldDefault::Zero,
-        TweenKind::None,
+        None,
         &[patch("border_radius", 11, Converter::Raw)],
     ),
     WIDGET_SCROLL: field(
@@ -368,7 +368,7 @@ fields! {
         "scroll",
         FieldType::Bool,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("scroll", 12, Converter::Raw)],
     ),
     WIDGET_CURSOR: field(
@@ -376,7 +376,7 @@ fields! {
         "cursor",
         FieldType::Cursor,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("cursor", 16, Converter::Cursor)],
     ),
     TEXT_FAMILY: field(
@@ -384,7 +384,7 @@ fields! {
         "family",
         FieldType::OptionString,
         FieldDefault::WindowFont,
-        TweenKind::None,
+        None,
         &[patch("family", 3, Converter::String)],
     ),
     TEXT_FONT_SIZE: field(
@@ -392,7 +392,7 @@ fields! {
         "font_size",
         FieldType::F32,
         FieldDefault::FontSize,
-        TweenKind::None,
+        None,
         &[patch("size", 2, Converter::Float)],
     ),
     TEXT_LINE_HEIGHT: field(
@@ -400,7 +400,7 @@ fields! {
         "line_height",
         FieldType::F32,
         FieldDefault::LineHeight,
-        TweenKind::None,
+        None,
         &[scaled_patch("size", 2, 1.2)],
     ),
     TEXT_WEIGHT: field(
@@ -408,7 +408,7 @@ fields! {
         "weight",
         FieldType::U16,
         FieldDefault::Weight,
-        TweenKind::None,
+        None,
         &[patch("weight", 0, Converter::Raw)],
     ),
     TEXT_ALIGN: field(
@@ -416,7 +416,7 @@ fields! {
         "align",
         FieldType::TextAlign,
         FieldDefault::Default,
-        TweenKind::None,
+        None,
         &[patch("align", 1, Converter::TextAlign)],
     ),
     TRANSITION_BACKGROUND: field(
@@ -424,7 +424,7 @@ fields! {
         "background",
         FieldType::Duration,
         FieldDefault::None,
-        TweenKind::None,
+        None,
         &[patch("background", 0, Converter::Duration)],
     ),
     TRANSITION_BORDER_LEFT: field(
@@ -432,7 +432,7 @@ fields! {
         "border_left",
         FieldType::Duration,
         FieldDefault::None,
-        TweenKind::None,
+        None,
         &[patch("border_left", 1, Converter::Duration)],
     ),
     TRANSITION_BORDER_TOP: field(
@@ -440,7 +440,7 @@ fields! {
         "border_top",
         FieldType::Duration,
         FieldDefault::None,
-        TweenKind::None,
+        None,
         &[patch("border_top", 2, Converter::Duration)],
     ),
     TRANSITION_BORDER_RIGHT: field(
@@ -448,7 +448,7 @@ fields! {
         "border_right",
         FieldType::Duration,
         FieldDefault::None,
-        TweenKind::None,
+        None,
         &[patch("border_right", 3, Converter::Duration)],
     ),
     TRANSITION_BORDER_BOTTOM: field(
@@ -456,7 +456,7 @@ fields! {
         "border_bottom",
         FieldType::Duration,
         FieldDefault::None,
-        TweenKind::None,
+        None,
         &[patch("border_bottom", 4, Converter::Duration)],
     ),
     TRANSITION_TEXT: field(
@@ -464,7 +464,7 @@ fields! {
         "text",
         FieldType::Duration,
         FieldDefault::None,
-        TweenKind::None,
+        None,
         &[patch("text", 5, Converter::Duration)],
     ),
     TRANSITION_TINT: field(
@@ -472,7 +472,7 @@ fields! {
         "tint",
         FieldType::Duration,
         FieldDefault::None,
-        TweenKind::None,
+        None,
         &[patch("tint", 6, Converter::Duration)],
     ),
     TRANSITION_OPACITY: field(
@@ -480,7 +480,7 @@ fields! {
         "opacity",
         FieldType::Duration,
         FieldDefault::None,
-        TweenKind::None,
+        None,
         &[patch("opacity", 7, Converter::Duration)],
     ),
     TRANSITION_SHADOW: field(
@@ -488,14 +488,43 @@ fields! {
         "shadow",
         FieldType::Duration,
         FieldDefault::None,
-        TweenKind::None,
+        None,
         &[patch("shadow", 8, Converter::Duration)],
     ),
 }
 
+pub fn fields(owner: StyleOwner) -> impl Iterator<Item = &'static FieldSpec> {
+    FIELDS
+        .iter()
+        .copied()
+        .filter(move |spec| spec.owner == owner)
+}
+
+pub fn patches(owner: StyleOwner) -> impl Iterator<Item = PatchBinding> {
+    let mut bindings: Vec<_> = fields(owner)
+        .flat_map(|field| {
+            field
+                .patches
+                .iter()
+                .filter(|patch| !matches!(patch.target, PatchTarget::Scaled(_)))
+                .map(move |patch| PatchBinding { field, patch })
+        })
+        .collect();
+    bindings.sort_by_key(|binding| binding.patch.order);
+    bindings.into_iter()
+}
+
+pub fn tweenable_patches(owner: StyleOwner) -> impl Iterator<Item = PatchBinding> {
+    patches(owner).filter(|binding| binding.tween().is_some())
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::{FIELDS, PROPERTIES};
+    use std::collections::HashSet;
+
+    use crate::{FIELDS, PROPERTIES, StyleOwner};
+
+    use super::patches;
 
     #[test]
     fn fields_are_unique_within_an_owner() {
@@ -521,6 +550,27 @@ mod tests {
                 "{} points to a field outside FIELDS",
                 property.name
             );
+        }
+    }
+
+    #[test]
+    fn patch_names_are_unique_within_an_owner() {
+        let owners = [
+            StyleOwner::Layout,
+            StyleOwner::Widget,
+            StyleOwner::Text,
+            StyleOwner::Transition,
+        ];
+        for owner in owners {
+            let mut names = HashSet::new();
+            for binding in patches(owner) {
+                assert!(
+                    names.insert(binding.patch.name),
+                    "duplicate patch {} for {:?}",
+                    binding.patch.name,
+                    owner
+                );
+            }
         }
     }
 }
