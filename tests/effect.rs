@@ -1,4 +1,4 @@
-use brul::effect::{EffectDef, EffectField, EffectParams, EffectType, Effects};
+use brul::effect::{EffectDef, EffectField, EffectParams, EffectPhase, EffectType, Effects};
 
 brul::effect! {
     name: "cover",
@@ -7,6 +7,15 @@ brul::effect! {
         pub tint: [f32; 4],
         pub speed: f32,
         pub bands: [[f32; 4]; 3],
+    }
+}
+
+brul::effect! {
+    name: "sky",
+    shader: "effects/cover.wgsl",
+    phase: backdrop,
+    pub struct SkyParams {
+        pub tint: [f32; 4],
     }
 }
 
@@ -68,4 +77,21 @@ fn a_named_effect_compiles_and_can_be_looked_up() {
     assert!(effects.get("cover").is_some());
     assert!(effects.get("missing").is_none());
     assert_eq!(effects.iter().count(), 1);
+}
+
+#[test]
+fn effect_phase_defaults_to_overlay_and_can_be_backdrop() {
+    let phases = [
+        <CoverParams as EffectParams>::PHASE,
+        <SkyParams as EffectParams>::PHASE,
+        BRUL_EFFECT_SKY.phase,
+    ];
+    assert_eq!(
+        phases,
+        [
+            EffectPhase::Overlay,
+            EffectPhase::Backdrop,
+            EffectPhase::Backdrop,
+        ]
+    );
 }

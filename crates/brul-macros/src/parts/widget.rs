@@ -89,6 +89,7 @@ pub(super) struct EffectDefinition {
     pub(super) name: syn::LitStr,
     pub(super) shader: syn::LitStr,
     pub(super) animated: bool,
+    pub(super) phase: syn::Expr,
     pub(super) item: syn::ItemStruct,
 }
 
@@ -118,6 +119,26 @@ impl Parse for EffectDefinition {
             ahead.parse::<Token![,]>()?;
             input.advance_to(&ahead);
         }
+        let mut phase: syn::Expr = parse_quote!(::brul::effect::EffectPhase::Overlay);
+        let ahead = input.fork();
+        if let Ok(key) = ahead.parse::<Ident>()
+            && key == "phase"
+        {
+            ahead.parse::<Token![:]>()?;
+            let value: Ident = ahead.parse()?;
+            phase = match value.to_string().as_str() {
+                "backdrop" => parse_quote!(::brul::effect::EffectPhase::Backdrop),
+                "overlay" => parse_quote!(::brul::effect::EffectPhase::Overlay),
+                _ => {
+                    return Err(syn::Error::new(
+                        value.span(),
+                        "expected `backdrop` or `overlay`",
+                    ));
+                }
+            };
+            ahead.parse::<Token![,]>()?;
+            input.advance_to(&ahead);
+        }
         let item: syn::ItemStruct = input.parse()?;
         if !item.generics.params.is_empty() {
             return Err(syn::Error::new_spanned(
@@ -129,6 +150,7 @@ impl Parse for EffectDefinition {
             name,
             shader,
             animated,
+            phase,
             item,
         })
     }

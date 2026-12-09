@@ -3,6 +3,7 @@ pub(super) fn expand_effect(definition: EffectDefinition) -> Result<TokenStream2
     let name = &definition.name;
     let shader = &definition.shader;
     let animated = definition.animated;
+    let phase = &definition.phase;
     let ident = &definition.item.ident;
     let syn::Fields::Named(fields) = &definition.item.fields else {
         return Err(syn::Error::new_spanned(
@@ -43,6 +44,7 @@ pub(super) fn expand_effect(definition: EffectDefinition) -> Result<TokenStream2
             const NAME: &'static str = #name;
             const SHADER: &'static str = include_str!(#shader);
             const ANIMATED: bool = #animated;
+            const PHASE: ::brul::effect::EffectPhase = #phase;
             const SLOTS: u16 = #slots as u16;
             const FIELDS: &'static [::brul::effect::EffectField] = &[
                 #(

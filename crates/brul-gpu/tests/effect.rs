@@ -1,6 +1,6 @@
 use brul_gpu::effect::{
     EFFECT_FRAME_SIZE, EFFECT_INSTANCE_SIZE, EffectDef, EffectError, EffectField, EffectFrame,
-    EffectInstance, EffectType, compile, effect_frame_bytes, effect_instance_bytes,
+    EffectInstance, EffectPhase, EffectType, compile, effect_frame_bytes, effect_instance_bytes,
 };
 
 const SHADE: &str = "
@@ -113,6 +113,7 @@ fn scalar_arguments_are_packed_by_the_effect_definition() {
         name: "cover",
         shader: "",
         animated: false,
+        phase: EffectPhase::Overlay,
         slots: 2,
         fields: FIELDS,
     };

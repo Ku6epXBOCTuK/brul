@@ -19,6 +19,13 @@ pub enum EffectType {
     Float4Array,
 }
 
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EffectPhase {
+    Backdrop,
+    #[default]
+    Overlay,
+}
+
 impl EffectType {
     pub const fn width(self) -> usize {
         match self {
@@ -42,6 +49,7 @@ pub struct EffectDef {
     pub name: &'static str,
     pub shader: &'static str,
     pub animated: bool,
+    pub phase: EffectPhase,
     pub slots: u16,
     pub fields: &'static [EffectField],
 }
@@ -97,12 +105,14 @@ pub trait EffectParams {
     const NAME: &'static str;
     const SHADER: &'static str;
     const ANIMATED: bool = false;
+    const PHASE: EffectPhase = EffectPhase::Overlay;
     const SLOTS: u16;
     const FIELDS: &'static [EffectField];
     const DEF: EffectDef = EffectDef {
         name: Self::NAME,
         shader: Self::SHADER,
         animated: Self::ANIMATED,
+        phase: Self::PHASE,
         slots: Self::SLOTS,
         fields: Self::FIELDS,
     };

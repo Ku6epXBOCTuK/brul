@@ -5,6 +5,7 @@ use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 use syn::parse::discouraged::Speculative;
 use syn::parse::{Parse, ParseStream};
+use syn::parse_quote;
 use syn::punctuated::Punctuated;
 use syn::{FnArg, Generics, Ident, ItemFn, LitStr, Pat, Result, ReturnType, Token, Type};
 

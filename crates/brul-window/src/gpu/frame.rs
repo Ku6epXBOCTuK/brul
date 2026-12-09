@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use brul_gpu::GpuColor;
-use brul_gpu::effect::{EffectFrame, effect_frame_bytes, effect_instance_bytes};
+use brul_gpu::effect::{EffectFrame, EffectPhase, effect_frame_bytes, effect_instance_bytes};
 use brul_gui::{Atlas, Dirty, TextEngine, Texture, WidgetSnapshot};
 
 use crate::gpu_frame::{CLIP, DECOR, GLYPH, IMAGE, SHAPE};
@@ -10,6 +10,35 @@ use crate::surface::FrameContext;
 use super::Gpu;
 use super::effects::EffectRange;
 use super::textures::Resources;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FrameStage {
+    ClearBackdrop,
+    ClearWidgets,
+    LoadWidgets,
+    CopyBackdrop,
+    AdvanceHistory,
+    LoadOverlay,
+}
+
+fn frame_stages(ranges: &[EffectRange]) -> Vec<FrameStage> {
+    let mut stages = Vec::new();
+    if ranges
+        .iter()
+        .any(|range| range.phase == EffectPhase::Backdrop)
+    {
+        stages.push(FrameStage::ClearBackdrop);
+        stages.push(FrameStage::LoadWidgets);
+    } else {
+        stages.push(FrameStage::ClearWidgets);
+    }
+    if !ranges.is_empty() {
+        stages.push(FrameStage::CopyBackdrop);
+        stages.push(FrameStage::AdvanceHistory);
+        stages.push(FrameStage::LoadOverlay);
+    }
+    stages
+}
 
 impl Gpu {
     pub(crate) fn clear_surface(&self, surface: &dyn crate::surface::Surface) -> bool {
@@ -219,6 +248,67 @@ impl Gpu {
         )
     }
 
+    fn draw_widgets<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        (shape_count, decor_count, glyph_count): (usize, usize, usize),
+        shape_bind_group: &'a wgpu::BindGroup,
+        glyph_bind_group: Option<&'a wgpu::BindGroup>,
+        image_ranges: &'a [(u32, u32, Rc<Texture>)],
+        image_bind_groups: &'a [wgpu::BindGroup],
+    ) {
+        if shape_count > 0 {
+            pass.set_pipeline(&self.shape_pipeline);
+            pass.set_bind_group(0, shape_bind_group, &[]);
+            pass.draw(0..6, 0..shape_count as u32);
+        }
+        if decor_count > 0 {
+            pass.set_pipeline(&self.shape_pipeline);
+            pass.set_bind_group(0, shape_bind_group, &[]);
+            pass.draw(0..6, shape_count as u32..(shape_count + decor_count) as u32);
+        }
+        if glyph_count > 0 || image_ranges.iter().any(|(_, count, _)| *count > 0) {
+            pass.set_pipeline(&self.quad_pipeline);
+            if let Some(group) = glyph_bind_group {
+                pass.set_bind_group(0, group, &[]);
+                pass.draw(0..6, 0..glyph_count as u32);
+            }
+            for ((start, count, _), group) in image_ranges.iter().zip(image_bind_groups) {
+                if *count == 0 {
+                    continue;
+                }
+                pass.set_bind_group(0, group, &[]);
+                pass.draw(0..6, *start..*start + *count);
+            }
+        }
+    }
+
+    fn draw_effects<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        ranges: &[EffectRange],
+        history: &'a wgpu::TextureView,
+    ) {
+        for range in ranges {
+            let Some(pipeline) = self.effect_pipelines.get(range.name) else {
+                continue;
+            };
+            let group = super::effects::bind_group(
+                &self.device,
+                &self.effect_layout,
+                &self.effect_uniform_buffer,
+                &self.effect_buffer,
+                &self.effect_backdrop_view,
+                history,
+                &self.effect_sampler,
+            );
+            pass.set_pipeline(&pipeline.main);
+            pass.set_bind_group(0, &self.effect_empty_group, &[]);
+            pass.set_bind_group(1, &group, &[]);
+            pass.draw(0..6, range.start..range.start + range.count);
+        }
+    }
+
     fn present_frame(
         &mut self,
         surface: &dyn crate::surface::Surface,
@@ -304,20 +394,43 @@ impl Gpu {
         let view = surface_frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let stages = frame_stages(&effect_ranges);
+        let has_effects = !effect_ranges.is_empty();
+        let backdrop = stages.contains(&FrameStage::ClearBackdrop);
+        let load_widgets = stages.contains(&FrameStage::LoadWidgets);
+        let read = self.effect_history_write;
+        let write = 1 - read;
+        let backdrop_ranges: Vec<_> = effect_ranges
+            .iter()
+            .filter(|range| range.phase == EffectPhase::Backdrop)
+            .copied()
+            .collect();
+        let overlay_ranges: Vec<_> = effect_ranges
+            .iter()
+            .filter(|range| range.phase == EffectPhase::Overlay)
+            .copied()
+            .collect();
+        let load_op = |clear: bool| {
+            if clear {
+                wgpu::LoadOp::Clear(GpuColor(self.background).into())
+            } else {
+                wgpu::LoadOp::Load
+            }
+        };
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("brul-present"),
             });
-        {
+        if backdrop {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("brul-present"),
+                label: Some("brul-effect-backdrop"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(GpuColor(self.background).into()),
+                        load: load_op(true),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -326,33 +439,40 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if shape_count > 0 {
-                pass.set_pipeline(&self.shape_pipeline);
-                pass.set_bind_group(0, &shape_bind_group, &[]);
-                pass.draw(0..6, 0..shape_count as u32);
-            }
-            if decor_count > 0 {
-                pass.set_pipeline(&self.shape_pipeline);
-                pass.set_bind_group(0, &shape_bind_group, &[]);
-                pass.draw(0..6, shape_count as u32..(shape_count + decor_count) as u32);
-            }
-            if glyph_count > 0 || image_ranges.iter().any(|(_, count, _)| *count > 0) {
-                pass.set_pipeline(&self.quad_pipeline);
-                if let Some(group) = &glyph_bind_group {
-                    pass.set_bind_group(0, group, &[]);
-                    pass.draw(0..6, 0..glyph_count as u32);
-                }
-                for ((start, count, _), group) in image_ranges.iter().zip(&image_bind_groups) {
-                    if *count == 0 {
-                        continue;
-                    }
-                    pass.set_bind_group(0, group, &[]);
-                    pass.draw(0..6, *start..*start + *count);
-                }
-            }
+            self.draw_effects(
+                &mut pass,
+                &backdrop_ranges,
+                &self.effect_history_views[read],
+            );
+        }
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("brul-present"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: load_op(!load_widgets),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            self.draw_widgets(
+                &mut pass,
+                (shape_count, decor_count, glyph_count),
+                &shape_bind_group,
+                glyph_bind_group.as_ref(),
+                &image_ranges,
+                &image_bind_groups,
+            );
         }
 
-        if !effect_ranges.is_empty() {
+        if has_effects {
             encoder.copy_texture_to_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &surface_frame.texture,
@@ -372,8 +492,6 @@ impl Gpu {
                     depth_or_array_layers: 1,
                 },
             );
-            let read = self.effect_history_write;
-            let write = 1 - read;
             let advancing: Vec<_> = effect_ranges
                 .iter()
                 .filter(|range| {
@@ -424,7 +542,7 @@ impl Gpu {
             }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("brul-effect"),
+                    label: Some("brul-effect-overlay"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &view,
                         depth_slice: None,
@@ -439,24 +557,11 @@ impl Gpu {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                for range in &effect_ranges {
-                    let Some(pipeline) = self.effect_pipelines.get(range.name) else {
-                        continue;
-                    };
-                    let group = super::effects::bind_group(
-                        &self.device,
-                        &self.effect_layout,
-                        &self.effect_uniform_buffer,
-                        &self.effect_buffer,
-                        &self.effect_backdrop_view,
-                        &self.effect_history_views[write],
-                        &self.effect_sampler,
-                    );
-                    pass.set_pipeline(&pipeline.main);
-                    pass.set_bind_group(0, &self.effect_empty_group, &[]);
-                    pass.set_bind_group(1, &group, &[]);
-                    pass.draw(0..6, range.start..range.start + range.count);
-                }
+                self.draw_effects(
+                    &mut pass,
+                    &overlay_ranges,
+                    &self.effect_history_views[write],
+                );
             }
             self.effect_history_write = write;
         }
@@ -468,5 +573,46 @@ impl Gpu {
         surface.pre_present_notify();
         self.queue.present(surface_frame);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backdrop_ranges_render_before_widgets() {
+        let backdrop = EffectRange {
+            name: "sky",
+            phase: EffectPhase::Backdrop,
+            start: 0,
+            count: 1,
+        };
+        let overlay = EffectRange {
+            name: "glow",
+            phase: EffectPhase::Overlay,
+            start: 1,
+            count: 1,
+        };
+        assert_eq!(
+            frame_stages(&[backdrop, overlay]),
+            vec![
+                FrameStage::ClearBackdrop,
+                FrameStage::LoadWidgets,
+                FrameStage::CopyBackdrop,
+                FrameStage::AdvanceHistory,
+                FrameStage::LoadOverlay,
+            ]
+        );
+        assert_eq!(
+            frame_stages(&[overlay]),
+            vec![
+                FrameStage::ClearWidgets,
+                FrameStage::CopyBackdrop,
+                FrameStage::AdvanceHistory,
+                FrameStage::LoadOverlay,
+            ]
+        );
+        assert_eq!(frame_stages(&[]), vec![FrameStage::ClearWidgets]);
     }
 }
