@@ -44,6 +44,23 @@ Measurements and comparison rules are in [benchmarks.md](benchmarks.md).
 command, a kit, and a layout test. See
 [its README](../../examples/hello/README.md) for its contents.
 
+## Manual reference applications
+
+`examples/manual_*` are hand-written consumers of the public runtime API. They
+have no `build.rs` and no `.brul` file. Each mirrors an application that also
+has a generated counterpart.
+
+The purpose is a stable contract. A manual view and a generated view go through
+the same `WindowDef`, `Built`, and runtime path, so either can show the result.
+The manual version is written first, against the current API. Every place that
+needs unusual code is a rough edge in the tracker. The root cause is fixed in
+the runtime, the emitter is updated, and only then the generated counterpart is
+written to confirm the same behavior.
+
+Keep both versions. They are references for future API work, not the target
+shape of applications. Maturity still means an application built from
+`build.rs`, `main.rs`, and `.brul`.
+
 ## Maturity criteria
 
 The framework is mature when these three requirements hold in real scenarios. An

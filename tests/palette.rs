@@ -39,6 +39,13 @@ fn every_example_and_fixture_has_a_theme_source() {
     let examples = directories(&repo.join("examples"));
     assert!(!examples.is_empty(), "no examples found");
     for dir in examples {
+        if dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("manual_"))
+        {
+            continue;
+        }
         let window = dir.join("src/window.brul");
         if window.is_file() {
             root(&window);

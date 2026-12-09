@@ -1,0 +1,225 @@
+mod data;
+mod view;
+
+use brul::effect::Effects;
+use brul::gui::ThemeIndex;
+use brul::{WindowConfig, WindowDef, WindowSettings};
+
+brul::effect! {
+    name: "Sky",
+    shader: "sky.wgsl",
+    animated: true,
+    pub struct SkyParams {
+        warmth: f32,
+        glow: f32,
+        rain: f32,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum WeatherTheme {
+    Dark,
+}
+
+impl From<WeatherTheme> for ThemeIndex {
+    fn from(_: WeatherTheme) -> Self {
+        ThemeIndex::new(0)
+    }
+}
+
+impl brul::Theme for WeatherTheme {
+    fn name(self) -> &'static str {
+        "dark"
+    }
+
+    fn parse(name: &str) -> Option<Self> {
+        (name == "dark").then_some(Self::Dark)
+    }
+}
+
+fn window() -> WindowDef<WeatherTheme> {
+    WindowDef {
+        name: "Weather",
+        config: WindowConfig {
+            settings: WindowSettings {
+                title: "Weather - manual reference".to_owned(),
+                width: 1180,
+                height: 880,
+                header_height: 72,
+                frameless: true,
+                ..WindowSettings::default()
+            },
+            effects: Effects::new(&[BRUL_EFFECT_SKY]),
+        },
+        view: view::view,
+        setup: |_| {},
+    }
+}
+
+fn main() -> brul::ExampleExit {
+    brul::Example::new(vec![window()], None, view::names())
+        .seeds(&view::seeds())
+        .theme(WeatherTheme::Dark)
+        .run()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use brul::effect::EffectParams;
+    use brul::gui::{Size, WidgetTree};
+    use brul::{BindingTarget, Component, ComponentHandle, Value};
+    use brul_display_test::{Display, DisplayScene};
+
+    use super::{BRUL_EFFECT_SKY, SkyParams, WeatherTheme, view, window};
+
+    fn component() -> ComponentHandle {
+        let reactive = brul::Reactive::new();
+        let component: ComponentHandle = Rc::new(RefCell::new(Component::new(reactive.handle())));
+        let mut state = component.borrow_mut();
+        state.set_names(view::names());
+        for (name, value) in view::seeds() {
+            state.declare(name, value, false).expect("seed");
+        }
+        drop(state);
+        component
+    }
+
+    fn built(component: &ComponentHandle) -> brul::Built {
+        let mut build = brul::Build::new(brul::Services::default());
+        view::view(Some(WeatherTheme::Dark), &mut build, component).expect("manual view")
+    }
+
+    #[test]
+    fn the_shader_compiles() {
+        BRUL_EFFECT_SKY.compile().expect("valid WGSL");
+        const { assert!(BRUL_EFFECT_SKY.animated) };
+    }
+
+    #[test]
+    fn effect_arguments_reach_the_uniforms() {
+        let component = component();
+        let built = built(&component);
+        let (def, args) = built
+            .bindings
+            .iter()
+            .find_map(|binding| match &binding.target {
+                BindingTarget::Effect { def, args } => Some((def, args)),
+                _ => None,
+            })
+            .expect("effect binding");
+        assert_eq!(def.name, "Sky");
+        let values = {
+            let mut state = component.borrow_mut();
+            args.iter()
+                .map(|arg| arg(&mut state).expect("effect argument"))
+                .collect::<Vec<_>>()
+        };
+        let expected = SkyParams {
+            warmth: 0.35,
+            glow: 0.9,
+            rain: 0.2,
+        }
+        .pack();
+        assert_eq!(def.pack(&values).expect("packed uniforms"), expected);
+    }
+
+    struct Scene;
+
+    impl DisplayScene for Scene {
+        fn root() -> brul::gui::Widget {
+            let component = component();
+            view::headless_root(&component)
+        }
+
+        fn size() -> Size {
+            Size {
+                width: 1180,
+                height: 880,
+            }
+        }
+    }
+
+    #[test]
+    fn the_content_sits_to_the_right_of_the_rail() {
+        let size = Scene::size();
+        let mut tree = WidgetTree::new(view::headless_root(&component()));
+        tree.layout(&mut brul::gui::TextEngine::new(), size, 1.0)
+            .expect("layout");
+        let snapshot = tree.snapshot().expect("snapshot");
+        let rail = snapshot
+            .nodes
+            .iter()
+            .find(|node| node.width == 92)
+            .expect("rail");
+        assert_eq!(rail.x, 0);
+        let content = snapshot
+            .nodes
+            .iter()
+            .find(|node| node.x >= 92 && node.width > 800)
+            .expect("content column");
+        assert!(content.x >= rail.x + rail.width as i32);
+        assert_eq!(
+            snapshot
+                .nodes
+                .iter()
+                .filter(|node| node.style.scroll)
+                .count(),
+            1,
+            "only the active page is built"
+        );
+    }
+
+    #[test]
+    fn switching_view_builds_another_page() {
+        let size = Scene::size();
+        let component = component();
+        let mut tree = WidgetTree::new(view::headless_root(&component));
+        tree.layout(&mut brul::gui::TextEngine::new(), size, 1.0)
+            .expect("layout");
+        assert_eq!(
+            tree.snapshot()
+                .expect("snapshot")
+                .nodes
+                .iter()
+                .filter(|node| node.style.scroll)
+                .count(),
+            1
+        );
+        component
+            .borrow_mut()
+            .assign("view", Value::from("calendar"))
+            .expect("assign view");
+        let mut tree = WidgetTree::new(view::headless_root(&component));
+        tree.layout(&mut brul::gui::TextEngine::new(), size, 1.0)
+            .expect("layout");
+        assert_eq!(
+            tree.snapshot()
+                .expect("snapshot")
+                .nodes
+                .iter()
+                .filter(|node| node.style.scroll)
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn the_manual_contract_paints_headless() {
+        assert_eq!(window().config.settings.width, 1180);
+        let size = Scene::size();
+        let mut display = Display::new(size);
+        let mut tree = WidgetTree::new(Scene::root());
+        tree.layout(display.engine_mut(), size, 1.0)
+            .expect("layout");
+        display.paint(&mut tree);
+        display.shot("now");
+        display.finish(
+            "manual_weather",
+            include_bytes!("../fixtures/weather.png"),
+            concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/weather.png"),
+        );
+    }
+}
