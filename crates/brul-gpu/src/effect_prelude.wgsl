@@ -1,8 +1,8 @@
 struct EffectFrame {
     time: f32,
-    delta: f32,
-    frame: u32,
-    pad: u32,
+    pad0: f32,
+    pad1: f32,
+    pad2: f32,
     viewport: vec4<f32>,
 }
 
@@ -78,7 +78,7 @@ fn effect_make_input(in: EffectVaryings, quad: EffectQuad) -> EffectInput {
     input.local = in.uv * quad.bounds.zw;
     input.px = quad.bounds.xy + input.local;
     input.size = quad.bounds.zw;
-    input.time = quad.effect_meta.x;
+    input.time = effect_frame.time;
     input.scale = quad.effect_meta.y;
     input.opacity = quad.effect_meta.z;
     input.coverage = 1.0;

@@ -10,7 +10,7 @@ use brul_gui::Color;
 
 use crate::gpu_frame::FrameCache;
 
-use effects::EffectPipeline;
+use effects::{EffectPipeline, EffectUploadCache};
 use textures::Textures;
 
 pub(crate) struct GpuDevice {
@@ -47,7 +47,7 @@ pub(crate) struct Gpu {
     effect_empty_group: wgpu::BindGroup,
     effect_sampler: wgpu::Sampler,
     effect_uniform_buffer: wgpu::Buffer,
-    effect_uniform: Vec<u8>,
+    effect_uploads: EffectUploadCache,
     effect_buffer: wgpu::Buffer,
     effect_capacity: usize,
     effect_backdrop: wgpu::Texture,

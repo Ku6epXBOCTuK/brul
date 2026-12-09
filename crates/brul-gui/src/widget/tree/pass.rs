@@ -247,8 +247,7 @@ impl WidgetTree {
             .nodes
             .iter()
             .filter(|node| {
-                node.effect.as_ref().is_some_and(|effect| effect.animated)
-                    || matches!(&node.data, Content::Image(image) if image.is_external())
+                matches!(&node.data, Content::Image(image) if image.is_external())
                     || matches!(&node.data, Content::Canvas(spec) if spec.animated)
             })
             .map(|node| node.id)
@@ -268,7 +267,8 @@ impl WidgetTree {
                         changed.push(id);
                     }
                 }
-                _ => changed.push(id),
+                Content::Canvas(spec) if spec.animated => changed.push(id),
+                _ => {}
             }
         }
         self.external_animating = external_animating;

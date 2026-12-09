@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use brul_gpu::effect::Effects;
+use brul_gpu::effect::{EffectClock, Effects};
 use brul_gui::{Color, Cursor, Dirty, TextEngine, WidgetSnapshot};
 use winit::cursor::{Cursor as WinitCursor, CursorIcon};
 use winit::window::{Window, WindowLevel};
@@ -85,15 +85,8 @@ impl Surface for Arc<dyn Window> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FrameInfo {
-    pub time: f32,
-    pub delta: f32,
-    pub frame: u32,
-}
-
-#[derive(Clone, Copy, Debug)]
 pub(crate) struct FrameContext<'a> {
-    pub info: FrameInfo,
+    pub clock: EffectClock,
     pub effects: &'a Effects,
     pub scale: f32,
 }

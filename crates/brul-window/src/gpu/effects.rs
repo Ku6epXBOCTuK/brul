@@ -1,14 +1,16 @@
 use std::collections::HashMap;
 
-use brul_gpu::effect::{EffectDef, EffectError, EffectInstance, EffectPhase, Effects};
+use brul_gpu::effect::{
+    EFFECT_FRAME_SIZE, EffectClock, EffectDef, EffectError, EffectFrame, EffectInstance,
+    EffectPhase, Effects, effect_frame_bytes, effect_instance_bytes,
+};
 use brul_gui::WidgetSnapshot;
 use wgpu::{
-    BindGroup, BindGroupLayout, Device, RenderPipeline, Sampler, Texture, TextureFormat,
-    TextureView,
+    BindGroup, BindGroupLayout, Buffer, Device, Queue, RenderPipeline, Sampler, Texture,
+    TextureFormat, TextureView,
 };
 
 use super::device::{premultiplied_blend, unorm_format};
-use crate::surface::FrameInfo;
 
 pub(crate) struct EffectPipeline {
     pub main: RenderPipeline,
@@ -21,6 +23,101 @@ pub(crate) struct EffectRange {
     pub phase: EffectPhase,
     pub start: u32,
     pub count: u32,
+}
+
+pub(crate) trait EffectUploads {
+    fn write_time(&mut self, time: f32);
+    fn write_viewport(&mut self, viewport: [f32; 4]);
+    fn write_instances(&mut self, bytes: &[u8]);
+}
+
+#[derive(Default)]
+pub(crate) struct EffectUploadCache {
+    time: Option<f32>,
+    viewport: Option<[f32; 4]>,
+    instances: Vec<EffectInstance>,
+}
+
+impl EffectUploadCache {
+    pub(crate) fn sync(
+        &mut self,
+        uploads: &mut dyn EffectUploads,
+        clock: EffectClock,
+        viewport: [f32; 4],
+        instances: &[EffectInstance],
+    ) {
+        if self.time != Some(clock.time) {
+            uploads.write_time(clock.time);
+            self.time = Some(clock.time);
+        }
+        if self.viewport != Some(viewport) {
+            uploads.write_viewport(viewport);
+            self.viewport = Some(viewport);
+        }
+        if self.instances.as_slice() != instances {
+            uploads.write_instances(&effect_instance_bytes(instances));
+            self.instances.clear();
+            self.instances.extend_from_slice(instances);
+        }
+    }
+}
+
+pub(crate) struct EffectWriter<'a> {
+    device: &'a Device,
+    queue: &'a Queue,
+    uniform: &'a Buffer,
+    instances: &'a mut Buffer,
+    capacity: &'a mut usize,
+}
+
+impl<'a> EffectWriter<'a> {
+    pub(crate) fn new(
+        device: &'a Device,
+        queue: &'a Queue,
+        uniform: &'a Buffer,
+        instances: &'a mut Buffer,
+        capacity: &'a mut usize,
+    ) -> Self {
+        Self {
+            device,
+            queue,
+            uniform,
+            instances,
+            capacity,
+        }
+    }
+}
+
+impl EffectUploads for EffectWriter<'_> {
+    fn write_time(&mut self, time: f32) {
+        self.queue
+            .write_buffer(self.uniform, 0, &time.to_ne_bytes());
+    }
+
+    fn write_viewport(&mut self, viewport: [f32; 4]) {
+        let frame = EffectFrame {
+            time: 0.0,
+            pad: [0.0; 3],
+            viewport,
+        };
+        let bytes = effect_frame_bytes(&frame);
+        self.queue
+            .write_buffer(self.uniform, 16, &bytes[16..EFFECT_FRAME_SIZE as usize]);
+    }
+
+    fn write_instances(&mut self, bytes: &[u8]) {
+        if bytes.len() > *self.capacity {
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("brul-effect-instances"),
+                size: bytes.len() as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            *self.instances = buffer;
+            *self.capacity = bytes.len();
+        }
+        self.queue.write_buffer(self.instances, 0, bytes);
+    }
 }
 
 pub(crate) struct EffectTargets {
@@ -210,7 +307,6 @@ pub(crate) fn bind_group(
 pub(crate) fn instances(
     snapshot: &WidgetSnapshot,
     effects: &Effects,
-    info: FrameInfo,
 ) -> (Vec<EffectInstance>, Vec<EffectRange>) {
     let mut grouped: HashMap<(&'static str, EffectPhase), Vec<EffectInstance>> = HashMap::new();
     for node in &snapshot.nodes {
@@ -235,7 +331,7 @@ pub(crate) fn instances(
                 ],
                 uv: [0.0, 0.0, 1.0, 1.0],
                 params: spec.params,
-                meta: [info.time, 1.0, 1.0, 0.0],
+                meta: [0.0, 1.0, 1.0, 0.0],
                 flags: [0; 4],
             });
     }
@@ -262,6 +358,9 @@ pub(crate) fn instances(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use super::*;
     use brul_gui::{EffectSpec, Size, TextEngine, Widget, WidgetTree};
 
@@ -309,12 +408,7 @@ mod tests {
             },
         ];
         let effects = Effects::new(DEFINITIONS);
-        let info = FrameInfo {
-            time: 1.5,
-            delta: 0.016,
-            frame: 7,
-        };
-        let (instances, ranges) = instances(snapshot, &effects, info);
+        let (instances, ranges) = instances(snapshot, &effects);
 
         assert_eq!(instances.len(), 3);
         assert_eq!(ranges.len(), 2);
@@ -325,7 +419,7 @@ mod tests {
         assert_eq!(ranges[1].start, 1);
         assert_eq!(ranges[1].count, 2);
         assert_eq!(instances[0].params[0], [1.0, 2.0, 3.0, 4.0]);
-        assert_eq!(instances[0].meta[0], 1.5);
+        assert_eq!(instances[0].meta, [0.0, 1.0, 1.0, 0.0]);
         assert!(instances.iter().all(|item| item.bounds[2] > 0.0));
     }
 
@@ -365,12 +459,7 @@ mod tests {
             },
         ];
         let effects = Effects::new(DEFINITIONS);
-        let info = FrameInfo {
-            time: 1.5,
-            delta: 0.016,
-            frame: 7,
-        };
-        let (instances, ranges) = instances(snapshot, &effects, info);
+        let (instances, ranges) = instances(snapshot, &effects);
 
         assert_eq!(instances.len(), 3);
         assert_eq!(ranges.len(), 2);
@@ -382,5 +471,90 @@ mod tests {
         assert_eq!(ranges[1].phase, EffectPhase::Overlay);
         assert_eq!(ranges[1].start, 2);
         assert_eq!(ranges[1].count, 1);
+    }
+
+    struct Recorder {
+        writes: Rc<RefCell<Vec<String>>>,
+    }
+
+    impl Recorder {
+        fn new(writes: &Rc<RefCell<Vec<String>>>) -> Self {
+            Self {
+                writes: Rc::clone(writes),
+            }
+        }
+    }
+
+    impl EffectUploads for Recorder {
+        fn write_time(&mut self, time: f32) {
+            self.writes.borrow_mut().push(format!("time {time}"));
+        }
+
+        fn write_viewport(&mut self, viewport: [f32; 4]) {
+            self.writes
+                .borrow_mut()
+                .push(format!("viewport {}", viewport[0]));
+        }
+
+        fn write_instances(&mut self, bytes: &[u8]) {
+            self.writes
+                .borrow_mut()
+                .push(format!("instances {}", bytes.len()));
+        }
+    }
+
+    fn effect_instance() -> EffectInstance {
+        EffectInstance {
+            bounds: [0.0, 0.0, 8.0, 8.0],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            params: [[0.0; 4]; 16],
+            meta: [0.0, 1.0, 1.0, 0.0],
+            flags: [0; 4],
+        }
+    }
+
+    #[test]
+    fn animation_frames_only_upload_the_clock() {
+        let writes = Rc::new(RefCell::new(Vec::new()));
+        let mut uploads = Recorder::new(&writes);
+        let mut cache = EffectUploadCache::default();
+        let instances = [effect_instance()];
+        let viewport = [800.0, 600.0, 0.0, 0.0];
+        for time in [0.0, 0.016, 0.032] {
+            cache.sync(&mut uploads, EffectClock { time }, viewport, &instances);
+        }
+        let expected: Vec<String> = [
+            "time 0",
+            "viewport 800",
+            "instances 320",
+            "time 0.016",
+            "time 0.032",
+        ]
+        .iter()
+        .map(|entry| (*entry).to_owned())
+        .collect();
+        assert_eq!(*writes.borrow(), expected);
+    }
+
+    #[test]
+    fn an_unchanged_effect_uploads_nothing() {
+        let writes = Rc::new(RefCell::new(Vec::new()));
+        let mut uploads = Recorder::new(&writes);
+        let mut cache = EffectUploadCache::default();
+        let instances = [effect_instance()];
+        let viewport = [800.0, 600.0, 0.0, 0.0];
+        for _ in 0..3 {
+            cache.sync(
+                &mut uploads,
+                EffectClock { time: 1.5 },
+                viewport,
+                &instances,
+            );
+        }
+        let expected: Vec<String> = ["time 1.5", "viewport 800", "instances 320"]
+            .iter()
+            .map(|entry| (*entry).to_owned())
+            .collect();
+        assert_eq!(*writes.borrow(), expected);
     }
 }

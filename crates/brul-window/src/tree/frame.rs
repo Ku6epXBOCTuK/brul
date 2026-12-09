@@ -2,10 +2,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
+use brul_gpu::effect::EffectClock;
 use brul_gui::{Dirty, Size, WidgetTree};
 use tracing::{debug, info, trace, warn};
 
-use crate::surface::{FrameContext, FrameInfo, Surface};
+use crate::surface::{FrameContext, Surface};
 use crate::window::{ColorScheme, WindowError};
 
 use super::{Step, TreeApp};
@@ -76,13 +77,8 @@ where
         let now = Instant::now();
         let delta = now.saturating_duration_since(self.tick);
         self.tick = now;
-        let delta_secs = delta.as_secs_f32();
-        self.elapsed += delta_secs;
-        let info = FrameInfo {
-            time: self.elapsed,
-            delta: delta_secs,
-            frame: self.frames,
-        };
+        self.elapsed += delta.as_secs_f32();
+        let clock = EffectClock { time: self.elapsed };
         self.tree.borrow_mut().advance(delta);
         if self.tree.borrow().layout_dirty()
             && let Some(engine) = self.engine.as_mut()
@@ -98,6 +94,7 @@ where
                 )?;
             }
         }
+        let animated = self.tree.borrow().animating();
         let (dirty, rebuild) = {
             let mut tree = self.tree.borrow_mut();
             (tree.take_dirty(), tree.snapshot_dirty())
@@ -110,7 +107,7 @@ where
         };
         let effects = self.config.effects;
 
-        if rebuild || !dirty.is_empty() || !self.presented || crate::perf::measuring() {
+        if rebuild || !dirty.is_empty() || animated || !self.presented || crate::perf::measuring() {
             let mut tree = self.tree.borrow_mut();
             let snapshot = tree.snapshot()?;
             self.platform.sync(snapshot, surface.scale_factor())?;
@@ -120,7 +117,7 @@ where
                 dirty
             };
             let context = FrameContext {
-                info,
+                clock,
                 effects: &effects,
                 scale: surface.scale_factor() as f32,
             };

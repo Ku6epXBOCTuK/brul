@@ -158,17 +158,20 @@ fn effect_advance_fs(in: EffectVaryings) -> @location(0) vec4<f32> {
 }
 ";
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EffectClock {
+    pub time: f32,
+}
+
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct EffectFrame {
     pub time: f32,
-    pub delta: f32,
-    pub frame: u32,
-    pub pad: u32,
+    pub pad: [f32; 3],
     pub viewport: [f32; 4],
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct EffectInstance {
     pub bounds: [f32; 4],
@@ -260,9 +263,10 @@ pub fn compile(source: &str, name: &str) -> Result<EffectShader, EffectError> {
 pub fn effect_frame_bytes(frame: &EffectFrame) -> [u8; EFFECT_FRAME_SIZE as usize] {
     let mut out = [0u8; EFFECT_FRAME_SIZE as usize];
     out[0..4].copy_from_slice(&frame.time.to_ne_bytes());
-    out[4..8].copy_from_slice(&frame.delta.to_ne_bytes());
-    out[8..12].copy_from_slice(&frame.frame.to_ne_bytes());
-    out[12..16].copy_from_slice(&frame.pad.to_ne_bytes());
+    for (index, value) in frame.pad.iter().enumerate() {
+        let start = 4 + index * 4;
+        out[start..start + 4].copy_from_slice(&value.to_ne_bytes());
+    }
     for (index, value) in frame.viewport.iter().enumerate() {
         let start = 16 + index * 4;
         out[start..start + 4].copy_from_slice(&value.to_ne_bytes());

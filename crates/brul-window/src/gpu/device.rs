@@ -435,7 +435,7 @@ impl Gpu {
             effect_empty_group,
             effect_sampler: nearest_sampler,
             effect_uniform_buffer,
-            effect_uniform: vec![0; EFFECT_FRAME_SIZE as usize],
+            effect_uploads: effects::EffectUploadCache::default(),
             effect_buffer,
             effect_capacity: EFFECT_INSTANCE_SIZE as usize,
             effect_backdrop: effect_targets.backdrop,

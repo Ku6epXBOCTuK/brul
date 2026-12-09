@@ -8,9 +8,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use brul_gui::{
-    Cursor, Dimension, Dirty, DispatchEvent, Event, KeyCode, KeyModifiers, KeyPress, LayoutStyle,
-    PlatformViewId, RawEvent, RawUiEvent, Size, StateId, StyleSet, TextEngine, TimerOwner, UiEvent,
-    Widget, WidgetError, WidgetSnapshot, WidgetStyle, WidgetTree,
+    Cursor, Dimension, Dirty, DispatchEvent, EffectSpec, Event, KeyCode, KeyModifiers, KeyPress,
+    LayoutStyle, PlatformViewId, RawEvent, RawUiEvent, Size, StateId, StyleSet, TextEngine,
+    TimerOwner, UiEvent, Widget, WidgetError, WidgetSnapshot, WidgetStyle, WidgetTree,
 };
 
 use winit::event_loop::ControlFlow;
@@ -287,6 +287,50 @@ fn a_missing_deadline_waits_for_an_event() {
     assert_eq!(wakeup_at(None), ControlFlow::Wait);
     let app = tree_app(commands(Vec::new()));
     assert_eq!(app.deadline(), None);
+}
+
+fn effect_app(animated: bool) -> (TreeApp, FakeSurface, Rc<RefCell<Vec<String>>>) {
+    let (mut app, surface, calls) = renderable_app();
+    let child = Widget::column(Vec::new()).effect(EffectSpec {
+        name: "cover",
+        params: [[0.0; 4]; 16],
+        animated,
+    });
+    *app.tree.borrow_mut() = WidgetTree::new(Widget::column(vec![child]));
+    let mut engine = TextEngine::new();
+    app.tree
+        .borrow_mut()
+        .layout(
+            &mut engine,
+            Size {
+                width: 8,
+                height: 6,
+            },
+            1.0,
+        )
+        .expect("layout");
+    app.engine = Some(engine);
+    (app, surface, calls)
+}
+
+#[test]
+fn a_static_effect_does_not_request_more_frames() {
+    let (mut app, surface, calls) = effect_app(false);
+    assert_eq!(app.deadline(), None);
+    app.render_frame(&surface).expect("first frame");
+    let presented = calls.borrow().len();
+    app.render_frame(&surface).expect("second frame");
+    assert_eq!(calls.borrow().len(), presented);
+}
+
+#[test]
+fn an_animated_effect_keeps_rendering_its_clock() {
+    let (mut app, surface, calls) = effect_app(true);
+    assert!(app.deadline().is_some());
+    app.render_frame(&surface).expect("first frame");
+    let presented = calls.borrow().len();
+    app.render_frame(&surface).expect("second frame");
+    assert_eq!(calls.borrow().len(), presented + 1);
 }
 
 #[test]

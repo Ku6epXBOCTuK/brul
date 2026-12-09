@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use brul_gpu::GpuColor;
-use brul_gpu::effect::{EffectFrame, EffectPhase, effect_frame_bytes, effect_instance_bytes};
+use brul_gpu::effect::EffectPhase;
 use brul_gui::{Atlas, Dirty, TextEngine, Texture, WidgetSnapshot};
 
 use crate::gpu_frame::{CLIP, DECOR, GLYPH, IMAGE, SHAPE};
@@ -173,35 +173,21 @@ impl Gpu {
         }
         let mut effect_ranges = Vec::new();
         if self.effects_enabled {
-            let frame = EffectFrame {
-                time: context.info.time,
-                delta: context.info.delta,
-                frame: context.info.frame,
-                pad: 0,
-                viewport: [width as f32, height as f32, 0.0, 0.0],
-            };
-            let bytes = effect_frame_bytes(&frame).to_vec();
-            if self.effect_uniform != bytes {
-                self.queue
-                    .write_buffer(&self.effect_uniform_buffer, 0, &bytes);
-                self.effect_uniform = bytes;
-            }
-            let (instances, ranges) =
-                super::effects::instances(snapshot, context.effects, context.info);
+            let (instances, ranges) = super::effects::instances(snapshot, context.effects);
             effect_ranges = ranges;
-            if !instances.is_empty() {
-                let bytes = effect_instance_bytes(&instances);
-                if bytes.len() > self.effect_capacity {
-                    self.effect_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("brul-effect-instances"),
-                        size: bytes.len() as u64,
-                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                        mapped_at_creation: false,
-                    });
-                    self.effect_capacity = bytes.len();
-                }
-                self.queue.write_buffer(&self.effect_buffer, 0, &bytes);
-            }
+            let mut writer = super::effects::EffectWriter::new(
+                &self.device,
+                &self.queue,
+                &self.effect_uniform_buffer,
+                &mut self.effect_buffer,
+                &mut self.effect_capacity,
+            );
+            self.effect_uploads.sync(
+                &mut writer,
+                context.clock,
+                [width as f32, height as f32, 0.0, 0.0],
+                &instances,
+            );
             effect_ranges.retain(|range| {
                 let Some(def) = context.effects.get(range.name) else {
                     return false;

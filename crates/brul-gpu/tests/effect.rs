@@ -73,15 +73,14 @@ fn uniforms_and_instances_have_the_declared_layout() {
 
     let frame = EffectFrame {
         time: 1.5,
-        delta: 0.25,
-        frame: 7,
-        pad: 0,
+        pad: [0.0; 3],
         viewport: [800.0, 600.0, 0.0, 0.0],
     };
     let bytes = effect_frame_bytes(&frame);
     assert_eq!(bytes.len(), EFFECT_FRAME_SIZE as usize);
     assert_eq!(f32::from_ne_bytes(bytes[0..4].try_into().unwrap()), 1.5);
-    assert_eq!(u32::from_ne_bytes(bytes[8..12].try_into().unwrap()), 7);
+    assert!(bytes[4..16].iter().all(|byte| *byte == 0));
+    assert_eq!(f32::from_ne_bytes(bytes[16..20].try_into().unwrap()), 800.0);
 
     let instance = EffectInstance {
         bounds: [10.0, 20.0, 100.0, 50.0],

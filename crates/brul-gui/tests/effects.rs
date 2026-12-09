@@ -35,13 +35,13 @@ fn effect_reaches_the_snapshot() {
 }
 
 #[test]
-fn animated_effects_stay_dirty() {
+fn clock_advances_without_dirtying_the_snapshot() {
     let child = Widget::column(Vec::new()).effect(effect(true));
-    let id = child.id();
     let mut tree = WidgetTree::new(Widget::column(vec![child]));
 
     assert!(tree.animating());
     assert!(tree.take_dirty().full);
-    assert!(tree.advance(Duration::from_millis(16)));
-    assert!(tree.take_dirty().ids.contains(&id));
+    assert!(!tree.advance(Duration::from_millis(16)));
+    assert!(tree.take_dirty().is_empty());
+    assert!(tree.animating());
 }
