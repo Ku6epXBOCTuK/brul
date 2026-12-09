@@ -16,6 +16,7 @@ pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
         name: "Only",
         config: WindowConfig::default(),
         view: theme_view,
+        setup: |_| {},
     }];
     let caller = Rc::clone(&component);
     let mut runtime = Runtime::new(defs, reactive, component, commands, state, Vec::new(), None);
@@ -23,6 +24,7 @@ pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
     runtime
         .create(WindowKey(0), ColorScheme::Dark)
         .expect("window");
+    runtime.frame(Vec::new()).expect("frame");
     assert_eq!(
         SEEN.with(|seen| seen.borrow().last().cloned()),
         Some("dark".to_owned())
@@ -33,13 +35,14 @@ pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
         .call("setTheme", &[Value::String("light".into())])
         .expect("theme command");
     runtime.dispatch(WindowKey(0), &[]).expect("dispatch");
+    runtime.frame(Vec::new()).expect("frame");
     assert_eq!(
         SEEN.with(|seen| seen.borrow().last().cloned()),
         Some("light".to_owned())
     );
     assert_eq!(
-        VIEW_THEMES.with(|seen| seen.borrow().last().copied()),
-        Some(Some("light"))
+        runtime.uis[&WindowKey(0)].tree.borrow().theme(),
+        TestTheme::Light.into()
     );
 }
 
@@ -61,11 +64,13 @@ pub(super) fn an_unknown_theme_keeps_the_shown_theme_and_the_next_window() {
             name: "Only",
             config: WindowConfig::default(),
             view: theme_view,
+            setup: |_| {},
         },
         WindowDef {
             name: "Next",
             config: WindowConfig::default(),
             view: theme_view,
+            setup: |_| {},
         },
     ];
     let caller = Rc::clone(&component);
@@ -74,6 +79,7 @@ pub(super) fn an_unknown_theme_keeps_the_shown_theme_and_the_next_window() {
     runtime
         .create(WindowKey(0), ColorScheme::Dark)
         .expect("first window");
+    runtime.frame(Vec::new()).expect("frame");
     assert_eq!(
         SEEN.with(|seen| seen.borrow().last().cloned()),
         Some("dark".to_owned())
@@ -85,22 +91,22 @@ pub(super) fn an_unknown_theme_keeps_the_shown_theme_and_the_next_window() {
             .call("setTheme", &[Value::String("bogus".into())]),
         Err(crate::Error::UnknownTheme("bogus".to_owned()))
     );
-    runtime.dispatch(WindowKey(0), &[]).expect("dispatch");
+    runtime.frame(Vec::new()).expect("frame");
     assert_eq!(
         SEEN.with(|seen| seen.borrow().last().cloned()),
         Some("dark".to_owned())
     );
     assert_eq!(
-        VIEW_THEMES.with(|seen| seen.borrow().last().copied()),
-        Some(Some("dark"))
+        runtime.uis[&WindowKey(0)].tree.borrow().theme(),
+        TestTheme::Dark.into()
     );
 
     runtime
         .create(WindowKey(1), ColorScheme::Dark)
         .expect("next window");
     assert_eq!(
-        VIEW_THEMES.with(|seen| seen.borrow().last().copied()),
-        Some(Some("dark"))
+        runtime.uis[&WindowKey(0)].tree.borrow().theme(),
+        TestTheme::Dark.into()
     );
 }
 

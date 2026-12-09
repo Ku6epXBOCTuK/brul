@@ -144,7 +144,7 @@ pub(super) fn rejecting_view(
 }
 
 #[test]
-pub(super) fn a_theme_change_rebuilds_the_view() {
+pub(super) fn a_theme_change_is_applied_to_the_tree() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
 
@@ -153,6 +153,7 @@ pub(super) fn a_theme_change_rebuilds_the_view() {
     let mut ui = Ui::assemble(component, built, themed_view, None, structures, None, queue);
     ui.set_theme(TestTheme::Dark).expect("theme changes");
     assert_eq!(ui.theme, Some(TestTheme::Dark));
+    assert_eq!(ui.tree.borrow().theme(), TestTheme::Dark.into());
 }
 
 #[test]
@@ -171,6 +172,7 @@ pub(super) fn a_failed_theme_change_keeps_the_previous_theme() {
         None,
         queue,
     );
+    ui.tree.borrow_mut().set_theme_check(|_| false);
     assert!(ui.set_theme(TestTheme::Dark).is_err());
     assert_eq!(ui.theme, Some(TestTheme::Light));
 }

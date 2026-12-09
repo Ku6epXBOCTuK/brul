@@ -146,7 +146,7 @@ pub(super) fn dispatch_runs_a_timer() {
 }
 
 #[test]
-pub(super) fn owners_are_unique_across_rebuilds() {
+pub(super) fn owners_are_stable_across_theme_changes() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component = component_with(graph.clone(), &[]);
@@ -165,12 +165,12 @@ pub(super) fn owners_are_unique_across_rebuilds() {
     let second = ui.components[0].owner;
     ui.set_theme(TestTheme::Light).expect("theme changes");
     let third = ui.components[0].owner;
-    assert_ne!(first, second);
-    assert_ne!(second, third);
+    assert_eq!(first, second);
+    assert_eq!(second, third);
 }
 
 #[test]
-pub(super) fn a_timer_from_a_rebuilt_component_does_not_reach_the_new_one() {
+pub(super) fn a_timer_survives_a_theme_change() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component = component_with(graph.clone(), &["ran"]);
@@ -185,12 +185,12 @@ pub(super) fn a_timer_from_a_rebuilt_component_does_not_reach_the_new_one() {
         None,
         EventQueue::default(),
     );
-    let stale = ui.components[0].owner;
+    let owner = ui.components[0].owner;
     ui.set_theme(TestTheme::Dark).expect("theme changes");
-    assert_ne!(ui.components[0].owner, stale);
-    ui.dispatch(&[UiEvent::window(Event::timer(stale, "tick".into())).into()])
+    assert_eq!(ui.components[0].owner, owner);
+    ui.dispatch(&[UiEvent::window(Event::timer(owner, "tick".into())).into()])
         .expect("dispatch");
-    assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Null));
+    assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
 }
 
 #[test]

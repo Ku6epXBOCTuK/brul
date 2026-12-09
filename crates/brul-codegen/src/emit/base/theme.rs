@@ -26,32 +26,53 @@ pub(super) fn id(out: &mut String, stylesheet: &Stylesheet) -> Result<(), Error>
     }
     let mut declarations = String::new();
     let mut list = String::new();
-    let mut arms = String::new();
-    for (name, theme) in &variants {
+    let mut names = String::new();
+    let mut indices = String::new();
+    for (index, (name, theme)) in variants.iter().enumerate() {
         let _ = writeln!(declarations, "    {name},");
         let _ = writeln!(list, "        ThemeId::{name},");
-        let _ = writeln!(arms, "            Self::{name} => {theme:?},");
+        let _ = writeln!(names, "            Self::{name} => {theme:?},");
+        let _ = writeln!(indices, "            Self::{name} => {index},");
     }
-    let names = if variants.is_empty() {
+    let name_arms = if variants.is_empty() {
         "        match self {}\n".to_owned()
     } else {
-        format!("        match self {{\n{arms}        }}\n")
+        format!("        match self {{\n{names}        }}\n")
+    };
+    let index_arms = if variants.is_empty() {
+        "        match self {}\n".to_owned()
+    } else {
+        format!("        match self {{\n{indices}        }}\n")
+    };
+    let repr = if variants.is_empty() {
+        ""
+    } else {
+        "#[repr(u8)]\n"
     };
     let _ = write!(
         out,
         "#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ThemeId {{
+{repr}pub enum ThemeId {{
 {declarations}}}
 
 impl ThemeId {{
     pub const ALL: &'static [ThemeId] = &[
 {list}    ];
+
+    pub const fn index(self) -> usize {{
+{index_arms}    }}
+}}
+
+impl From<ThemeId> for brul::gui::ThemeIndex {{
+    fn from(theme: ThemeId) -> Self {{
+        Self::new(theme.index() as u8)
+    }}
 }}
 
 impl brul::Theme for ThemeId {{
     fn name(self) -> &'static str {{
-{names}    }}
+{name_arms}    }}
 
     fn parse(name: &str) -> Option<Self> {{
         Self::ALL

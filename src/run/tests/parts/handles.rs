@@ -9,6 +9,7 @@ pub(super) fn a_handle_message_reaches_the_component() {
         name: "Only",
         config: WindowConfig::default(),
         view: seeded_view,
+        setup: |_| {},
     }];
     let mut runtime = Runtime::new(
         defs,
@@ -48,6 +49,7 @@ pub(super) fn a_handle_call_runs_the_script_function() {
         name: "Only",
         config: WindowConfig::default(),
         view: seeded_view,
+        setup: |_| {},
     }];
     let mut runtime = Runtime::new(
         defs,
@@ -83,6 +85,7 @@ pub(super) fn a_tracked_failure_reaches_the_producer_thread() {
             name: "Only",
             config: WindowConfig::default(),
             view: seeded_view,
+            setup: |_| {},
         }],
         reactive,
         component,
@@ -136,7 +139,7 @@ pub(super) fn stateful_view(
     })
 }
 #[test]
-fn a_widget_state_survives_a_rebuild() {
+fn a_widget_state_survives_a_theme_change() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component = generated_component(NAMES, None, &[], graph).expect("component");
@@ -145,6 +148,7 @@ fn a_widget_state_survives_a_rebuild() {
             name: "Only",
             config: WindowConfig::default(),
             view: stateful_view,
+            setup: |_| {},
         }],
         reactive,
         component,
@@ -169,7 +173,7 @@ fn a_widget_state_survives_a_rebuild() {
         .expect("ui")
         .set_theme(TestTheme::Light)
         .expect("theme");
-    assert_eq!(*count.borrow(), 2);
+    assert_eq!(*count.borrow(), 1);
 }
 
 #[test]
@@ -182,6 +186,7 @@ fn a_widget_event_reaches_the_state_owner() {
             name: "Only",
             config: WindowConfig::default(),
             view: stateful_view,
+            setup: |_| {},
         }],
         reactive,
         component,
@@ -298,11 +303,13 @@ fn a_handle_call_targets_its_window() {
             name: "Main",
             config: WindowConfig::default(),
             view: empty_view,
+            setup: |_| {},
         },
         WindowDef {
             name: "Other",
             config: WindowConfig::default(),
             view: empty_view,
+            setup: |_| {},
         },
     ];
     let recorded = Rc::new(RefCell::new(Vec::new()));

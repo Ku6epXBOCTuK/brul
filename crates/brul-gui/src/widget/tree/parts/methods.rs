@@ -1,6 +1,10 @@
 use super::*;
 impl WidgetTree {
     pub fn new(root: Widget) -> Self {
+        Self::with_theme(root, ThemeIndex::new(0))
+    }
+
+    pub fn with_theme(root: Widget, theme: ThemeIndex) -> Self {
         let mut tree = Self {
             nodes: Vec::new(),
             index: HashMap::new(),
@@ -29,6 +33,8 @@ impl WidgetTree {
             active_transitions: 0,
             external_animating: false,
             layouter: Layouter::new(),
+            theme,
+            theme_check: None,
         };
         tree.root = tree.insert(root);
         tree
@@ -89,6 +95,9 @@ impl WidgetTree {
             children,
             layout,
             styles,
+            class_table,
+            class_theme_count,
+            class_indices,
             state,
             offset,
             anchor,
@@ -110,13 +119,25 @@ impl WidgetTree {
         for child in children {
             slots.push(self.insert_with_source(child, source));
         }
-        let shown = styles.resolve(state);
+        let class = static_class(self.theme, class_table, class_theme_count, &class_indices);
+        let shown = {
+            let mut applied = styles.clone();
+            if let Some(class) = &class {
+                applied.apply_layers(&class.style, class.transitions);
+            }
+            applied.resolve(state)
+        };
         let node = Node {
             id,
             data,
             layout,
             styles,
-            class: None,
+            class_table,
+            class_theme_count,
+            class_indices,
+            class_name: None,
+            class_resolver: None,
+            class,
             state,
             offset,
             anchor,
@@ -165,6 +186,9 @@ impl WidgetTree {
             children,
             layout: node.layout.clone(),
             styles: node.styles.clone(),
+            class_table: node.class_table,
+            class_theme_count: node.class_theme_count,
+            class_indices: node.class_indices.clone(),
             state: node.state,
             offset: node.offset,
             anchor: node.anchor,

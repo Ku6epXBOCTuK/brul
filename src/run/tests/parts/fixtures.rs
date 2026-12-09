@@ -64,6 +64,7 @@ pub(super) fn defs() -> Vec<WindowDef<TestTheme>> {
             name,
             config: WindowConfig::default(),
             view: generated_view,
+            setup: |_| {},
         })
         .collect()
 }

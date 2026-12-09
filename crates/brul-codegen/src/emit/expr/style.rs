@@ -43,19 +43,15 @@ pub(super) fn stylesheet(out: &mut Out<'_>, prefix: &str, sheet: &Stylesheet) {
     out.end();
     out.line(format_args!("fn {prefix}styled("));
     out.indented(|out| {
-        out.line(format_args!("mut widget: brul::gui::Widget,"));
+        out.line(format_args!("widget: brul::gui::Widget,"));
         out.line(format_args!("indices: &[usize],"));
-        out.line(format_args!("theme: Option<&str>,"));
+        out.line(format_args!("_theme: Option<&str>,"));
     });
     out.line(format_args!(") -> brul::gui::Widget {{"));
     out.indented(|out| {
-        out.line(format_args!("let table = {prefix}classes(theme);"));
-        out.line(format_args!("for index in indices {{"));
-        out.indented(|out| {
-            out.line(format_args!("widget = widget.with_class(&table[*index]);"));
-        });
-        out.line(format_args!("}}"));
-        out.line(format_args!("widget"));
+        out.line(format_args!(
+            "widget.with_class_table({prefix}classes, {prefix}theme_count(), indices)"
+        ));
     });
     out.line(format_args!("}}"));
 }

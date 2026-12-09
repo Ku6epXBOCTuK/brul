@@ -5,10 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use brul_codegen::runtime::{
-    self, Build, BuildParts, CapabilityContext, Clipboard, EventQueue, HookResult, Hooks, Services,
-    accepts_prop,
+    self, Build, CapabilityContext, Clipboard, EventQueue, HookResult, Hooks, accepts_prop,
 };
-use brul_gui::{DispatchEvent, EventTarget, RawUiEvent, TimerOwner, UiEvent, WidgetId, WidgetTree};
+#[cfg(test)]
+use brul_codegen::runtime::{BuildParts, Services};
+use brul_gui::{
+    DispatchEvent, EventTarget, RawUiEvent, ThemeIndex, TimerOwner, UiEvent, WidgetId, WidgetTree,
+};
 use brul_ident::TimerId;
 use brul_reactive::{EffectScope, ReactiveHandle};
 use brul_window::{TimerCommand, WindowCommand};
@@ -146,7 +149,6 @@ pub struct Ui<T: Theme> {
     handler_index: HashMap<(EventTarget, EventKind), Handler>,
     pub(crate) commands: Rc<RefCell<Vec<WindowCommand>>>,
     requests: Rc<RefCell<Vec<WidgetId>>>,
-    view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
     theme: Option<T>,
     textures: runtime::Textures,
     pub(crate) states: SharedStates,
@@ -161,7 +163,7 @@ impl<T: Theme> Ui<T> {
     pub(crate) fn assemble(
         component: ComponentHandle,
         built: Built,
-        view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
+        _view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
         theme: Option<T>,
         structures: Vec<Structure>,
         host: Option<Box<dyn Host>>,
@@ -171,7 +173,7 @@ impl<T: Theme> Ui<T> {
         let ui = Self::assemble_with(
             component,
             built,
-            view,
+            _view,
             theme,
             AssemblyParts {
                 queue,
@@ -198,19 +200,19 @@ impl<T: Theme> Ui<T> {
     pub(crate) fn assemble_with(
         component: ComponentHandle,
         built: Built,
-        view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
+        _view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
         theme: Option<T>,
         parts: AssemblyParts,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
         scroll: bool,
     ) -> Self {
-        Self::assemble_in(component, built, view, theme, parts, commands, scroll)
+        Self::assemble_in(component, built, _view, theme, parts, commands, scroll)
     }
 
     pub(crate) fn assemble_in(
         component: ComponentHandle,
         built: Built,
-        view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
+        _view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
         theme: Option<T>,
         parts: AssemblyParts,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
@@ -231,7 +233,10 @@ impl<T: Theme> Ui<T> {
             event_sink,
             clipboard,
         } = parts;
-        let tree = Rc::new(RefCell::new(WidgetTree::new(widget)));
+        let tree = Rc::new(RefCell::new(WidgetTree::with_theme(
+            widget,
+            theme.map(Into::into).unwrap_or(ThemeIndex::new(0)),
+        )));
         tree.borrow_mut().set_root_scroll(scroll);
         let graph = component.borrow().handle();
         let scope = graph.scope();
@@ -253,7 +258,6 @@ impl<T: Theme> Ui<T> {
             handler_index: HashMap::new(),
             commands,
             requests: Rc::new(RefCell::new(Vec::new())),
-            view,
             theme,
             textures: runtime::Textures::default(),
             states,

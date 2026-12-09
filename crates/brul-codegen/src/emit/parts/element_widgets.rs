@@ -225,8 +225,8 @@ pub(super) fn registered_widget(
         if let Some(value) = class {
             *emit.dynamic_classes = true;
             out.line(format_args!(
-                "bindings.push(brul::Binding::new(component, {name}.id(), brul::BindingTarget::Class {{ table: {}, expression: {} }}));",
-                classes::table(emit.context.resource_prefix),
+                "bindings.push(brul::Binding::new(component, {name}.id(), brul::BindingTarget::Class {{ resolver: {}resolve_class, expression: {} }}));",
+                emit.context.resource_prefix,
                 expression::closure(value, &emit.expr_context(), &emit.scope_defs, frame.scope)?
             ));
         }

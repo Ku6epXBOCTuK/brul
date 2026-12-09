@@ -75,6 +75,13 @@ impl<T: Theme> ThemeChannel<T> {
         matches!(self.inner.borrow().selection, ThemeSelection::System(_))
     }
 
+    pub(crate) fn system(&self) -> Option<T> {
+        match self.inner.borrow().selection {
+            ThemeSelection::System(theme) => theme,
+            ThemeSelection::Fixed(_) => None,
+        }
+    }
+
     pub(crate) fn name(&self) -> Option<&'static str> {
         self.pending()
             .or_else(|| self.selection().applied())

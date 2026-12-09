@@ -22,7 +22,7 @@ mod structure;
 mod tests;
 
 pub use binding::{
-    Binding, BindingTarget, Bindings, ClassTable, Expression, FlagExpression, NumberExpression,
+    Binding, BindingTarget, Bindings, ClassResolver, Expression, FlagExpression, NumberExpression,
     PropBinding, PropExpression, TextExpression, Write, boolean, evaluate, offset, text, write,
 };
 pub use brul_event::{Event, EventKind, EventSet, RawEvent, RawEventSet, RawKind};

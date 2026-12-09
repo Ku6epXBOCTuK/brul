@@ -232,10 +232,10 @@ theme dark {
 }
 ```
 
-Theme keys are arbitrary `kebab-case` identifiers. A value is a `Color` or a
-derived expression from keys of the same theme. A direct `theme.<key>` reference
-without an expression is an error. It would only copy the key. Lengths and fonts
-in a theme come later.
+Theme keys are arbitrary `kebab-case` identifiers. A value is a `Color`, a `px`
+length, or a derived expression from keys of the same theme. A direct
+`theme.<key>` reference without an expression is an error. It would only copy
+the key. Fonts in a theme come later.
 
 References inside a theme are checked at build time. An unknown key, a reference
 to a non-color, and a cycle such as `a → b → a` are errors with file and
@@ -266,10 +266,16 @@ its name, not with a blank window. Script `setTheme("…")` parses the string in
 
 All themes have the same key set and value types. The compiler validates this.
 
-Static markup classes are resolved at build time. Codegen emits a `[Class; N]`
-table for each theme. Markup refers to it by index. At runtime only the table
-for the theme must be selected. Therefore `setTheme` rebuilds the view without
-resolving rules. Dynamic `class:` resolves at runtime.
+Static markup classes are resolved at build time. Codegen emits one flat
+`[Class; T * N]` table. `T` is the theme count and `N` is the class count.
+Markup refers to a class by index. Each widget carries its table and its
+indices. A theme is a `ThemeIndex` at runtime. Names are parsed only at the
+boundary.
+
+`setTheme` writes the index and restyles the tree. It does not rebuild the view
+and keeps `WidgetId` values. A theme change invalidates layout and shaped text
+when a theme key changes a `px` property. Dynamic `class:` resolves at runtime
+and is merged over the static class.
 
 ## Derived colors
 

@@ -40,13 +40,10 @@ pub(super) fn emit_tail(
     prefix: &str,
     stylesheet: &Stylesheet,
     class_names: &ClassNames,
-    dynamic: bool,
+    _dynamic: bool,
 ) -> Result<(), Error> {
     let mut out = Out::new(out);
     classes::statics(&mut out, prefix, stylesheet, class_names)?;
-    if dynamic {
-        classes::tables(&mut out, prefix, stylesheet);
-    }
     style::stylesheet(&mut out, prefix, stylesheet);
     Ok(())
 }
@@ -207,7 +204,7 @@ pub(super) fn window_table(out: &mut String, views: &[WindowView<'_>]) {
         let base = &view.base;
         let _ = writeln!(
             out,
-            "        brul::WindowDef {{ name: {:?}, config: {base}_window(), view: {base}_view }},",
+            "        brul::WindowDef {{ name: {:?}, config: {base}_window(), view: {base}_view, setup: {base}_register_classes }},",
             view.declaration.name
         );
     }

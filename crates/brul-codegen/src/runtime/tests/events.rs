@@ -104,7 +104,7 @@ fn a_class_binding_applies_the_named_class() {
     let binding = Binding {
         widget: ids[0],
         target: BindingTarget::Class {
-            table: class_table,
+            resolver: class_resolver,
             expression: expr!("title"),
         },
         scope: Scope::default(),
@@ -143,7 +143,7 @@ fn a_class_binding_ignores_an_unknown_name() {
     let binding = Binding {
         widget: ids[0],
         target: BindingTarget::Class {
-            table: class_table,
+            resolver: class_resolver,
             expression: expr!("title"),
         },
         scope: Scope::default(),
@@ -152,11 +152,11 @@ fn a_class_binding_ignores_an_unknown_name() {
 
     assert!(matches!(
         evaluate(&binding, &Textures::default()),
-        Write::Class(None)
+        Write::Class { name: Some(name), .. } if name == "missing"
     ));
 }
 
-fn class_table(name: &str) -> Option<brul_gui::Class> {
+fn class_resolver(_theme: brul_gui::ThemeIndex, name: &str) -> Option<brul_gui::Class> {
     (name == "wide").then(|| brul_gui::Class {
         layout: brul_gui::LayoutPatch {
             width: Some(brul_gui::Dimension::Px(40)),

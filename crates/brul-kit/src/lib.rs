@@ -5,8 +5,8 @@ mod render;
 
 pub use brul_codegen::runtime::{
     Attachment, Binding, BindingTarget, Build, BuildParts, Built, Capability, CapabilityContext,
-    ClassTable, Clipboard, ComponentEvent, ComponentHandle, DEFAULT_SLOT, Dispatch, Element,
-    EventQueue, EventSink, FlagExpression, Handler, HookResult, Hooks, Instance, NumberExpression,
+    Clipboard, ComponentEvent, ComponentHandle, DEFAULT_SLOT, Dispatch, Element, EventQueue,
+    EventSink, FlagExpression, Handler, HookResult, Hooks, Instance, NumberExpression,
     PainterGuard, PropArgument, PropBinding, PropExpression, RawEvent, RawEventHook, RawEventSet,
     RawKind, Rebuilt, RowInfo, RowKey, Services, SharedStates, SlotArgument, Slots, StateId,
     States, Structure, TextExpression, View, ViewError, apply_capability, emit_widget_event,

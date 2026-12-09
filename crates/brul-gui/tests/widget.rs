@@ -518,3 +518,63 @@ fn snapshot_carries_one_content_value_per_widget_kind() {
         SnapshotContent::PlatformView { .. }
     ));
 }
+
+#[test]
+fn a_theme_switch_restyles_without_replacing_widget_ids() {
+    use std::sync::LazyLock;
+
+    use brul_gui::ThemeIndex;
+
+    fn classes() -> &'static [Class] {
+        fn class(color: Color) -> Class {
+            Class {
+                style: Layers::new(WidgetStylePatch {
+                    background: Some(Paint::Color(color)),
+                    ..WidgetStylePatch::DEFAULT
+                }),
+                ..Class::default()
+            }
+        }
+        static TABLE: LazyLock<[Class; 2]> = LazyLock::new(|| {
+            [
+                class(Color::rgb(0xff, 0x00, 0x00)),
+                class(Color::rgb(0x00, 0x00, 0xff)),
+            ]
+        });
+        &*TABLE
+    }
+
+    let widget = Widget::column(Vec::new())
+        .with_layout(fixed(20, 20))
+        .with_class_table(classes, 2, &[0]);
+    let id = widget.id();
+    let mut tree = WidgetTree::new(widget);
+    let mut engine = TextEngine::new();
+    tree.layout(
+        &mut engine,
+        Size {
+            width: 20,
+            height: 20,
+        },
+        1.0,
+    )
+    .expect("layout");
+    let before = tree
+        .snapshot()
+        .expect("snapshot")
+        .node(id)
+        .expect("node")
+        .style
+        .background;
+
+    assert!(tree.set_theme(ThemeIndex::new(1)));
+
+    let snapshot = tree.snapshot().expect("snapshot");
+    let node = snapshot.node(id).expect("node");
+    assert_eq!(before, Paint::Color(Color::rgb(0xff, 0x00, 0x00)));
+    assert_eq!(
+        node.style.background,
+        Paint::Color(Color::rgb(0x00, 0x00, 0xff))
+    );
+    assert_eq!(node.id, id);
+}

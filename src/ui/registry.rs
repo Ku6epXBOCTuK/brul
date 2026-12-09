@@ -156,6 +156,7 @@ impl<O: Owner> Registry<O> {
         self.reindex();
     }
 
+    #[cfg(test)]
     pub(super) fn clear(&mut self) {
         self.entries.clear();
         self.by_widget.clear();

@@ -17,57 +17,21 @@ impl<T: Theme> Ui<T> {
             .retain(|owned| live.contains(&Rc::as_ptr(&owned.component)));
     }
 
-    fn rebuild(&mut self) -> Result<(), ViewError> {
-        let mut build = Build::with_queue(
-            Services {
-                states: Rc::clone(&self.states),
-                event_sink: self.event_sink.clone(),
-                clipboard: self.clipboard.clone(),
-            },
-            self.queue.clone(),
-        );
-        let theme = self.theme;
-        let built = (self.view)(theme, &mut build, &self.component);
-        let BuildParts {
-            queue: _,
-            structures,
-            components: nested,
-            capabilities,
-        } = build.finish();
-        let built = built?;
-        self.components.clear();
-        for handle in std::iter::once(Rc::clone(&self.component)).chain(nested) {
-            let owned = self.adopt(handle);
-            self.components.push(owned);
-        }
-        self.tree.borrow_mut().replace_root(built.widget);
-        let Built {
-            bindings,
-            handlers: widget_handlers,
-            props,
-            ..
-        } = built;
-        let mut handlers = widget_handlers;
-        handlers.extend(self.window_handlers.iter().cloned());
-        self.owners.clear();
-        self.requests.borrow_mut().clear();
-        self.scope = self.graph.scope();
-        self.bind_all(owners(bindings, props, structures, capabilities, handlers));
-        self.index_handlers();
-        Ok(())
-    }
-
     #[cfg(test)]
     pub(crate) fn theme(&self) -> Option<T> {
         self.theme
     }
 
     pub(crate) fn set_theme(&mut self, theme: T) -> Result<(), ViewError> {
-        let previous = self.theme.replace(theme);
-        if let Err(error) = self.rebuild() {
-            self.theme = previous;
-            return Err(error);
+        let index = theme.into();
+        if !self.tree.borrow().has_theme(index) {
+            return Err(ViewError::UnknownValue {
+                target: "theme",
+                value: theme.name().to_owned(),
+            });
         }
+        self.theme = Some(theme);
+        self.tree.borrow_mut().set_theme(index);
         Ok(())
     }
 

@@ -1,5 +1,6 @@
 use super::style::Transition;
 use super::*;
+use crate::ThemeIndex;
 use crate::canvas::CanvasPainter;
 use crate::effect::EffectSpec;
 use crate::layout::{Dimension, LayoutBox, Layouter, Offset, ScrollOffset, Size};
@@ -47,6 +48,11 @@ struct Node {
     data: Content,
     layout: LayoutStyle,
     styles: StyleSet,
+    class_table: Option<fn() -> &'static [Class]>,
+    class_theme_count: usize,
+    class_indices: Vec<usize>,
+    class_name: Option<String>,
+    class_resolver: Option<fn(ThemeIndex, &str) -> Option<Class>>,
     class: Option<Class>,
     state: WidgetState,
     offset: Option<Offset>,
@@ -119,6 +125,8 @@ pub struct WidgetTree {
     active_transitions: usize,
     external_animating: bool,
     layouter: Layouter<Slot>,
+    theme: ThemeIndex,
+    theme_check: Option<fn(ThemeIndex) -> bool>,
 }
 
 struct Geometry {
@@ -197,6 +205,31 @@ impl TextVariants {
 #[path = "parts/methods.rs"]
 mod methods;
 
+fn static_class(
+    theme: ThemeIndex,
+    table: Option<fn() -> &'static [Class]>,
+    theme_count: usize,
+    indices: &[usize],
+) -> Option<Class> {
+    let table = table?;
+    let classes = table();
+    if theme_count == 0 {
+        return None;
+    }
+    let count = classes.len() / theme_count;
+    let mut merged: Option<Class> = None;
+    for &index in indices {
+        let Some(part) = classes.get(theme.get() * count + index) else {
+            continue;
+        };
+        match &mut merged {
+            Some(all) => all.merge(part),
+            None => merged = Some(part.clone()),
+        }
+    }
+    merged
+}
+
 impl WidgetTree {
     pub fn state(&self, id: WidgetId) -> Option<WidgetState> {
         Some(self.node(id)?.state)
@@ -214,11 +247,93 @@ impl WidgetTree {
         self.update_state(id, |state| state.disabled = disabled)
     }
 
-    pub fn apply_class(&mut self, id: WidgetId, class: Option<&Class>) -> bool {
+    pub fn set_theme_check(&mut self, check: fn(ThemeIndex) -> bool) {
+        self.theme_check = Some(check);
+    }
+
+    pub fn theme(&self) -> ThemeIndex {
+        self.theme
+    }
+
+    pub fn has_theme(&self, theme: ThemeIndex) -> bool {
+        self.theme_check.is_none_or(|check| check(theme))
+    }
+
+    pub fn set_theme(&mut self, theme: ThemeIndex) -> bool {
+        if self.theme == theme {
+            return false;
+        }
+        self.theme = theme;
+        let mut updates = Vec::new();
+        for node in &self.nodes {
+            let dynamic = node
+                .class_name
+                .as_deref()
+                .zip(node.class_resolver)
+                .and_then(|(name, resolver)| resolver(theme, name));
+            updates.push((node.id, dynamic));
+        }
+        let mut changed = false;
+        for (id, class) in updates {
+            changed |= self.apply_class_inner(id, class);
+        }
+        changed
+    }
+
+    pub fn apply_class_name(
+        &mut self,
+        id: WidgetId,
+        name: Option<String>,
+        resolver: Option<fn(ThemeIndex, &str) -> Option<Class>>,
+    ) -> bool {
         let Some(&slot) = self.index.get(&id) else {
             return false;
         };
-        let class = class.cloned().filter(|class| !class.is_empty());
+        let node = &mut self.nodes[slot.index()];
+        if node.class_name == name {
+            node.class_resolver = resolver;
+            return false;
+        }
+        node.class_name = name.clone();
+        node.class_resolver = resolver;
+        let class = name
+            .as_deref()
+            .and_then(|name| resolver.and_then(|resolver| resolver(self.theme, name)));
+        self.apply_class_inner(id, class)
+    }
+
+    pub fn has_class_name(
+        &self,
+        name: &str,
+        resolver: Option<fn(ThemeIndex, &str) -> Option<Class>>,
+    ) -> bool {
+        resolver.is_some_and(|resolver| resolver(self.theme, name).is_some())
+    }
+
+    pub fn apply_class(&mut self, id: WidgetId, class: Option<&Class>) -> bool {
+        self.apply_class_inner(id, class.cloned())
+    }
+
+    fn apply_class_inner(&mut self, id: WidgetId, dynamic: Option<Class>) -> bool {
+        let Some(&slot) = self.index.get(&id) else {
+            return false;
+        };
+        let node = &self.nodes[slot.index()];
+        let mut class = static_class(
+            self.theme,
+            node.class_table,
+            node.class_theme_count,
+            &node.class_indices,
+        );
+        let has_base = class.is_some();
+        if has_base {
+            if let (Some(all), Some(dynamic)) = (class.as_mut(), dynamic.as_ref()) {
+                all.merge(dynamic);
+            }
+        } else {
+            class = dynamic;
+        }
+        let class = class.filter(|class| !class.is_empty());
         let node = &mut self.nodes[slot.index()];
         if node.class == class {
             return false;

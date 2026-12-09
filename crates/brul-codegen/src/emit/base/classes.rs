@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use brul_case::{constant as theme_constant, label};
 use brul_syntax::ast::Position;
 use brul_syntax::style::Stylesheet;
 
@@ -31,17 +30,19 @@ pub(super) fn statics(
     stylesheet: &Stylesheet,
     names: &ClassNames,
 ) -> Result<(), brul_syntax::error::Error> {
-    for theme in themes(stylesheet) {
-        out.end();
-        out.line(format_args!("#[allow(dead_code)]"));
-        out.line(format_args!(
-            "static {}: std::sync::LazyLock<[brul::gui::Class; {}]> = std::sync::LazyLock::new(|| [",
-            constant(prefix, theme),
-            names.names.len()
-        ));
-        out.indented(|out| -> Result<(), brul_syntax::error::Error> {
+    let themes = themes(stylesheet);
+    let count = names.names.len();
+    let table = constant(prefix);
+    out.end();
+    out.line(format_args!("#[allow(dead_code)]"));
+    out.line(format_args!(
+        "static {table}: std::sync::LazyLock<[brul::gui::Class; {}]> = std::sync::LazyLock::new(|| [",
+        themes.len() * count
+    ));
+    out.indented(|out| -> Result<(), brul_syntax::error::Error> {
+        for theme in &themes {
             for name in &names.names {
-                let class = brul_gui::style::class(stylesheet, name, theme).map_err(|error| {
+                let class = brul_gui::style::class(stylesheet, name, *theme).map_err(|error| {
                     error_at(
                         Position { line: 1, column: 1 },
                         format!("class '{name}': {error}"),
@@ -51,50 +52,67 @@ pub(super) fn statics(
                 out.push(format_args!(","));
                 out.end();
             }
-            Ok(())
-        })?;
-        out.line(format_args!("]);"));
-    }
-    out.end();
-    out.line(format_args!(
-        "fn {prefix}classes({}: Option<&str>) -> &'static [brul::gui::Class] {{",
-        parameter(stylesheet)
-    ));
-    out.indented(|out| match stylesheet.themes.first() {
-        Some(first) => {
-            out.line(format_args!("match theme {{"));
-            out.indented(|out| {
-                out.line(format_args!(
-                    "None | Some({:?}) => &*{},",
-                    first.name,
-                    constant(prefix, Some(&first.name))
-                ));
-                for theme in &stylesheet.themes[1..] {
-                    out.line(format_args!(
-                        "Some({:?}) => &*{},",
-                        theme.name,
-                        constant(prefix, Some(&theme.name))
-                    ));
-                }
-                out.line(format_args!(
-                    "Some(_) => &*{},",
-                    constant(prefix, Some(&first.name))
-                ));
-            });
-            out.line(format_args!("}}"));
         }
-        None => out.line(format_args!("&*{}", constant(prefix, None))),
+        Ok(())
+    })?;
+    out.line(format_args!("]);"));
+    out.end();
+    out.line(format_args!("#[allow(dead_code)]"));
+    out.line(format_args!(
+        "fn {prefix}classes() -> &'static [brul::gui::Class] {{ &*{table} }}"
+    ));
+    out.line(format_args!("#[allow(dead_code)]"));
+    out.line(format_args!(
+        "fn {prefix}class_count() -> usize {{ {count} }}"
+    ));
+    out.line(format_args!("#[allow(dead_code)]"));
+    out.line(format_args!(
+        "fn {prefix}theme_count() -> usize {{ {} }}",
+        themes.len()
+    ));
+    out.line(format_args!("#[allow(dead_code)]"));
+    out.line(format_args!(
+        "fn {prefix}has_theme(theme: brul::gui::ThemeIndex) -> bool {{ theme.get() < {} }}",
+        themes.len()
+    ));
+    out.end();
+    out.line(format_args!("#[allow(dead_code)]"));
+    out.line(format_args!(
+        "fn {prefix}theme_name(theme: brul::gui::ThemeIndex) -> Option<&'static str> {{"
+    ));
+    out.indented(|out| {
+        out.line(format_args!("match theme.get() {{"));
+        out.indented(|out| {
+            for (index, theme) in themes.iter().enumerate() {
+                match theme {
+                    Some(name) => out.line(format_args!("{index} => Some({name:?}),")),
+                    None => out.line(format_args!("{index} => None,")),
+                }
+            }
+            out.line(format_args!("_ => None,"));
+        });
+        out.line(format_args!("}}"));
+    });
+    out.line(format_args!("}}"));
+    out.end();
+    out.line(format_args!("#[allow(dead_code)]"));
+    out.line(format_args!("fn {prefix}resolve_class(theme: brul::gui::ThemeIndex, name: &str) -> Option<brul::gui::Class> {{"));
+    out.indented(|out| {
+        out.line(format_args!(
+            "brul::gui::style::class({prefix}styles(), name, {prefix}theme_name(theme)).ok()"
+        ));
+    });
+    out.line(format_args!("}}"));
+    out.end();
+    out.line(format_args!("#[allow(dead_code)]"));
+    out.line(format_args!(
+        "fn {prefix}register_classes(tree: &mut brul::gui::WidgetTree) {{"
+    ));
+    out.indented(|out| {
+        out.line(format_args!("tree.set_theme_check({prefix}has_theme);"));
     });
     out.line(format_args!("}}"));
     Ok(())
-}
-
-fn parameter(stylesheet: &Stylesheet) -> &'static str {
-    if stylesheet.themes.is_empty() {
-        "_theme"
-    } else {
-        "theme"
-    }
 }
 
 fn themes(stylesheet: &Stylesheet) -> Vec<Option<&str>> {
@@ -109,62 +127,8 @@ fn themes(stylesheet: &Stylesheet) -> Vec<Option<&str>> {
     themes
 }
 
-fn constant(prefix: &str, theme: Option<&str>) -> String {
-    let suffix = theme
-        .map(theme_constant)
-        .unwrap_or_else(|| "NONE".to_owned());
-    format!("{}CLASSES_{suffix}", prefix.to_uppercase())
-}
-
-pub(super) fn name(prefix: &str, theme: Option<&str>) -> String {
-    match theme {
-        Some(theme) => format!("{prefix}class_{}", label(theme)),
-        None => format!("{prefix}class_none"),
-    }
-}
-
-pub(super) fn table(prefix: &str) -> String {
-    format!("{prefix}class_table(theme)")
-}
-
-pub(super) fn tables(out: &mut Out<'_>, prefix: &str, stylesheet: &Stylesheet) {
-    for theme in themes(stylesheet) {
-        out.end();
-        out.line(format_args!("#[allow(dead_code)]"));
-        out.line(format_args!(
-            "fn {}(name: &str) -> Option<brul::gui::Class> {{",
-            name(prefix, theme)
-        ));
-        out.indented(|out| {
-            out.line(format_args!(
-                "brul::gui::style::class({prefix}styles(), name, {:?}).ok()",
-                theme
-            ));
-        });
-        out.line(format_args!("}}"));
-    }
-    let (parameter, body) = match stylesheet.themes.first() {
-        Some(first) => {
-            let first_name = name(prefix, Some(&first.name));
-            let mut arms = format!("None | Some({:?}) => {first_name}", first.name);
-            for theme in &stylesheet.themes[1..] {
-                arms.push_str(&format!(
-                    ", Some({:?}) => {}",
-                    theme.name,
-                    name(prefix, Some(&theme.name))
-                ));
-            }
-            arms.push_str(&format!(", Some(_) => {first_name}"));
-            ("theme", format!("match theme {{ {arms} }}"))
-        }
-        None => ("_theme", name(prefix, None)),
-    };
-    out.end();
-    out.line(format_args!(
-        "fn {prefix}class_table({parameter}: Option<&str>) -> brul::ClassTable {{"
-    ));
-    out.indented(|out| out.line(format_args!("{body}")));
-    out.line(format_args!("}}"));
+fn constant(prefix: &str) -> String {
+    format!("{}CLASSES", prefix.to_uppercase())
 }
 
 #[cfg(test)]

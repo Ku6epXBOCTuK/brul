@@ -24,7 +24,7 @@ pub mod build {
 
 pub use brul_codegen::runtime::{
     Attachment, Binding, BindingTarget, Build, BuildParts, Built, Capability, CapabilityContext,
-    ClassTable, Clipboard, ComponentEvent, ComponentHandle, DEFAULT_SLOT, Dispatch, Element,
+    ClassResolver, Clipboard, ComponentEvent, ComponentHandle, DEFAULT_SLOT, Dispatch, Element,
     EventQueue, EventSink, FlagExpression, Handler, HookResult, Hooks, Instance, NumberExpression,
     PainterGuard, PropArgument, PropBinding, PropExpression, RawEvent, RawEventHook, RawEventSet,
     RawKind, Rebuilt, RowInfo, RowKey, Services, SharedStates, SlotArgument, Slots, StateId,
@@ -35,8 +35,8 @@ pub use brul_gpu::effect;
 pub use brul_gui as gui;
 pub use brul_gui::{
     ClipboardData, DispatchEvent, EditBuffer, EditError, Event, EventKind, EventSet, EventTarget,
-    ImeApplyOutcome, LineBreakMode, Position, RawUiEvent, Theme, UiEvent, UnknownTheme, apply_ime,
-    normalize_paste,
+    ImeApplyOutcome, LineBreakMode, Position, RawUiEvent, Theme, ThemeIndex, UiEvent, UnknownTheme,
+    apply_ime, normalize_paste,
 };
 pub use brul_macros::{attach, command, effect, host, widget};
 pub use brul_reactive::{Effect, EffectScope, Reactive, ReactiveHandle, Signal};
@@ -68,6 +68,16 @@ pub use ui::Ui;
 pub(crate) enum TestTheme {
     Light,
     Dark,
+}
+
+#[cfg(test)]
+impl From<TestTheme> for brul_gui::ThemeIndex {
+    fn from(theme: TestTheme) -> Self {
+        match theme {
+            TestTheme::Light => Self::new(0),
+            TestTheme::Dark => Self::new(1),
+        }
+    }
 }
 
 #[cfg(test)]

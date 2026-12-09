@@ -114,6 +114,9 @@ pub struct Widget {
     children: Vec<Widget>,
     layout: LayoutStyle,
     styles: StyleSet,
+    class_table: Option<fn() -> &'static [Class]>,
+    class_theme_count: usize,
+    class_indices: Vec<usize>,
     state: WidgetState,
     offset: Option<Offset>,
     anchor: Option<Anchor>,
@@ -252,6 +255,9 @@ impl Widget {
             children: Vec::new(),
             layout: LayoutStyle::default(),
             styles: StyleSet::default(),
+            class_table: None,
+            class_theme_count: 1,
+            class_indices: Vec::new(),
             state: WidgetState::default(),
             offset: None,
             anchor: None,
@@ -322,6 +328,18 @@ impl Widget {
             | Content::Canvas(_)
             | Content::PlatformView(_) => {}
         }
+        self
+    }
+
+    pub fn with_class_table(
+        mut self,
+        table: fn() -> &'static [Class],
+        theme_count: usize,
+        indices: &[usize],
+    ) -> Self {
+        self.class_table = Some(table);
+        self.class_theme_count = theme_count.max(1);
+        self.class_indices = indices.to_vec();
         self
     }
 

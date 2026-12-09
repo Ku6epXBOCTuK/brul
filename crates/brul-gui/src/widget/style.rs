@@ -3,7 +3,7 @@ use std::time::Duration;
 use super::WidgetState;
 use crate::animation::{Track, Tween};
 use crate::gradient::Paint;
-use crate::layout::LayoutPatch;
+use crate::layout::{LayoutPatch, LayoutStyle};
 use crate::rect::Shadow;
 use crate::text::{TextStylePatch, VerticalAlign};
 use crate::{BorderColors, Color, Cursor};
@@ -117,6 +117,26 @@ macro_rules! define_layers {
 
 brul_style::states!(define_layers);
 
+macro_rules! impl_layer_merge {
+    ($patch:ty) => {
+        impl Layers<$patch> {
+            pub(crate) fn merge(&mut self, other: &Self) {
+                self.base.merge(&other.base);
+                for &state in StyleState::ALL {
+                    if let Some(patch) = other.slot(state) {
+                        self.slot_mut(state)
+                            .get_or_insert_with(<$patch>::default)
+                            .merge(patch);
+                    }
+                }
+            }
+        }
+    };
+}
+
+impl_layer_merge!(WidgetStylePatch);
+impl_layer_merge!(TextStylePatch);
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Class {
     pub layout: LayoutPatch,
@@ -126,6 +146,16 @@ pub struct Class {
 }
 
 impl Class {
+    pub fn merge(&mut self, other: &Self) {
+        let mut layout = LayoutStyle::default();
+        layout.apply(&self.layout);
+        layout.apply(&other.layout);
+        self.layout = LayoutPatch::from(&layout);
+        self.style.merge(&other.style);
+        self.text.merge(&other.text);
+        self.transitions.merge(&other.transitions);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.layout.is_empty()
             && self.style.is_empty()

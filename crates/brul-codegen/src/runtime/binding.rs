@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use brul_gpu::effect::EffectDef;
-use brul_gui::{Class, EffectSpec, Image, WidgetId, WidgetTree};
+use brul_gui::{Class, EffectSpec, Image, ThemeIndex, WidgetId, WidgetTree};
 use brul_reactive::{EffectScope, ReactiveHandle};
 use brul_script::{Component, Dyn, Error as ScriptError, Scope, Value};
 use brul_syntax::TypeName;
@@ -18,7 +18,7 @@ pub type Expression = fn(&mut Component) -> Result<Dyn, ScriptError>;
 pub type TextExpression = fn(&mut Component) -> Result<String, ScriptError>;
 pub type FlagExpression = fn(&mut Component) -> Result<bool, ScriptError>;
 pub type NumberExpression = fn(&mut Component) -> Result<f64, ScriptError>;
-pub type ClassTable = fn(&str) -> Option<Class>;
+pub type ClassResolver = fn(ThemeIndex, &str) -> Option<Class>;
 
 #[derive(Clone, Copy)]
 pub enum PropExpression {
@@ -82,7 +82,7 @@ pub enum BindingTarget {
         y: Option<NumberExpression>,
     },
     Class {
-        table: ClassTable,
+        resolver: ClassResolver,
         expression: Expression,
     },
     Effect {
@@ -127,7 +127,10 @@ pub enum Write {
     Disabled(Option<bool>),
     Visible(Option<bool>),
     Offset(Option<i32>, Option<i32>),
-    Class(Option<Box<Class>>),
+    Class {
+        name: Option<String>,
+        resolver: ClassResolver,
+    },
     Effect(Option<Box<EffectSpec>>),
 }
 
@@ -147,9 +150,13 @@ pub fn evaluate(binding: &Binding, textures: &Textures) -> Write {
         BindingTarget::Offset { x, y } => {
             Write::Offset(offset_value(component, *x), offset_value(component, *y))
         }
-        BindingTarget::Class { table, expression } => {
-            Write::Class(class_value(component, *table, *expression))
-        }
+        BindingTarget::Class {
+            resolver,
+            expression,
+        } => Write::Class {
+            name: class_value(component, *expression),
+            resolver: *resolver,
+        },
         BindingTarget::Effect { def, args } => {
             Write::Effect(effect_value(component, *def, args).map(Box::new))
         }
@@ -165,8 +172,17 @@ pub fn write(write: Write, widget: WidgetId, tree: &mut WidgetTree) {
         Write::Disabled(value) => set_flag(tree, widget, value, WidgetTree::set_disabled),
         Write::Visible(value) => set_flag(tree, widget, value, WidgetTree::set_visible),
         Write::Offset(x, y) => set_offset(tree, widget, x, y),
-        Write::Class(value) => {
-            tree.apply_class(widget, value.as_deref());
+        Write::Class { name, resolver } => {
+            if let Some(name) = &name
+                && !tree.has_class_name(name, Some(resolver))
+            {
+                UNKNOWN_CLASSES.with(|seen| {
+                    if seen.borrow_mut().insert(name.clone()) {
+                        error!(class = %name, "unknown class");
+                    }
+                });
+            }
+            tree.apply_class_name(widget, name, Some(resolver));
         }
         Write::Effect(value) => set_effect(tree, widget, value.map(|value| *value)),
     }
@@ -223,27 +239,12 @@ thread_local! {
     static UNKNOWN_CLASSES: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
-fn class_value(
-    component: &RefCell<Component>,
-    table: ClassTable,
-    expression: Expression,
-) -> Option<Box<Class>> {
+fn class_value(component: &RefCell<Component>, expression: Expression) -> Option<String> {
     let name = match value(component, expression)? {
         Value::Null => return None,
         value => value.as_text()?.to_owned(),
     };
-    if name.is_empty() {
-        return None;
-    }
-    let found = table(&name);
-    if found.is_none() {
-        UNKNOWN_CLASSES.with(|seen| {
-            if seen.borrow_mut().insert(name.clone()) {
-                error!(class = %name, "unknown class");
-            }
-        });
-    }
-    found.map(Box::new)
+    (!name.is_empty()).then_some(name)
 }
 
 pub fn text(

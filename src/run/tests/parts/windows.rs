@@ -83,11 +83,13 @@ fn a_key_closes_only_the_window_that_received_it() {
             name: "Picker",
             config: WindowConfig::default(),
             view: picker_view,
+            setup: |_| {},
         },
         WindowDef {
             name: "Settings",
             config: WindowConfig::default(),
             view: settings_view,
+            setup: |_| {},
         },
     ];
     let mut runtime = Runtime::new(

@@ -5,7 +5,7 @@ use std::process::{ExitCode, Termination};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use brul_gui::{DispatchEvent, PlatformViewId};
+use brul_gui::{DispatchEvent, PlatformViewId, WidgetTree};
 use brul_reactive::{Reactive, ReactiveHandle};
 use brul_window::{
     Backend, ColorScheme, NoopPlatformBackendFactory, PlatformBackendFactory,
@@ -42,6 +42,7 @@ pub struct WindowDef<T: Theme> {
     pub name: &'static str,
     pub config: WindowConfig,
     pub view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
+    pub setup: fn(&mut WidgetTree),
 }
 
 const EXAMPLE_BACKEND_ENV: &str = "BRUL_EXAMPLE_BACKEND";
@@ -407,9 +408,9 @@ impl<T: Theme> Runtime<T> {
             .ok()
             .filter(|index| *index < self.defs.len())
             .ok_or(RunError::UnknownWindow(key))?;
-        let (config, view) = {
+        let (config, view, setup) = {
             let def = &self.defs[index];
-            (def.config.clone(), def.view)
+            (def.config.clone(), def.view, def.setup)
         };
         self.apply_requests()?;
         let theme = self.theme_for(scheme);
@@ -491,8 +492,9 @@ impl<T: Theme> Runtime<T> {
             Rc::clone(&self.commands),
             config.settings.scroll,
         );
-        if let Some(theme) = theme.filter(|theme| Some(*theme) != initial) {
-            if self.theme.follows_system() {
+        setup(&mut ui.tree.borrow_mut());
+        if let Some(theme) = theme.or(initial) {
+            if self.theme.follows_system() && self.theme.system() != Some(theme) {
                 self.theme.set_system(Some(theme));
             }
             if let Err(error) = ui.set_theme(theme) {
@@ -501,6 +503,8 @@ impl<T: Theme> Runtime<T> {
                 }
                 return Err(error.into());
             }
+            self.component.borrow_mut().touch();
+            ui.settle()?;
         }
         let mut commands = std::mem::take(&mut self.pending);
         commands.extend(ui.dispatch(&[])?);

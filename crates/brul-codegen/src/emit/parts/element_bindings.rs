@@ -15,7 +15,6 @@ use super::CodegenContext;
 use super::Emit;
 use super::Frame;
 use super::Out;
-use super::classes;
 use super::events;
 use super::expression;
 
@@ -334,9 +333,9 @@ pub(super) fn parameters(
     }
     if let Some(value) = class {
         *emit.dynamic_classes = true;
-        let table = classes::table(emit.context.resource_prefix);
         out.line(format_args!(
-            "bindings.push(brul::Binding::new(component, {name}.id(), brul::BindingTarget::Class {{ table: {table}, expression: {} }}));",
+            "bindings.push(brul::Binding::new(component, {name}.id(), brul::BindingTarget::Class {{ resolver: {}resolve_class, expression: {} }}));",
+            emit.context.resource_prefix,
             expression::closure(value, &emit.expr_context(), &emit.scope_defs, frame.scope)?
         ));
     }

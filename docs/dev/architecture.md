@@ -278,12 +278,14 @@ A window event is attributed to that window.
 
 `openWindow(name)` opens the declaration by name. An already open window moves
 to the front. `exit()` and `closeWindow()` close the current window. Closing the
-last window ends the loop. The theme is shared. `setTheme` rebuilds all open
-windows and remembers the choice for future windows.
+last window ends the loop. The theme is shared. `setTheme` writes a `ThemeIndex`
+in every open tree and remembers the choice for future windows. No view is
+rebuilt and `WidgetId` values stay stable.
 
 The theme is set at startup. `Dark` and `Light` pass a theme name into `view`.
 The system theme is `None`. Then the window follows winit `ColorScheme` and
-`ThemeChanged` and rebuilds the tree when the scheme changes.
+`ThemeChanged` and writes the index when the scheme changes. A change
+invalidates layout and shaped text when a theme key changes a `px` property.
 
 `run_generated_with` differs from `run_generated` only in its last argument.
 Before the loop starts, it gives the caller a `brul::Handle`. A background
