@@ -54,6 +54,13 @@ snapshot that breaks on a markup edit tests nothing.
 Do first what becomes cheaper if you do it now. Remove coupling first. Then
 remove the daily tax. Then improve readability. Then do cosmetic work.
 
+Reference applications follow the four stages in
+[product.md](product.md#manual-reference-applications). A task that changes
+codegen, `.brul` components, or the DSL does not start until all five references
+have a shared structure in plain Rust. Fixes to input, rendering, and startup go
+into the runtime and are measured against the same application on the same
+machine; see [benchmarks.md](benchmarks.md).
+
 ## Rough edges
 
 File a rough edge in the BRUL tracker as soon as you find it in work. State what

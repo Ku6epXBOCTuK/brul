@@ -47,15 +47,29 @@ command, a kit, and a layout test. See
 ## Manual reference applications
 
 `examples/manual_*` are hand-written consumers of the public runtime API. They
-have no `build.rs` and no `.brul` file. Each mirrors an application that also
-has a generated counterpart.
+have no `build.rs` and no `.brul` file. Five applications are references:
+weather, sequencer, draw, rv32, and player. Each mirrors an application that
+also has a generated counterpart.
 
-The purpose is a stable contract. A manual view and a generated view go through
-the same `WindowDef`, `Built`, and runtime path, so either can show the result.
-The manual version is written first, against the current API. Every place that
-needs unusual code is a rough edge in the tracker. The root cause is fixed in
-the runtime, the emitter is updated, and only then the generated counterpart is
-written to confirm the same behavior.
+The work is split into four global stages. A reference starts the next stage
+only after it finished the previous one. Weather is the pilot: it goes through
+stages 1 and 2 before the other four start stage 1, so API and runtime fixes
+found there land before the other hand-written versions are written. No
+reference starts stage 3 before all five finished stage 2.
+
+1. Hand-written versions. No `build.rs`, no `.brul`, and no change to the core
+   crates or the emitter. The window starts and a headless display test passes.
+2. Working versions. Input latency, window drag, frame time, and cold start are
+   measured on each application. A visible lag, a hang, or a wrong window
+   decoration is a bug. Fix the cause in the runtime, not in the application.
+3. Shared structure. Refactor the hand-written applications in plain Rust to one
+   module layout: `view`, `state`, `theme`, and `data`. Move scaffolding
+   repeated in three applications into `brul`. There are no `.brul` components
+   yet. This stage defines the shape the emitter must produce.
+4. Generated versions. Only now change the runtime API, the emitter, and the
+   DSL, and add the `.brul` counterparts. A generated view goes through the same
+   `WindowDef`, `Built`, and runtime path and passes the same measurements as
+   its hand-written twin.
 
 Keep both versions. They are references for future API work, not the target
 shape of applications. Maturity still means an application built from

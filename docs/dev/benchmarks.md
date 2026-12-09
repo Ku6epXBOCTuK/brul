@@ -261,6 +261,18 @@ The second window no longer pays for `Instance`, `request_adapter`, or
 steps in the second window of `bropicker`. A repeated surface configure is still
 a separate cost. Numbers come from one machine.
 
+## Input latency on reference applications
+
+The working stage in [product.md](product.md#manual-reference-applications)
+measures the delay from an input event to the committed frame that shows its
+result. Measure it on the same machine and toolchain as the other sections and
+compare only runs in this section.
+
+Measure a rail click, a window drag, and the first frame with the GPU and the
+software backend. A delay that a user can see is a bug. Record the method next
+to the number: the application, the backend, the event, and the toolchain. A run
+on another machine or toolchain opens a new section.
+
 ## How to update
 
 A new snapshot replaces the old one. Git keeps history. A run on another machine
