@@ -2,9 +2,19 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[cfg(windows)]
+use std::ffi::c_void;
+
 use brul_gpu::effect::{EffectClock, Effects};
 use brul_gui::{Color, Cursor, Dirty, TextEngine, WidgetSnapshot};
+#[cfg(windows)]
+use windows::Win32::Foundation::HWND;
+#[cfg(windows)]
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use winit::cursor::{Cursor as WinitCursor, CursorIcon};
+use winit::dpi::{PhysicalPosition, Position};
+#[cfg(windows)]
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowLevel};
 
 use crate::gpu::{Gpu, GpuDevice};
@@ -13,7 +23,10 @@ use crate::window::{Backend, WindowError};
 
 pub(crate) trait Surface {
     fn scale_factor(&self) -> f64;
-    fn drag(&self) -> Result<(), WindowError>;
+    fn position(&self) -> Result<(i32, i32), WindowError>;
+    fn set_position(&self, x: i32, y: i32);
+    fn capture(&self);
+    fn release_capture(&self);
     fn redraw(&self);
     fn set_visible(&self, visible: bool);
     fn focus(&self);
@@ -41,9 +54,34 @@ impl Surface for Arc<dyn Window> {
         Window::scale_factor(self.as_ref())
     }
 
-    fn drag(&self) -> Result<(), WindowError> {
-        self.as_ref().drag_window()?;
-        Ok(())
+    fn position(&self) -> Result<(i32, i32), WindowError> {
+        let position = self.as_ref().outer_position()?;
+        Ok((position.x, position.y))
+    }
+
+    fn set_position(&self, x: i32, y: i32) {
+        self.as_ref()
+            .set_outer_position(Position::Physical(PhysicalPosition::new(x, y)));
+    }
+
+    fn capture(&self) {
+        #[cfg(windows)]
+        {
+            let Ok(handle) = self.as_ref().window_handle() else {
+                return;
+            };
+            let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+                return;
+            };
+            let _ = unsafe { SetCapture(HWND(handle.hwnd.get() as *mut c_void)) };
+        }
+    }
+
+    fn release_capture(&self) {
+        #[cfg(windows)]
+        unsafe {
+            let _ = ReleaseCapture();
+        }
     }
 
     fn redraw(&self) {
@@ -82,6 +120,34 @@ impl Surface for Arc<dyn Window> {
     fn set_cursor(&self, cursor: Cursor) {
         self.as_ref()
             .set_cursor(WinitCursor::Icon(cursor_icon(cursor)));
+    }
+}
+
+pub(crate) struct DragState {
+    pointer: (f64, f64),
+    outer: (i32, i32),
+}
+
+impl DragState {
+    pub(crate) fn start(surface: &dyn Surface, x: f64, y: f64) -> Result<Self, WindowError> {
+        let outer = surface.position()?;
+        surface.capture();
+        Ok(Self {
+            pointer: (x, y),
+            outer,
+        })
+    }
+
+    pub(crate) fn update(&mut self, surface: &dyn Surface, x: f64, y: f64) {
+        let dx = (x - self.pointer.0).round() as i32;
+        let dy = (y - self.pointer.1).round() as i32;
+        if dx == 0 && dy == 0 {
+            return;
+        }
+        let outer = (self.outer.0 + dx, self.outer.1 + dy);
+        surface.set_position(outer.0, outer.1);
+        self.pointer = (x, y);
+        self.outer = outer;
     }
 }
 

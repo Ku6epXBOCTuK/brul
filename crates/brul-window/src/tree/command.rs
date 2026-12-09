@@ -17,7 +17,7 @@ where
                 WindowCommand::Close => return Step::Close,
                 WindowCommand::Open(key) => return Step::Open(*key),
                 WindowCommand::Drag => {
-                    if let Err(error) = surface.drag() {
+                    if let Err(error) = self.start_drag(surface) {
                         return self.fail(error.into());
                     }
                 }

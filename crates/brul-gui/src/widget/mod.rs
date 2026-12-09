@@ -108,6 +108,14 @@ macro_rules! define_widget_state {
 
 brul_style::states!(define_widget_state);
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DragRegion {
+    #[default]
+    Auto,
+    Drag,
+    NoDrag,
+}
+
 pub struct Widget {
     id: WidgetId,
     data: Content,
@@ -120,7 +128,7 @@ pub struct Widget {
     state: WidgetState,
     offset: Option<Offset>,
     anchor: Option<Anchor>,
-    draggable: bool,
+    drag_region: DragRegion,
     focusable: bool,
     layer: bool,
     modal: bool,
@@ -261,7 +269,7 @@ impl Widget {
             state: WidgetState::default(),
             offset: None,
             anchor: None,
-            draggable: false,
+            drag_region: DragRegion::Auto,
             focusable: false,
             layer: false,
             modal: false,
@@ -364,9 +372,17 @@ impl Widget {
         self
     }
 
-    pub fn draggable(mut self, draggable: bool) -> Self {
-        self.draggable = draggable;
+    pub fn drag_region(mut self, region: DragRegion) -> Self {
+        self.drag_region = region;
         self
+    }
+
+    pub fn draggable(self, draggable: bool) -> Self {
+        self.drag_region(if draggable {
+            DragRegion::Drag
+        } else {
+            DragRegion::Auto
+        })
     }
 
     pub fn focusable(mut self, focusable: bool) -> Self {

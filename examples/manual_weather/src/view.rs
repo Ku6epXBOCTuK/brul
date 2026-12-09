@@ -1,6 +1,6 @@
 use brul::gui::{
-    Align, Color, Dimension, Direction, Gradient, Image, Justify, LayoutStyle, Paint, Shadow,
-    Sides, StyleSet, StyleState, TextStyle, Widget, WidgetStyle, WidgetStylePatch,
+    Align, Color, Dimension, Direction, DragRegion, Gradient, Image, Justify, LayoutStyle, Paint,
+    Shadow, Sides, StyleSet, StyleState, TextStyle, Widget, WidgetStyle, WidgetStylePatch,
 };
 use brul::{
     Binding, BindingTarget, Build, Built, Component, ComponentHandle, Dyn, Error, EventCall,
@@ -794,7 +794,8 @@ fn topbar(forecast: &Forecast, component: &ComponentHandle, bindings: &mut Vec<B
         border: Sides::all(EDGE),
         border_radius: 20,
         ..WidgetStyle::default()
-    }));
+    }))
+    .drag_region(DragRegion::NoDrag);
     Widget::row(vec![
         place,
         search,
@@ -814,6 +815,7 @@ fn topbar(forecast: &Forecast, component: &ComponentHandle, bindings: &mut Vec<B
         align: Align::Center,
         ..LayoutStyle::default()
     })
+    .drag_region(DragRegion::Drag)
 }
 
 fn rebuild_page(

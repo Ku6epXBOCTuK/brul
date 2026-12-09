@@ -88,14 +88,24 @@ impl WidgetTree {
         let modifiers = self.modifiers;
 
         let mut events = Vec::new();
+        let mut dragging = false;
+        let mut blocked = false;
         for &slot in path.iter().rev() {
             let node = &self.nodes[slot.index()];
             let id = node.id;
-            let draggable = node.draggable;
+            let region = node.drag_region;
             self.retarget(slot);
             events.push(DispatchEvent::raw(id, RawEvent::press(x, y, modifiers)));
-            if draggable {
-                events.push(DispatchEvent::raw(id, RawEvent::drag(x, y)));
+            if dragging || blocked {
+                continue;
+            }
+            match region {
+                DragRegion::Drag => {
+                    events.push(DispatchEvent::raw(id, RawEvent::drag(x, y)));
+                    dragging = true;
+                }
+                DragRegion::NoDrag => blocked = true,
+                DragRegion::Auto => {}
             }
         }
         self.pressed = path;

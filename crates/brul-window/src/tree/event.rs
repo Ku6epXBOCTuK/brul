@@ -12,7 +12,7 @@ use winit::window::{
 };
 
 use crate::input::{ImeEvent, Input, event_input, point, window_input};
-use crate::surface::Surface;
+use crate::surface::{DragState, Surface};
 use crate::window::WindowError;
 
 use super::{Step, TreeApp};
@@ -184,10 +184,18 @@ where
     }
 
     pub(super) fn move_pointer(&mut self, surface: &dyn Surface, x: f64, y: f64) -> Step {
-        let (x, y) = point(x, y);
-        self.cursor = (x, y);
-        let events = self.tree.borrow_mut().pointer_raw_moved(x, y);
-        self.dispatch(surface, events)
+        let step = {
+            let (px, py) = point(x, y);
+            self.cursor = (px, py);
+            let events = self.tree.borrow_mut().pointer_raw_moved(px, py);
+            self.dispatch(surface, events)
+        };
+        if step == Step::Continue
+            && let Some(drag) = self.drag.as_mut()
+        {
+            drag.update(surface, x, y);
+        }
+        step
     }
 
     pub(super) fn wheel(&mut self, surface: &dyn Surface, pixels: f64) -> Step {
@@ -206,13 +214,8 @@ where
     }
 
     pub(super) fn press_pointer(&mut self, surface: &dyn Surface, x: f64, y: f64) -> Step {
-        if self.config.is_header(y, surface.scale_factor()) {
-            return match surface.drag() {
-                Ok(()) => Step::Continue,
-                Err(error) => self.fail(error.into()),
-            };
-        }
         let (x, y) = point(x, y);
+        self.cursor = (x, y);
         let events = self.tree.borrow_mut().pointer_raw_down(x, y);
         self.dispatch(surface, events)
     }
@@ -220,7 +223,24 @@ where
     pub(super) fn release_pointer(&mut self, surface: &dyn Surface, x: f64, y: f64) -> Step {
         let (x, y) = point(x, y);
         let events = self.tree.borrow_mut().pointer_raw_up(x, y);
-        self.dispatch(surface, events)
+        let step = self.dispatch(surface, events);
+        self.end_drag(surface);
+        step
+    }
+
+    pub(super) fn start_drag(&mut self, surface: &dyn Surface) -> Result<(), WindowError> {
+        if self.drag.is_some() {
+            return Ok(());
+        }
+        let (x, y) = self.cursor;
+        self.drag = Some(DragState::start(surface, f64::from(x), f64::from(y))?);
+        Ok(())
+    }
+
+    pub(super) fn end_drag(&mut self, surface: &dyn Surface) {
+        if self.drag.take().is_some() {
+            surface.release_capture();
+        }
     }
 
     pub(super) fn dispatch(
@@ -275,7 +295,7 @@ where
                     ..
                 })
             )
-        }) && let Err(error) = surface.drag()
+        }) && let Err(error) = self.start_drag(surface)
         {
             return self.fail(error.into());
         }

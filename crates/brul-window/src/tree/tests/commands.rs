@@ -74,15 +74,6 @@ fn pointer_input_reaches_the_tree() {
 }
 
 #[test]
-fn a_press_in_the_header_drags_the_window() {
-    let surface = FakeSurface::new(1.0);
-    let mut app = tree_app(commands(Vec::new()));
-
-    assert_eq!(app.handle(&surface, Input::Down(1.0, 1.0)), Step::Continue);
-    assert_eq!(surface.drags.get(), 1);
-}
-
-#[test]
 fn a_theme_and_a_surface_change_rebuild_and_resize() {
     let surface = FakeSurface::new(1.0);
     let mut app = tree_app(commands(Vec::new()));

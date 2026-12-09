@@ -8,9 +8,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use brul_gui::{
-    Cursor, Dimension, Dirty, DispatchEvent, EffectSpec, Event, KeyCode, KeyModifiers, KeyPress,
-    LayoutStyle, PlatformViewId, RawEvent, RawUiEvent, Size, StateId, StyleSet, TextEngine,
-    TimerOwner, UiEvent, Widget, WidgetError, WidgetSnapshot, WidgetStyle, WidgetTree,
+    Cursor, Dimension, Dirty, DispatchEvent, DragRegion, EffectSpec, Event, KeyCode, KeyModifiers,
+    KeyPress, LayoutStyle, PlatformViewId, RawEvent, RawUiEvent, Size, StateId, StyleSet,
+    TextEngine, TimerOwner, UiEvent, Widget, WidgetError, WidgetSnapshot, WidgetStyle, WidgetTree,
 };
 
 use winit::event_loop::ControlFlow;
@@ -27,9 +27,11 @@ use super::{EventHandler, Step, Timer, TreeApp, wakeup_at};
 struct FakeSurface {
     scale: f64,
     size: (u32, u32),
-    drags: Cell<usize>,
+    position: RefCell<(i32, i32)>,
+    captures: Cell<usize>,
+    releases: Cell<usize>,
     calls: Rc<RefCell<Vec<String>>>,
-    drag_fails: Cell<bool>,
+    position_fails: Cell<bool>,
     visible: Cell<Option<bool>>,
     on_top: Cell<Option<bool>>,
     focus: Cell<usize>,
@@ -41,9 +43,11 @@ impl FakeSurface {
         Self {
             scale,
             size: (8, 6),
-            drags: Cell::new(0),
+            position: RefCell::new((10, 20)),
+            captures: Cell::new(0),
+            releases: Cell::new(0),
             calls: Rc::new(RefCell::new(Vec::new())),
-            drag_fails: Cell::new(false),
+            position_fails: Cell::new(false),
             visible: Cell::new(None),
             on_top: Cell::new(None),
             focus: Cell::new(0),
@@ -51,8 +55,8 @@ impl FakeSurface {
         }
     }
 
-    fn failing_drag(self) -> Self {
-        self.drag_fails.set(true);
+    fn failing_position(self) -> Self {
+        self.position_fails.set(true);
         self
     }
 }
@@ -62,13 +66,25 @@ impl Surface for FakeSurface {
         self.scale
     }
 
-    fn drag(&self) -> Result<(), WindowError> {
-        self.drags.set(self.drags.get() + 1);
-        self.calls.borrow_mut().push("drag".to_owned());
-        if self.drag_fails.get() {
+    fn position(&self) -> Result<(i32, i32), WindowError> {
+        if self.position_fails.get() {
             return Err(WindowError::NoContent);
         }
-        Ok(())
+        Ok(*self.position.borrow())
+    }
+
+    fn set_position(&self, x: i32, y: i32) {
+        *self.position.borrow_mut() = (x, y);
+        self.calls.borrow_mut().push(format!("move {x},{y}"));
+    }
+
+    fn capture(&self) {
+        self.captures.set(self.captures.get() + 1);
+        self.calls.borrow_mut().push("capture".to_owned());
+    }
+
+    fn release_capture(&self) {
+        self.releases.set(self.releases.get() + 1);
     }
 
     fn redraw(&self) {}
@@ -307,7 +323,8 @@ fn effect_app(animated: bool) -> (TreeApp, FakeSurface, Rc<RefCell<Vec<String>>>
         params: [[0.0; 4]; 16],
         animated,
     });
-    *app.tree.borrow_mut() = WidgetTree::new(Widget::column(vec![child]));
+    *app.tree.borrow_mut() =
+        WidgetTree::new(Widget::column(vec![child]).drag_region(DragRegion::Drag));
     let mut engine = TextEngine::new();
     app.tree
         .borrow_mut()
@@ -347,12 +364,16 @@ fn an_animated_effect_keeps_rendering_its_clock() {
 #[test]
 fn a_drag_is_recorded_before_the_frame_that_waits_for_input() {
     let (mut app, surface, calls) = effect_app(true);
-    app.handle(&surface, Input::Down(1.0, 1.0));
+    let widget = Widget::text("x").id();
+    app.dispatch_events(
+        &surface,
+        vec![RawUiEvent::widget(widget, RawEvent::drag(1, 1)).into()],
+    );
     app.redraw_pending = true;
 
     app.render_pending(&surface);
 
-    assert_eq!(calls.borrow().as_slice(), &["drag", "render"]);
+    assert_eq!(calls.borrow().as_slice(), &["capture", "render"]);
     assert!(!app.redraw_pending);
 }
 
@@ -398,7 +419,7 @@ fn an_empty_event_list_changes_nothing() {
     let mut app = tree_app(commands(Vec::new()));
 
     assert_eq!(app.dispatch_events(&surface, Vec::new()), Step::Continue);
-    assert_eq!(surface.drags.get(), 0);
+    assert_eq!(surface.captures.get(), 0);
     assert!(!app.redraw_pending);
 }
 
@@ -429,7 +450,7 @@ fn a_default_cursor_does_not_touch_the_window_cursor() {
 }
 
 #[test]
-fn a_drag_event_drags_the_window() {
+fn a_drag_event_captures_the_pointer() {
     let surface = FakeSurface::new(1.0);
     let mut app = tree_app(commands(Vec::new()));
     let widget = Widget::text("x").id();
@@ -439,7 +460,35 @@ fn a_drag_event_drags_the_window() {
         vec![RawUiEvent::widget(widget, RawEvent::drag(0, 0)).into()],
     );
     assert_eq!(step, Step::Continue);
-    assert_eq!(surface.drags.get(), 1);
+    assert_eq!(surface.captures.get(), 1);
+}
+
+#[test]
+fn pointer_moves_drag_the_window_and_release_ends_the_drag() {
+    let (mut app, surface, _) = renderable_app();
+    let widget = Widget::text("x").id();
+
+    assert_eq!(app.handle(&surface, Input::Moved(2.0, 2.0)), Step::Continue);
+    app.dispatch_events(
+        &surface,
+        vec![RawUiEvent::widget(widget, RawEvent::drag(2, 2)).into()],
+    );
+    assert_eq!(app.handle(&surface, Input::Moved(5.0, 6.0)), Step::Continue);
+    assert_eq!(*surface.position.borrow(), (13, 24));
+    assert_eq!(surface.releases.get(), 0);
+
+    app.handle(&surface, Input::Up(5.0, 6.0));
+    assert_eq!(surface.releases.get(), 1);
+    app.handle(&surface, Input::Moved(7.0, 8.0));
+    assert_eq!(*surface.position.borrow(), (13, 24));
+}
+
+#[test]
+fn a_press_inside_the_header_does_not_drag_without_a_drag_region() {
+    let (mut app, surface, _) = renderable_app();
+    assert_eq!(app.handle(&surface, Input::Down(1.0, 1.0)), Step::Continue);
+    assert_eq!(surface.captures.get(), 0);
+    assert!(app.error.take().is_none());
 }
 
 #[test]
@@ -486,7 +535,7 @@ fn the_open_command_names_the_window() {
 }
 
 #[test]
-fn a_drag_command_drags_the_window() {
+fn a_drag_command_captures_the_pointer() {
     let surface = FakeSurface::new(1.0);
     let mut app = tree_app(commands(vec![WindowCommand::Drag]));
     let widget = Widget::text("x").id();
@@ -495,15 +544,22 @@ fn a_drag_command_drags_the_window() {
         &surface,
         vec![RawUiEvent::widget(widget, RawEvent::press(0, 0, KeyModifiers::default())).into()],
     );
-    assert_eq!(surface.drags.get(), 1);
+    assert_eq!(surface.captures.get(), 1);
 }
 
 #[test]
-fn a_failed_header_drag_stops_the_loop() {
-    let surface = FakeSurface::new(1.0).failing_drag();
-    let mut app = tree_app(commands(Vec::new()));
+fn a_failed_drag_start_stops_the_loop() {
+    let surface = FakeSurface::new(1.0).failing_position();
+    let mut app = tree_app(commands(vec![WindowCommand::Drag]));
+    let widget = Widget::text("x").id();
 
-    assert_eq!(app.handle(&surface, Input::Down(1.0, 1.0)), Step::Exit);
+    assert_eq!(
+        app.dispatch_events(
+            &surface,
+            vec![RawUiEvent::widget(widget, RawEvent::press(0, 0, KeyModifiers::default())).into()],
+        ),
+        Step::Exit
+    );
     assert!(app.error.take().is_some());
 }
 

@@ -1,5 +1,6 @@
 use super::pointer::pointer_position;
 use super::*;
+use crate::surface::{DragState, Surface};
 use tracing::warn;
 use winit::monitor::MonitorHandle;
 
@@ -197,6 +198,7 @@ pub(super) struct App {
     pub(super) error: Rc<Cell<Option<WindowError>>>,
     pub(super) revealed: bool,
     pub(super) redraw_pending: bool,
+    pub(super) drag: Option<DragState>,
 }
 
 impl ApplicationHandler for App {
@@ -245,11 +247,23 @@ impl ApplicationHandler for App {
             self.redraw_pending = true;
         }
         let input = window_input(&event).or_else(|| event_input(&event));
+        let header = f64::from(self.config.settings.header_height) * window.scale_factor();
         match input {
             Some(Input::Exit) => event_loop.exit(),
-            Some(Input::Down(_, y)) if self.config.is_header(y, window.scale_factor()) => {
-                if let Err(error) = window.drag_window() {
-                    self.fail(event_loop, error.into());
+            Some(Input::Down(x, y)) if (0.0..header).contains(&y) => {
+                match DragState::start(&window, x, y) {
+                    Ok(state) => self.drag = Some(state),
+                    Err(error) => self.fail(event_loop, error),
+                }
+            }
+            Some(Input::Moved(x, y)) => {
+                if let Some(drag) = self.drag.as_mut() {
+                    drag.update(&window, x, y);
+                }
+            }
+            Some(Input::Up(..)) => {
+                if self.drag.take().is_some() {
+                    window.release_capture();
                 }
             }
             Some(Input::Surface) => {

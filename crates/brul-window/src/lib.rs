@@ -7,7 +7,8 @@
 //! keeps several windows in one loop, keyed by [`WindowKey`].
 //!
 //! Config is in logical pixels, the surface in physical ones; scale comes from
-//! the window. Header height defines the drag area. Esc and window close
+//! the window. Tree apps declare a drag area with [`brul_gui::DragRegion`];
+//! [`run`] still uses header height. Esc and window close
 //! close the window, and the last window ends the loop. The window is created
 //! hidden and shown after the first frame.
 //!

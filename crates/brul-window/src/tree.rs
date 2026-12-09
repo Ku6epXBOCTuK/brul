@@ -15,7 +15,7 @@ use crate::input::system_scheme;
 use crate::platform::{
     PlatformBackendFactory, PlatformMessageHandler, PlatformSpec, PlatformViews, PlatformWindow,
 };
-use crate::surface::{Renderer, RendererContext, Surface};
+use crate::surface::{DragState, Renderer, RendererContext, Surface};
 use crate::window::{
     ColorScheme, WindowCommand, WindowConfig, WindowError, WindowKey, create_window,
 };
@@ -62,6 +62,7 @@ pub(crate) struct TreeApp<E = WindowError> {
     error: Rc<Cell<Option<E>>>,
     pub(crate) timers: Vec<Timer>,
     cursor: (i32, i32),
+    drag: Option<DragState>,
     shown_cursor: Cursor,
     tick: Instant,
     elapsed: f32,
@@ -143,6 +144,7 @@ where
         error,
         timers: Vec::new(),
         cursor: (0, 0),
+        drag: None,
         shown_cursor: Cursor::default(),
         tick: Instant::now(),
         elapsed: 0.0,

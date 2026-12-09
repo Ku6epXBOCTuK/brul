@@ -9,11 +9,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use brul_gui::{
-    CanvasSpec, Class, Color, Cursor, Dimension, Direction, DispatchEvent, KeyModifiers, Layers,
-    LayoutPatch, LayoutStyle, Padding, Paint, PlatformViewId, RawEvent, Size, SnapshotContent,
-    StateId, StyleSet, StyleState, TextAlign, TextEngine, TextLayout, TextStyle, TextStylePatch,
-    TextStyleSet, Texture, Transitions, Widget, WidgetError, WidgetId, WidgetSnapshotNode,
-    WidgetStyle, WidgetStylePatch, WidgetTree,
+    CanvasSpec, Class, Color, Cursor, Dimension, Direction, DispatchEvent, DragRegion,
+    KeyModifiers, Layers, LayoutPatch, LayoutStyle, Padding, Paint, PlatformViewId, RawEvent, Size,
+    SnapshotContent, StateId, StyleSet, StyleState, TextAlign, TextEngine, TextLayout, TextStyle,
+    TextStylePatch, TextStyleSet, Texture, Transitions, Widget, WidgetError, WidgetId,
+    WidgetSnapshotNode, WidgetStyle, WidgetStylePatch, WidgetTree,
 };
 
 fn fixed(width: u32, height: u32) -> LayoutStyle {
@@ -133,7 +133,7 @@ fn replacing_children_keeps_the_other_widgets() {
 fn draggable_widget_reports_a_drag_on_press() {
     let text = Widget::text("drag")
         .with_layout(fixed(40, 20))
-        .draggable(true);
+        .drag_region(DragRegion::Drag);
     let text_id = text.id();
     let root = Widget::column(vec![text]).with_layout(fixed(100, 100));
     let mut tree = WidgetTree::new(root);
@@ -150,6 +150,44 @@ fn draggable_widget_reports_a_drag_on_press() {
 
     let events = tree.pointer_raw_down(5, 5).expect("down");
     assert!(events.contains(&DispatchEvent::raw(text_id, RawEvent::drag(5, 5))));
+}
+
+#[test]
+fn a_no_drag_child_blocks_the_drag_region() {
+    let search_id = WidgetId::new(1);
+    let search = Widget::text("search")
+        .with_id(search_id)
+        .with_layout(fixed(20, 10))
+        .drag_region(DragRegion::NoDrag);
+    let header = Widget::column(vec![
+        Widget::text("place").with_layout(fixed(40, 10)),
+        search,
+    ])
+    .with_layout(fixed(100, 30))
+    .drag_region(DragRegion::Drag);
+    let header_id = header.id();
+    let mut tree = WidgetTree::new(Widget::column(vec![header]).with_layout(fixed(100, 100)));
+    tree.layout(
+        &mut TextEngine::new(),
+        Size {
+            width: 100,
+            height: 100,
+        },
+        1.0,
+    )
+    .expect("layout");
+
+    let events = tree.pointer_raw_down(5, 12).expect("down");
+    assert!(events.contains(&DispatchEvent::raw(
+        search_id,
+        RawEvent::press(5, 12, KeyModifiers::default())
+    )));
+    assert!(!events
+        .iter()
+        .any(|event| matches!(event, DispatchEvent::Raw(raw) if matches!(raw.event, RawEvent::Drag { .. }))));
+
+    let events = tree.pointer_raw_down(5, 5).expect("down on place");
+    assert!(events.contains(&DispatchEvent::raw(header_id, RawEvent::drag(5, 5))));
 }
 
 #[test]

@@ -173,6 +173,27 @@ mod tests {
     }
 
     #[test]
+    fn the_search_field_does_not_start_a_window_drag() {
+        let size = Scene::size();
+        let mut tree = WidgetTree::new(view::headless_root(&component()));
+        tree.layout(&mut brul::gui::TextEngine::new(), size, 1.0)
+            .expect("layout");
+        let snapshot = tree.snapshot().expect("snapshot");
+        let search = snapshot
+            .nodes
+            .iter()
+            .find(|node| node.width == 220 && node.y < 72)
+            .expect("search field");
+        let (x, y) = (search.x + 10, search.y + 10);
+        let events = tree.pointer_raw_down(x, y).expect("down");
+        assert!(!events.iter().any(|event| matches!(
+            event,
+            brul::gui::DispatchEvent::Raw(raw)
+                if matches!(raw.event, brul::gui::RawEvent::Drag { .. })
+        )));
+    }
+
+    #[test]
     fn switching_view_builds_another_page() {
         let size = Scene::size();
         let component = component();

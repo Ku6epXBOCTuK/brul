@@ -245,20 +245,3 @@ fn a_decorated_window_is_resizable_without_a_size_cap() {
     assert!(attributes.min_surface_size.is_none());
     assert!(attributes.max_surface_size.is_none());
 }
-
-#[test]
-fn header_hit_test_uses_physical_pixels() {
-    let config = WindowConfig {
-        settings: WindowSettings {
-            header_height: 40,
-            ..WindowSettings::default()
-        },
-        ..WindowConfig::default()
-    };
-    assert!(config.is_header(0.0, 1.0));
-    assert!(config.is_header(39.9, 1.0));
-    assert!(!config.is_header(40.0, 1.0));
-    assert!(!config.is_header(-1.0, 1.0));
-    assert!(config.is_header(79.0, 2.0));
-    assert!(!config.is_header(80.0, 2.0));
-}

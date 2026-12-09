@@ -57,7 +57,7 @@ struct Node {
     state: WidgetState,
     offset: Option<Offset>,
     anchor: Option<Anchor>,
-    draggable: bool,
+    drag_region: DragRegion,
     focusable: bool,
     layer: bool,
     modal: bool,

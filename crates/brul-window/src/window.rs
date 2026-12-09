@@ -64,10 +64,6 @@ impl WindowConfig {
     pub fn validate(&self) -> Result<(), WindowError> {
         self.settings.validate().map_err(WindowError::from)
     }
-
-    pub(crate) fn is_header(&self, y: f64, scale: f64) -> bool {
-        y >= 0.0 && y < f64::from(self.settings.header_height) * scale
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -202,6 +198,7 @@ pub fn run(config: WindowConfig) -> Result<(), WindowError> {
         error: Rc::clone(&error),
         revealed: false,
         redraw_pending: false,
+        drag: None,
     };
     event_loop.run_app(app)?;
 
