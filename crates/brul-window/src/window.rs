@@ -154,6 +154,8 @@ pub enum WindowError {
     Window(#[from] winit::error::CreateWindowError),
     #[error("window handle: {0}")]
     Handle(#[from] raw_window_handle::HandleError),
+    #[error("window request: {0}")]
+    Request(#[from] winit::error::RequestError),
     #[error("software surface: {0}")]
     Surface(String),
     #[error("gpu adapter: {0}")]
@@ -199,6 +201,7 @@ pub fn run(config: WindowConfig) -> Result<(), WindowError> {
         renderer_context: RendererContext::default(),
         error: Rc::clone(&error),
         revealed: false,
+        redraw_pending: false,
     };
     event_loop.run_app(app)?;
 

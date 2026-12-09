@@ -13,7 +13,7 @@ use crate::window::{Backend, WindowError};
 
 pub(crate) trait Surface {
     fn scale_factor(&self) -> f64;
-    fn drag(&self);
+    fn drag(&self) -> Result<(), WindowError>;
     fn redraw(&self);
     fn set_visible(&self, visible: bool);
     fn focus(&self);
@@ -41,8 +41,9 @@ impl Surface for Arc<dyn Window> {
         Window::scale_factor(self.as_ref())
     }
 
-    fn drag(&self) {
-        let _ = self.as_ref().drag_window();
+    fn drag(&self) -> Result<(), WindowError> {
+        self.as_ref().drag_window()?;
+        Ok(())
     }
 
     fn redraw(&self) {

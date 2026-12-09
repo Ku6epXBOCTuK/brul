@@ -16,7 +16,11 @@ where
             match command {
                 WindowCommand::Close => return Step::Close,
                 WindowCommand::Open(key) => return Step::Open(*key),
-                WindowCommand::Drag => surface.drag(),
+                WindowCommand::Drag => {
+                    if let Err(error) = surface.drag() {
+                        return self.fail(error.into());
+                    }
+                }
                 WindowCommand::Show => {
                     self.revealed = true;
                     surface.set_visible(true);

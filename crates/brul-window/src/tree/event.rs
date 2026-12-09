@@ -48,9 +48,15 @@ where
         };
         let window = Arc::clone(window);
 
+        if matches!(
+            event,
+            WindowEvent::RedrawRequested | WindowEvent::Occluded(false)
+        ) {
+            self.redraw_pending = true;
+        }
         let input = window_input(event).or_else(|| event_input(event));
         match &input {
-            Some(Input::Moved(..)) | Some(Input::Redraw) => trace!(?input, "window input"),
+            Some(Input::Moved(..)) => trace!(?input, "window input"),
             Some(_) => debug!(?input, "window input"),
             None => {}
         }
@@ -60,7 +66,6 @@ where
                 &window,
                 vec![DispatchEvent::Semantic(UiEvent::window(Event::close()))],
             ),
-            Some(Input::Redraw) => self.render(&window),
             Some(input) => {
                 let step = self.handle(&window, input);
                 self.sync_ime(window.as_ref());
@@ -202,8 +207,10 @@ where
 
     pub(super) fn press_pointer(&mut self, surface: &dyn Surface, x: f64, y: f64) -> Step {
         if self.config.is_header(y, surface.scale_factor()) {
-            surface.drag();
-            return Step::Continue;
+            return match surface.drag() {
+                Ok(()) => Step::Continue,
+                Err(error) => self.fail(error.into()),
+            };
         }
         let (x, y) = point(x, y);
         let events = self.tree.borrow_mut().pointer_raw_down(x, y);
@@ -268,8 +275,9 @@ where
                     ..
                 })
             )
-        }) {
-            surface.drag();
+        }) && let Err(error) = surface.drag()
+        {
+            return self.fail(error.into());
         }
         for event in &events {
             match event {
@@ -299,7 +307,7 @@ where
         let step = self.run_commands(surface, &commands);
         self.sync_cursor(surface);
         if self.tree.borrow().snapshot_dirty() {
-            surface.redraw();
+            self.redraw_pending = true;
         }
         step
     }

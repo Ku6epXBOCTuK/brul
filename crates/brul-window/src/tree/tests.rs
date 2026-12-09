@@ -28,7 +28,8 @@ struct FakeSurface {
     scale: f64,
     size: (u32, u32),
     drags: Cell<usize>,
-    redraws: Cell<usize>,
+    calls: Rc<RefCell<Vec<String>>>,
+    drag_fails: Cell<bool>,
     visible: Cell<Option<bool>>,
     on_top: Cell<Option<bool>>,
     focus: Cell<usize>,
@@ -41,12 +42,18 @@ impl FakeSurface {
             scale,
             size: (8, 6),
             drags: Cell::new(0),
-            redraws: Cell::new(0),
+            calls: Rc::new(RefCell::new(Vec::new())),
+            drag_fails: Cell::new(false),
             visible: Cell::new(None),
             on_top: Cell::new(None),
             focus: Cell::new(0),
             cursors: RefCell::new(Vec::new()),
         }
+    }
+
+    fn failing_drag(self) -> Self {
+        self.drag_fails.set(true);
+        self
     }
 }
 
@@ -55,13 +62,16 @@ impl Surface for FakeSurface {
         self.scale
     }
 
-    fn drag(&self) {
+    fn drag(&self) -> Result<(), WindowError> {
         self.drags.set(self.drags.get() + 1);
+        self.calls.borrow_mut().push("drag".to_owned());
+        if self.drag_fails.get() {
+            return Err(WindowError::NoContent);
+        }
+        Ok(())
     }
 
-    fn redraw(&self) {
-        self.redraws.set(self.redraws.get() + 1);
-    }
+    fn redraw(&self) {}
 
     fn set_visible(&self, visible: bool) {
         self.visible.set(Some(visible));
@@ -131,9 +141,10 @@ impl TestRenderer for FakeRenderer {
 }
 
 fn renderable_app() -> (TreeApp, FakeSurface, Rc<RefCell<Vec<String>>>) {
-    let surface = FakeSurface::new(1.0);
+    let mut surface = FakeSurface::new(1.0);
     let mut app = tree_app(commands(Vec::new()));
     let (renderer, calls) = FakeRenderer::new();
+    surface.calls = Rc::clone(&calls);
     app.renderer = Some(Renderer::Test(Box::new(renderer)));
     let mut engine = TextEngine::new();
     app.tree
@@ -334,6 +345,37 @@ fn an_animated_effect_keeps_rendering_its_clock() {
 }
 
 #[test]
+fn a_drag_is_recorded_before_the_frame_that_waits_for_input() {
+    let (mut app, surface, calls) = effect_app(true);
+    app.handle(&surface, Input::Down(1.0, 1.0));
+    app.redraw_pending = true;
+
+    app.render_pending(&surface);
+
+    assert_eq!(calls.borrow().as_slice(), &["drag", "render"]);
+    assert!(!app.redraw_pending);
+}
+
+#[test]
+fn several_redraw_requests_produce_one_frame() {
+    let (mut app, surface, calls) = effect_app(true);
+    app.redraw_pending = true;
+    app.redraw_pending = true;
+
+    app.render_pending(&surface);
+
+    assert_eq!(
+        calls
+            .borrow()
+            .iter()
+            .filter(|call| *call == "render")
+            .count(),
+        1
+    );
+    assert!(!app.redraw_pending);
+}
+
+#[test]
 fn a_window_deadline_is_its_next_timer() {
     let now = Instant::now();
     let mut app = tree_app(commands(Vec::new()));
@@ -357,7 +399,7 @@ fn an_empty_event_list_changes_nothing() {
 
     assert_eq!(app.dispatch_events(&surface, Vec::new()), Step::Continue);
     assert_eq!(surface.drags.get(), 0);
-    assert_eq!(surface.redraws.get(), 0);
+    assert!(!app.redraw_pending);
 }
 
 #[test]
@@ -454,6 +496,15 @@ fn a_drag_command_drags_the_window() {
         vec![RawUiEvent::widget(widget, RawEvent::press(0, 0, KeyModifiers::default())).into()],
     );
     assert_eq!(surface.drags.get(), 1);
+}
+
+#[test]
+fn a_failed_header_drag_stops_the_loop() {
+    let surface = FakeSurface::new(1.0).failing_drag();
+    let mut app = tree_app(commands(Vec::new()));
+
+    assert_eq!(app.handle(&surface, Input::Down(1.0, 1.0)), Step::Exit);
+    assert!(app.error.take().is_some());
 }
 
 #[test]

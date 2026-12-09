@@ -31,7 +31,6 @@ pub(crate) enum Input {
     Wheel(f64),
     Theme(ColorScheme),
     Surface,
-    Redraw,
 }
 
 const LINE_HEIGHT: f64 = 48.0;
@@ -111,8 +110,6 @@ pub(crate) fn window_input(event: &WindowEvent) -> Option<Input> {
         WindowEvent::SurfaceResized(_) | WindowEvent::ScaleFactorChanged { .. } => {
             Some(Input::Surface)
         }
-        WindowEvent::RedrawRequested => Some(Input::Redraw),
-        WindowEvent::Occluded(false) => Some(Input::Redraw),
         _ => None,
     }
 }
@@ -359,14 +356,8 @@ mod tests {
             ))),
             Some(Input::Surface)
         );
-        assert_eq!(
-            window_input(&WindowEvent::RedrawRequested),
-            Some(Input::Redraw)
-        );
-        assert_eq!(
-            window_input(&WindowEvent::Occluded(false)),
-            Some(Input::Redraw)
-        );
+        assert_eq!(window_input(&WindowEvent::RedrawRequested), None);
+        assert_eq!(window_input(&WindowEvent::Occluded(false)), None);
         assert_eq!(window_input(&WindowEvent::Occluded(true)), None);
         assert_eq!(window_input(&WindowEvent::Focused(true)), None);
     }

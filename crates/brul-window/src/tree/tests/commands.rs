@@ -7,7 +7,7 @@ fn a_size_of_zero_is_ignored() {
     let mut app = tree_app(commands(Vec::new()));
 
     assert_eq!(app.resize(&surface, 0, 10), Step::Continue);
-    assert_eq!(surface.redraws.get(), 0);
+    assert!(!app.redraw_pending);
 }
 
 #[test]
@@ -16,7 +16,7 @@ fn a_resize_asks_for_a_redraw() {
     let mut app = tree_app(commands(Vec::new()));
 
     assert_eq!(app.resize(&surface, 4, 5), Step::Continue);
-    assert_eq!(surface.redraws.get(), 1);
+    assert!(app.redraw_pending);
 }
 
 #[test]
@@ -26,7 +26,7 @@ fn an_engine_lays_the_tree_out_on_a_resize() {
     app.engine = Some(TextEngine::new());
 
     assert_eq!(app.resize(&surface, 4, 5), Step::Continue);
-    assert_eq!(surface.redraws.get(), 1);
+    assert!(app.redraw_pending);
     assert!(!app.tree.borrow().layout_dirty());
 }
 
@@ -37,7 +37,7 @@ fn an_invalid_scale_ends_the_loop() {
     app.engine = Some(TextEngine::new());
 
     assert_eq!(app.resize(&surface, 4, 5), Step::Exit);
-    assert_eq!(surface.redraws.get(), 0);
+    assert!(!app.redraw_pending);
     assert!(app.error.take().is_some());
 }
 #[test]
@@ -90,7 +90,7 @@ fn a_theme_and_a_surface_change_rebuild_and_resize() {
     let step = app.handle(&surface, Input::Theme(ColorScheme::Light));
     assert_eq!(step, Step::Continue);
     assert_eq!(app.handle(&surface, Input::Surface), Step::Continue);
-    assert_eq!(surface.redraws.get(), 2);
+    assert!(app.redraw_pending);
 }
 
 #[test]

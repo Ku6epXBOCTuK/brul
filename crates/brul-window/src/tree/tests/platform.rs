@@ -197,7 +197,7 @@ fn a_failed_apply_reaches_the_app() {
     let (mut app, surface, _) = platform_app();
     app.set_platform_backend(Box::new(FailingPlatform));
 
-    assert_eq!(app.render(&surface), Step::Exit);
+    assert_eq!(app.frame(&surface), Step::Exit);
     assert!(app.error.take().is_some());
 }
 

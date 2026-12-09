@@ -68,6 +68,7 @@ pub(crate) struct TreeApp<E = WindowError> {
     next_frame: Instant,
     clipboard: Option<String>,
     paste: bool,
+    redraw_pending: bool,
     ime_enabled: bool,
     ime_area: Option<CaretArea>,
     initial: Vec<WindowCommand>,
@@ -98,7 +99,12 @@ where
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
         let step = self.pump(Instant::now());
+        let frame = step == Step::Continue && self.redraw_pending;
         self.finish(event_loop, step);
+        if frame {
+            let step = self.frame_pending();
+            self.finish(event_loop, step);
+        }
         event_loop.set_control_flow(wakeup_at(self.deadline().or_else(crate::perf::next_frame)));
     }
 }
@@ -143,6 +149,7 @@ where
         next_frame: Instant::now(),
         clipboard: None,
         paste: false,
+        redraw_pending: false,
         ime_enabled: false,
         ime_area: None,
         initial: Vec::new(),
@@ -232,17 +239,15 @@ where
         info!(title = %self.config.settings.title, width = size.width, height = size.height, "window opened");
         let commands = std::mem::take(&mut self.initial);
         let step = self.run_commands(&window, &commands);
-        if !matches!(step, Step::Continue) {
-            return step;
+        if step == Step::Continue {
+            self.redraw_pending = true;
         }
-        self.render(&window)
+        step
     }
 
     pub(crate) fn pump(&mut self, now: Instant) -> Step {
-        if self.tree.borrow().snapshot_dirty()
-            && let Some(window) = &self.window
-        {
-            window.request_redraw();
+        if self.tree.borrow().snapshot_dirty() {
+            self.redraw_pending = true;
         }
 
         let mut step = Step::Continue;
@@ -255,17 +260,13 @@ where
 
         if self.tree.borrow().animating() && now >= self.next_frame {
             self.next_frame = now + FRAME_INTERVAL;
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
+            self.redraw_pending = true;
         }
         step
     }
 
-    pub(crate) fn redraw(&self) {
-        if let Some(window) = &self.window {
-            window.redraw();
-        }
+    pub(crate) fn redraw(&mut self) {
+        self.redraw_pending = true;
     }
 
     pub(crate) fn deadline(&self) -> Option<Instant> {

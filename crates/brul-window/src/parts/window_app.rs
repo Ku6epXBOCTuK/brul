@@ -196,6 +196,7 @@ pub(super) struct App {
     pub(super) renderer_context: RendererContext,
     pub(super) error: Rc<Cell<Option<WindowError>>>,
     pub(super) revealed: bool,
+    pub(super) redraw_pending: bool,
 }
 
 impl ApplicationHandler for App {
@@ -219,7 +220,7 @@ impl ApplicationHandler for App {
 
         self.window = Some(Arc::clone(&window));
         self.renderer = Some(renderer);
-        self.render(&window);
+        self.redraw_pending = true;
     }
 
     fn window_event(
@@ -237,20 +238,38 @@ impl ApplicationHandler for App {
         };
         let window = Arc::clone(window);
 
+        if matches!(
+            event,
+            WindowEvent::RedrawRequested | WindowEvent::Occluded(false)
+        ) {
+            self.redraw_pending = true;
+        }
         let input = window_input(&event).or_else(|| event_input(&event));
         match input {
             Some(Input::Exit) => event_loop.exit(),
             Some(Input::Down(_, y)) if self.config.is_header(y, window.scale_factor()) => {
-                let _ = window.drag_window();
+                if let Err(error) = window.drag_window() {
+                    self.fail(event_loop, error.into());
+                }
             }
             Some(Input::Surface) => {
                 let size = window.surface_size();
                 self.resize(size.width, size.height);
                 window.request_redraw();
             }
-            Some(Input::Redraw) => self.render(&window),
             _ => {}
         }
+    }
+
+    fn about_to_wait(&mut self, _event_loop: &dyn ActiveEventLoop) {
+        if !self.redraw_pending {
+            return;
+        }
+        self.redraw_pending = false;
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        self.render(&window);
     }
 }
 

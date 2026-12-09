@@ -58,11 +58,11 @@ where
             return self.fail(WindowError::Widgets(error).into());
         }
         self.presented = false;
-        surface.redraw();
+        self.redraw_pending = true;
         Step::Continue
     }
 
-    pub(super) fn render(&mut self, surface: &dyn Surface) -> Step {
+    pub(crate) fn frame(&mut self, surface: &dyn Surface) -> Step {
         if let Some(window) = self.window.clone() {
             self.sync_ime(window.as_ref());
         }
@@ -70,6 +70,21 @@ where
             Ok(()) => Step::Continue,
             Err(error) => self.fail(error.into()),
         }
+    }
+
+    pub(crate) fn frame_pending(&mut self) -> Step {
+        let Some(window) = self.window.clone() else {
+            return Step::Continue;
+        };
+        self.render_pending(&window)
+    }
+
+    pub(crate) fn render_pending(&mut self, surface: &dyn Surface) -> Step {
+        if !self.redraw_pending {
+            return Step::Continue;
+        }
+        self.redraw_pending = false;
+        self.frame(surface)
     }
 
     pub(super) fn render_frame(&mut self, surface: &dyn Surface) -> Result<(), crate::WindowError> {

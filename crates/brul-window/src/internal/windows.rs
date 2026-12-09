@@ -285,9 +285,12 @@ where
         }
 
         if crate::perf::measuring() {
-            for (_, app) in &self.windows {
+            for (_, app) in &mut self.windows {
                 app.redraw();
             }
+        }
+        if !self.run_steps(event_loop, |app| app.frame_pending()) {
+            return;
         }
         let deadline = self
             .windows
