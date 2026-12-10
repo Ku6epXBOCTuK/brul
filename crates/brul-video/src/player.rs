@@ -3,8 +3,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use brul_codegen::runtime::{EventSink, StateId, emit_widget_event};
 use brul_gui::{Advance, ExternalTexture, Revision, TextureFrame, TextureSnapshot};
+use brul_runtime::{EventSink, StateId, emit_widget_event};
 
 use crate::decoder::{Decoder, Frame, FrameData};
 

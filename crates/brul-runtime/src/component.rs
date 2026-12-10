@@ -4,9 +4,6 @@ use std::rc::Rc;
 use brul_script::{Component, Error as ScriptError, Script, Value};
 use brul_syntax::TypeName;
 use brul_syntax::markup::PropType;
-use brul_syntax::style::Stylesheet;
-
-use crate::{Import, Registry};
 
 use super::binding::{PropBinding, PropExpression};
 use super::build::Build;
@@ -16,13 +13,6 @@ use super::slot::{SlotArgument, Slots};
 use super::structure::{Built, View};
 
 pub type ComponentHandle = Rc<RefCell<Component>>;
-
-#[derive(Clone)]
-pub struct Context {
-    pub registry: Rc<Registry>,
-    pub imports: Vec<Import>,
-    pub stylesheet: Rc<Stylesheet>,
-}
 
 pub struct PropArgument {
     pub name: &'static str,

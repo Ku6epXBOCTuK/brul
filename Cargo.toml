@@ -16,6 +16,7 @@ brul-gui = { workspace = true }
 brul-gpu = { workspace = true }
 brul-macros = { workspace = true }
 brul-reactive = { workspace = true }
+brul-runtime = { workspace = true }
 brul-script = { workspace = true }
 brul-style = { workspace = true }
 brul-syntax = { workspace = true }
@@ -91,6 +92,7 @@ brul-lang-gen = { path = 'crates/brul-lang-gen' }
 brul-lang-schema = { path = 'crates/brul-lang-schema' }
 brul-macros = { path = 'crates/brul-macros' }
 brul-reactive = { path = 'crates/brul-reactive' }
+brul-runtime = { path = 'crates/brul-runtime' }
 brul-script = { path = 'crates/brul-script' }
 brul-style = { path = 'crates/brul-style' }
 brul-style-gen = { path = 'crates/brul-style-gen' }

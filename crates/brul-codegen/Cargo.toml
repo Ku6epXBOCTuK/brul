@@ -8,15 +8,12 @@ brul-capability = { workspace = true }
 brul-case = { workspace = true }
 brul-command = { workspace = true }
 brul-event = { workspace = true }
-brul-gpu = { workspace = true }
 brul-gui = { workspace = true }
-brul-reactive = { workspace = true }
 brul-script = { workspace = true }
 brul-syntax = { workspace = true }
 brul-window-config = { workspace = true }
 brul-widget-schema = { workspace = true }
 thiserror = { workspace = true }
-tracing = { workspace = true }
 syn = { workspace = true }
 
 [build-dependencies]

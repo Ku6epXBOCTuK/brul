@@ -4,16 +4,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use brul_codegen::runtime::{
-    self, Build, CapabilityContext, Clipboard, EventQueue, HookResult, Hooks, accepts_prop,
-};
-#[cfg(test)]
-use brul_codegen::runtime::{BuildParts, Services};
 use brul_gui::{
     DispatchEvent, EventTarget, RawUiEvent, ThemeIndex, TimerOwner, UiEvent, WidgetId, WidgetTree,
 };
 use brul_ident::TimerId;
 use brul_reactive::{EffectScope, ReactiveHandle};
+use brul_runtime as runtime;
+use brul_runtime::{
+    Build, CapabilityContext, Clipboard, EventQueue, HookResult, Hooks, accepts_prop,
+};
+#[cfg(test)]
+use brul_runtime::{BuildParts, Services};
 use brul_window::{TimerCommand, WindowCommand};
 
 #[cfg(test)]

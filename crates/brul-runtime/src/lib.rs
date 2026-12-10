@@ -34,7 +34,7 @@ pub use build::{Build, BuildParts, Services};
 pub use capability::Capability;
 pub use capability_context::CapabilityContext;
 pub use clipboard::Clipboard;
-pub use component::{ComponentHandle, Context, Instance, PropArgument, accepts_prop, instance};
+pub use component::{ComponentHandle, Instance, PropArgument, accepts_prop, instance};
 pub use error::ViewError;
 pub use event::{ComponentEvent, EventQueue, Handler, Pending, PendingEvent};
 pub use event_sink::{EventSink, emit as emit_widget_event};

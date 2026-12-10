@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use brul_codegen::runtime::{Build, Built, ComponentHandle, ViewError};
 use brul_gui::{Texture, Widget};
+use brul_runtime::{Build, Built, ComponentHandle, ViewError};
 use brul_syntax::ast::Position;
 
 use crate::decoder::{DecodeError, Decoder, Frame, Frames, Gif};

@@ -3,11 +3,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use brul_codegen::runtime::{
-    self, CapabilityContext, Clipboard, EventQueue, Services, apply_capability,
-};
 use brul_gui::{EventTarget, WidgetId, WidgetTree};
 use brul_reactive::{EffectScope, ReactiveHandle};
+use brul_runtime as runtime;
+use brul_runtime::{CapabilityContext, Clipboard, EventQueue, Services, apply_capability};
 
 #[cfg(test)]
 use brul_reactive::Reactive;

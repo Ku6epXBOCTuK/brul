@@ -3,15 +3,6 @@ extern crate self as brul;
 mod editor;
 mod render;
 
-pub use brul_codegen::runtime::{
-    Attachment, Binding, BindingTarget, Build, BuildParts, Built, Capability, CapabilityContext,
-    Clipboard, ComponentEvent, ComponentHandle, DEFAULT_SLOT, Dispatch, Element, EventQueue,
-    EventSink, FlagExpression, Handler, HookResult, Hooks, Instance, NumberExpression,
-    PainterGuard, PropArgument, PropBinding, PropExpression, RawEvent, RawEventHook, RawEventSet,
-    RawKind, Rebuilt, RowInfo, RowKey, Services, SharedStates, SlotArgument, Slots, StateId,
-    States, Structure, TextExpression, View, ViewError, apply_capability, emit_widget_event,
-    instance, register_structure, slot,
-};
 pub use brul_gui as gui;
 pub use brul_gui::{
     ClipboardData, DispatchEvent, EditBuffer, EditError, Event, EventKind, EventSet, EventTarget,
@@ -20,6 +11,15 @@ pub use brul_gui::{
 };
 pub use brul_macros::attach;
 pub use brul_reactive::{Effect, EffectScope, Reactive, ReactiveHandle, Signal};
+pub use brul_runtime::{
+    Attachment, Binding, BindingTarget, Build, BuildParts, Built, Capability, CapabilityContext,
+    Clipboard, ComponentEvent, ComponentHandle, DEFAULT_SLOT, Dispatch, Element, EventQueue,
+    EventSink, FlagExpression, Handler, HookResult, Hooks, Instance, NumberExpression,
+    PainterGuard, PropArgument, PropBinding, PropExpression, RawEvent, RawEventHook, RawEventSet,
+    RawKind, Rebuilt, RowInfo, RowKey, Services, SharedStates, SlotArgument, Slots, StateId,
+    States, Structure, TextExpression, View, ViewError, apply_capability, emit_widget_event,
+    instance, register_structure, slot,
+};
 pub use brul_script::{
     Component, Dyn, Error, EventCall, Fields, FunctionName, Host, HostCommand, Items, Object,
     ObjectBuilder, Scope, Script, TimerId, TimerKind, TimerOwner, TimerRequest, Value, VariableId,

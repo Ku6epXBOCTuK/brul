@@ -302,7 +302,7 @@ impl Element<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::{EventQueue, Services};
+    use crate::{EventQueue, Services};
     use brul_gui::{CanvasPainter, CanvasSpec, PaintCommand, PaintCtx, Widget};
 
     struct Probe;

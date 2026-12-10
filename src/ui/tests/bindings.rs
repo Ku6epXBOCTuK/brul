@@ -47,7 +47,7 @@ pub(super) fn prop(
     target: &ComponentHandle,
     name: &'static str,
     ty: PropType,
-    expression: brul_codegen::runtime::PropExpression,
+    expression: brul_runtime::PropExpression,
 ) -> PropBinding {
     PropBinding {
         widget: Widget::text("").id(),
@@ -81,7 +81,7 @@ pub(super) fn a_prop_binding_writes_the_property_of_the_child() {
         &target,
         "accent",
         PropType::String,
-        brul_codegen::runtime::PropExpression::Text(text!("colour")),
+        brul_runtime::PropExpression::Text(text!("colour")),
     ));
     assert_eq!(
         target.borrow().read("accent").expect("read back"),
@@ -98,7 +98,7 @@ pub(super) fn a_prop_binding_skips_a_value_of_the_wrong_type() {
         &target,
         "accent",
         PropType::Bool,
-        brul_codegen::runtime::PropExpression::Text(text!("colour")),
+        brul_runtime::PropExpression::Text(text!("colour")),
     ));
     assert_eq!(
         target.borrow().read("accent").expect("read back"),
@@ -115,7 +115,7 @@ pub(super) fn a_prop_binding_survives_an_unknown_property() {
         &target,
         "missing",
         PropType::String,
-        brul_codegen::runtime::PropExpression::Text(text!("colour")),
+        brul_runtime::PropExpression::Text(text!("colour")),
     ));
     assert!(target.borrow().read("missing").is_err());
 }

@@ -1,5 +1,5 @@
-use brul_codegen::runtime::{Build, Built, ComponentHandle, ViewError};
 use brul_gui::{PlatformViewId, Widget};
+use brul_runtime::{Build, Built, ComponentHandle, ViewError};
 use brul_syntax::ast::Position;
 
 const POSITION: Position = Position { line: 0, column: 0 };

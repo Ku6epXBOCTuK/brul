@@ -7,8 +7,8 @@ edition = "2024"
 workspace = true
 
 [dependencies]
-brul-codegen = { workspace = true }
 brul-gui = { workspace = true }
+brul-runtime = { workspace = true }
 brul-syntax = { workspace = true }
 brul-window = { workspace = true }
 thiserror = { workspace = true }
