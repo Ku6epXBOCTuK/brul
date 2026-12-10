@@ -590,6 +590,7 @@ dependencies = [
  "brul-ident",
  "brul-reactive",
  "brul-window-config",
+ "image",
  "objc2-core-graphics",
  "raw-window-handle",
  "softbuffer",

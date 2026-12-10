@@ -1,9 +1,28 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(debug_assertions)]
+use crate::capture::PixelFormat;
+
 use super::Gpu;
 
 impl Gpu {
+    #[cfg(debug_assertions)]
+    pub(crate) fn arm_capture(&mut self) {
+        self.captured = None;
+        self.capture = true;
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn capture_format(&self) -> PixelFormat {
+        self.capture_format
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn capture_premultiplied(&self) -> bool {
+        self.capture_premultiplied
+    }
+
     pub(crate) fn capture(&mut self) -> Option<Vec<u8>> {
         self.captured.take()
     }

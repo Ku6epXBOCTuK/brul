@@ -17,6 +17,7 @@ pub(crate) struct Timer {
 
 impl Timer {
     pub(super) fn new(
+        now: Instant,
         id: TimerId,
         interval: Duration,
         owner: TimerOwner,
@@ -24,7 +25,7 @@ impl Timer {
         kind: TimerKind,
     ) -> Self {
         Self {
-            next: Instant::now() + interval,
+            next: now + interval,
             interval,
             owner,
             function,
@@ -79,7 +80,10 @@ pub(super) fn earliest(first: Option<Instant>, second: Option<Instant>) -> Optio
     }
 }
 
-pub(super) fn split_initial(commands: Vec<WindowCommand>) -> (Vec<Timer>, Vec<WindowCommand>) {
+pub(super) fn split_initial(
+    commands: Vec<WindowCommand>,
+    now: Instant,
+) -> (Vec<Timer>, Vec<WindowCommand>) {
     let mut timers = Vec::new();
     let mut rest = Vec::new();
     for command in commands {
@@ -91,7 +95,7 @@ pub(super) fn split_initial(commands: Vec<WindowCommand>) -> (Vec<Timer>, Vec<Wi
                 interval,
                 kind,
             }) => {
-                timers.push(Timer::new(id, interval, owner, function, kind));
+                timers.push(Timer::new(now, id, interval, owner, function, kind));
             }
             WindowCommand::Timer(TimerCommand::Cancel { id, owner }) => {
                 cancel(&mut timers, owner, id);
@@ -115,6 +119,7 @@ mod tests {
     #[test]
     fn a_new_timer_waits_for_its_interval() {
         let timer = Timer::new(
+            Instant::now(),
             TimerId::new(1),
             Duration::from_secs(5),
             TimerOwner::new(0),

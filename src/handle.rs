@@ -1,7 +1,7 @@
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use brul_window::{Waker, WindowKey};
+use brul_window::{Waker, WindowCommand, WindowKey};
 
 use crate::{RunError, StateId, Value};
 
@@ -124,6 +124,16 @@ impl Handle {
 
     pub fn set(&self, name: &str, value: impl Into<Value>) {
         self.push(Message::Set(name.to_owned(), value.into()));
+    }
+
+    pub fn capture_state(&self, state: impl Into<String>, after_frames: u32) {
+        self.waker.command(
+            self.window,
+            WindowCommand::CaptureFrame {
+                label: state.into(),
+                after_frames,
+            },
+        );
     }
 
     pub fn call(&self, function: &str) {

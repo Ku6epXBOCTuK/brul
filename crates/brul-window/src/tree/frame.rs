@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use brul_gpu::effect::EffectClock;
 use brul_gui::{Dirty, Size, WidgetTree};
@@ -76,6 +76,10 @@ where
         let Some(window) = self.window.clone() else {
             return Step::Continue;
         };
+        #[cfg(debug_assertions)]
+        if self.exit_pending {
+            return Step::Exit;
+        }
         self.render_pending(&window)
     }
 
@@ -89,8 +93,16 @@ where
 
     pub(super) fn render_frame(&mut self, surface: &dyn Surface) -> Result<(), crate::WindowError> {
         trace!("rendering a frame");
-        let now = Instant::now();
-        let delta = now.saturating_duration_since(self.tick);
+        let (delta, now) = match self.fixed_step {
+            Some(step) => (
+                step,
+                self.base + Duration::from_secs_f32(self.elapsed + step.as_secs_f32()),
+            ),
+            None => {
+                let now = Instant::now();
+                (now.saturating_duration_since(self.tick), now)
+            }
+        };
         self.tick = now;
         self.elapsed += delta.as_secs_f32();
         let clock = EffectClock { time: self.elapsed };
@@ -121,8 +133,23 @@ where
             return Ok(());
         };
         let effects = self.config.effects;
+        #[cfg(debug_assertions)]
+        let capture_due = self
+            .captures
+            .iter()
+            .any(|capture| self.frames + 1 >= capture.at_frame);
+        #[cfg(debug_assertions)]
+        let capture_pending = !self.captures.is_empty();
+        #[cfg(not(debug_assertions))]
+        let capture_pending = false;
 
-        if rebuild || !dirty.is_empty() || animated || !self.presented || crate::perf::measuring() {
+        if rebuild
+            || !dirty.is_empty()
+            || animated
+            || !self.presented
+            || crate::perf::measuring()
+            || capture_pending
+        {
             let mut tree = self.tree.borrow_mut();
             let snapshot = tree.snapshot()?;
             self.platform.sync(snapshot, surface.scale_factor())?;
@@ -136,10 +163,47 @@ where
                 effects: &effects,
                 scale: surface.scale_factor() as f32,
             };
+            #[cfg(debug_assertions)]
+            if capture_due {
+                renderer.arm_capture();
+            }
             let started = Instant::now();
             self.presented = renderer.render(surface, snapshot, engine, &paint, context);
             crate::perf::raster(self.config.settings.backend, started.elapsed());
             self.frames += 1;
+            #[cfg(debug_assertions)]
+            if !self.captures.is_empty() {
+                let mut due = Vec::new();
+                self.captures.retain(|capture| {
+                    if self.frames >= capture.at_frame {
+                        due.push(super::PendingCapture {
+                            label: capture.label.clone(),
+                            at_frame: capture.at_frame,
+                        });
+                        false
+                    } else {
+                        true
+                    }
+                });
+                if !due.is_empty() {
+                    let (width, height) = surface.size();
+                    for capture in due {
+                        let Some(frame) = renderer.capture_frame(width, height) else {
+                            continue;
+                        };
+                        let path = crate::capture::save(
+                            &capture.label,
+                            &mut self.capture_index,
+                            frame,
+                            &self.capture_saved,
+                        )?;
+                        info!(path = %path.display(), label = %capture.label, "screenshot saved");
+                    }
+                }
+                if self.captures.is_empty() {
+                    self.exit_pending = true;
+                }
+            }
             if !self.dumped
                 && self.frames >= 60
                 && let Some(path) = crate::perf::dump_path()

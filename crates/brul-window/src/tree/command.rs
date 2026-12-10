@@ -37,13 +37,45 @@ where
                     interval,
                     kind,
                 }) => {
-                    self.timers
-                        .push(Timer::new(*id, *interval, *owner, function.clone(), *kind));
+                    self.timers.push(Timer::new(
+                        self.now(),
+                        *id,
+                        *interval,
+                        *owner,
+                        function.clone(),
+                        *kind,
+                    ));
                 }
                 WindowCommand::Timer(TimerCommand::Cancel { id, owner }) => {
                     super::cancel(&mut self.timers, *owner, *id);
                 }
                 WindowCommand::AlwaysOnTop(on_top) => surface.set_always_on_top(*on_top),
+                #[cfg(debug_assertions)]
+                WindowCommand::CaptureFrame {
+                    label,
+                    after_frames,
+                } => {
+                    let label: String = label
+                        .chars()
+                        .map(|character| {
+                            if character.is_ascii_alphanumeric()
+                                || character == '-'
+                                || character == '_'
+                            {
+                                character
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect();
+                    self.captures.push(super::PendingCapture {
+                        label,
+                        at_frame: self.frames + *after_frames,
+                    });
+                    self.redraw_pending = true;
+                }
+                #[cfg(not(debug_assertions))]
+                WindowCommand::CaptureFrame { .. } => {}
             }
         }
         Step::Continue

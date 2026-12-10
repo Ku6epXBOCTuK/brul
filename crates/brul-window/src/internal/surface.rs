@@ -17,6 +17,8 @@ use winit::dpi::{PhysicalPosition, Position};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowLevel};
 
+#[cfg(debug_assertions)]
+use crate::capture::PixelFormat;
 use crate::gpu::{Gpu, GpuDevice};
 use crate::software::SoftwareRenderer;
 use crate::window::{Backend, WindowError};
@@ -216,6 +218,13 @@ impl Renderer {
         }
     }
 
+    #[cfg(debug_assertions)]
+    pub(crate) fn arm_capture(&mut self) {
+        if let Self::Gpu(gpu) = self {
+            gpu.arm_capture();
+        }
+    }
+
     pub(crate) fn capture(&mut self) -> Option<Vec<u8>> {
         match self {
             Self::Gpu(gpu) => gpu.capture(),
@@ -223,6 +232,26 @@ impl Renderer {
             #[cfg(test)]
             Self::Test(renderer) => renderer.capture(),
         }
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn capture_frame(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> Option<crate::capture::CapturedFrame> {
+        let pixels = self.capture()?;
+        let (format, premultiplied) = match self {
+            Self::Gpu(gpu) => (gpu.capture_format(), gpu.capture_premultiplied()),
+            _ => (PixelFormat::Rgba8, true),
+        };
+        Some(crate::capture::CapturedFrame {
+            pixels,
+            width,
+            height,
+            format,
+            premultiplied,
+        })
     }
 }
 

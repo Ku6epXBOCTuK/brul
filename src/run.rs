@@ -32,6 +32,16 @@ pub(crate) trait CommandSink {
     fn send(&self, command: ScopedCommand);
 }
 
+#[cfg(debug_assertions)]
+#[derive(Debug)]
+struct StateCapture {
+    name: String,
+    value: Value,
+    frames: u32,
+    previous: Value,
+    fired: bool,
+}
+
 impl CommandSink for Waker {
     fn send(&self, command: ScopedCommand) {
         Waker::command(self, command.window, command.command);
@@ -237,8 +247,40 @@ pub fn run_generated_with_platform<T: Theme>(
         "starting"
     );
 
+    #[cfg(debug_assertions)]
+    let plan = crate::capture::CapturePlan::from_args(std::env::args().skip(1))
+        .map_err(|error| RunError::Capture(error.to_string()))?;
+    #[cfg(debug_assertions)]
+    if !plan.states.is_empty() {
+        brul_window::configure_capture(true, Arc::clone(&plan.saved));
+    }
+
     let reactive = Reactive::new();
     let component = generated_component(names, script, seeds, reactive.handle())?;
+    #[cfg(debug_assertions)]
+    if plan.list {
+        for name in component.borrow().names() {
+            println!("{name}");
+        }
+        return Ok(());
+    }
+    #[cfg(debug_assertions)]
+    let state_captures = plan
+        .states
+        .iter()
+        .map(|trigger| {
+            let previous = component.borrow().read(&trigger.name).map_err(|error| {
+                RunError::Capture(format!("unknown state {}: {error}", trigger.name))
+            })?;
+            Ok(StateCapture {
+                name: trigger.name.clone(),
+                value: trigger.value.clone(),
+                frames: trigger.frames,
+                previous,
+                fired: false,
+            })
+        })
+        .collect::<Result<Vec<_>, RunError>>()?;
     let keys = windows
         .iter()
         .enumerate()
@@ -257,6 +299,10 @@ pub fn run_generated_with_platform<T: Theme>(
         windows, reactive, component, commands, state, pending, None,
     )));
     runtime.borrow_mut().platform = factory;
+    #[cfg(debug_assertions)]
+    {
+        runtime.borrow_mut().state_captures = state_captures;
+    }
 
     let creator = Rc::clone(&runtime);
     let handler = Rc::clone(&runtime);
@@ -265,7 +311,17 @@ pub fn run_generated_with_platform<T: Theme>(
     let attaching = Rc::clone(&runtime);
     let queue = Arc::new(Mutex::new(Vec::new()));
     let waking_queue = Arc::clone(&queue);
-    run_windows(
+    #[cfg(debug_assertions)]
+    for (name, value) in &plan.assignments {
+        queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(ScopedMessage {
+                window: WindowKey(0),
+                message: Message::Set(name.clone(), value.clone()),
+            });
+    }
+    let result = run_windows(
         WindowKey(0),
         move |key, scheme| creator.borrow_mut().create(key, scheme),
         move |key, events| handler.borrow_mut().dispatch(key, events),
@@ -280,7 +336,17 @@ pub fn run_generated_with_platform<T: Theme>(
             let messages = take(&waking_queue);
             waking.borrow_mut().frame(messages)
         },
-    )
+    );
+    #[cfg(debug_assertions)]
+    for path in plan
+        .saved
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+    {
+        println!("saved: {}", path.display());
+    }
+    result
 }
 
 pub(crate) fn generated_component(
@@ -345,6 +411,8 @@ struct Runtime<T: Theme> {
     sink: Option<Box<dyn CommandSink>>,
     handle: Option<Handle>,
     platform: Arc<dyn PlatformBackendFactory>,
+    #[cfg(debug_assertions)]
+    state_captures: Vec<StateCapture>,
 }
 
 impl<T: Theme> Runtime<T> {
@@ -368,6 +436,8 @@ impl<T: Theme> Runtime<T> {
             sink,
             handle: None,
             platform: Arc::new(NoopPlatformBackendFactory),
+            #[cfg(debug_assertions)]
+            state_captures: Vec::new(),
         }
     }
 
@@ -382,7 +452,39 @@ impl<T: Theme> Runtime<T> {
         self.apply(messages)?;
         self.reactive.flush();
         self.settle_all()?;
+        #[cfg(debug_assertions)]
+        self.check_state_captures();
         Ok(())
+    }
+
+    #[cfg(debug_assertions)]
+    fn check_state_captures(&mut self) {
+        for capture in &mut self.state_captures {
+            if capture.fired {
+                continue;
+            }
+            let current = self
+                .component
+                .borrow()
+                .read(&capture.name)
+                .unwrap_or(Value::Null);
+            if current == capture.previous {
+                continue;
+            }
+            capture.previous = current.clone();
+            if current == capture.value {
+                capture.fired = true;
+                if let Some(sink) = &self.sink {
+                    sink.send(ScopedCommand {
+                        window: WindowKey(0),
+                        command: WindowCommand::CaptureFrame {
+                            label: capture.name.clone(),
+                            after_frames: capture.frames,
+                        },
+                    });
+                }
+            }
+        }
     }
 
     fn apply_theme(&mut self, theme: T) -> Result<(), RunError> {
@@ -534,6 +636,8 @@ impl<T: Theme> Runtime<T> {
         for ui in self.uis.values_mut() {
             ui.settle()?;
         }
+        #[cfg(debug_assertions)]
+        self.check_state_captures();
         self.apply_requests()?;
         commands.extend(std::mem::take(&mut *self.commands.borrow_mut()));
         tracing::debug!(%key, ?commands, "window commands");

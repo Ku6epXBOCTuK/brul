@@ -292,6 +292,26 @@ where
         if !self.run_steps(event_loop, |app| app.frame_pending()) {
             return;
         }
+        #[cfg(debug_assertions)]
+        {
+            let mut steps = 0_u32;
+            while self.windows.iter().any(|(_, app)| app.captures_active()) {
+                if steps >= 10_000 {
+                    self.set_error(
+                        WindowError::Capture("capture deadline is too far".to_owned()).into(),
+                    );
+                    event_loop.exit();
+                    return;
+                }
+                steps += 1;
+                if !self.run_steps(event_loop, |app| app.pump(now)) {
+                    return;
+                }
+                if !self.run_steps(event_loop, |app| app.frame_pending()) {
+                    return;
+                }
+            }
+        }
         let deadline = self
             .windows
             .iter()

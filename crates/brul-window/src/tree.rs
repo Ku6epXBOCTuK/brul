@@ -1,6 +1,10 @@
 use std::cell::{Cell, RefCell};
+#[cfg(debug_assertions)]
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+#[cfg(debug_assertions)]
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use brul_gui::{CaretArea, Cursor, DispatchEvent, Size, TextEngine, WidgetTree};
@@ -9,6 +13,8 @@ use tracing::{error, info};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
+#[cfg(debug_assertions)]
+use winit::event_loop::ControlFlow;
 use winit::window::{Window, WindowId};
 
 use crate::input::system_scheme;
@@ -46,6 +52,12 @@ pub(crate) enum Step {
     Exit,
 }
 
+#[cfg(debug_assertions)]
+pub(crate) struct PendingCapture {
+    pub(super) label: String,
+    pub(super) at_frame: u32,
+}
+
 pub(crate) struct TreeApp<E = WindowError> {
     config: WindowConfig,
     tree: Rc<RefCell<WidgetTree>>,
@@ -77,6 +89,16 @@ pub(crate) struct TreeApp<E = WindowError> {
     presented: bool,
     dumped: bool,
     frames: u32,
+    fixed_step: Option<Duration>,
+    base: Instant,
+    #[cfg(debug_assertions)]
+    capture_saved: Arc<Mutex<Vec<PathBuf>>>,
+    #[cfg(debug_assertions)]
+    captures: Vec<PendingCapture>,
+    #[cfg(debug_assertions)]
+    capture_index: usize,
+    #[cfg(debug_assertions)]
+    exit_pending: bool,
 }
 
 impl<E> ApplicationHandler for TreeApp<E>
@@ -106,6 +128,11 @@ where
             let step = self.frame_pending();
             self.finish(event_loop, step);
         }
+        #[cfg(debug_assertions)]
+        if self.captures_active() {
+            event_loop.set_control_flow(ControlFlow::Poll);
+            return;
+        }
         event_loop.set_control_flow(wakeup_at(self.deadline().or_else(crate::perf::next_frame)));
     }
 }
@@ -129,6 +156,18 @@ where
         Some(spec) => (Some(spec.factory), spec.messages),
         None => (None, Arc::new(|_, _| {})),
     };
+    #[cfg(debug_assertions)]
+    let capture = crate::capture::config().cloned();
+    #[cfg(debug_assertions)]
+    let fixed_step = capture
+        .as_ref()
+        .filter(|config| config.logical)
+        .map(|_| Duration::from_millis(100));
+    #[cfg(not(debug_assertions))]
+    let fixed_step = None;
+    let base = Instant::now();
+    #[cfg(debug_assertions)]
+    let capture_saved = capture.map(|config| config.saved).unwrap_or_default();
     let mut app = TreeApp {
         config,
         tree,
@@ -159,8 +198,18 @@ where
         presented: false,
         dumped: false,
         frames: 0,
+        fixed_step,
+        base,
+        #[cfg(debug_assertions)]
+        capture_saved,
+        #[cfg(debug_assertions)]
+        captures: Vec::new(),
+        #[cfg(debug_assertions)]
+        capture_index: 0,
+        #[cfg(debug_assertions)]
+        exit_pending: false,
     };
-    let (timers, initial) = timer::split_initial(initial);
+    let (timers, initial) = timer::split_initial(initial, app.now());
     app.timers = timers;
     app.initial = initial;
     app
@@ -173,6 +222,13 @@ where
     pub(crate) fn with_renderer_context(mut self, context: RendererContext) -> Self {
         self.renderer_context = context;
         self
+    }
+
+    pub(crate) fn now(&self) -> Instant {
+        match self.fixed_step {
+            Some(_) => self.base + Duration::from_secs_f32(self.elapsed),
+            None => Instant::now(),
+        }
     }
 
     pub(crate) fn open(
@@ -248,6 +304,15 @@ where
     }
 
     pub(crate) fn pump(&mut self, now: Instant) -> Step {
+        let now = if self.fixed_step.is_some() {
+            self.now()
+        } else {
+            now
+        };
+        #[cfg(debug_assertions)]
+        if !self.captures.is_empty() && self.fixed_step.is_some() {
+            self.redraw_pending = true;
+        }
         if self.tree.borrow().snapshot_dirty() {
             self.redraw_pending = true;
         }
@@ -269,6 +334,11 @@ where
 
     pub(crate) fn redraw(&mut self) {
         self.redraw_pending = true;
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn captures_active(&self) -> bool {
+        self.fixed_step.is_some() && !self.captures.is_empty()
     }
 
     pub(crate) fn deadline(&self) -> Option<Instant> {

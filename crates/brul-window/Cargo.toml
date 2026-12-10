@@ -12,6 +12,7 @@ brul-ident = { workspace = true }
 brul-gui = { workspace = true }
 brul-reactive = { workspace = true }
 brul-window-config = { workspace = true }
+image = { workspace = true, features = ["png"] }
 raw-window-handle = { workspace = true }
 tracing = { workspace = true }
 wgpu = { workspace = true }

@@ -13,7 +13,7 @@ the runtime contract reference for the generated weather counterpart.
 - `register_structure` as a handwritten `if` that rebuilds the active page.
 - `Handler::new` with `EventKind::Click` for the five rail views.
 - Inline SVG weather icons rasterized through `Image`.
-- `brul::effect!` with a WGSL shader for the sky, land and rain layers.
+- A shader that draws the background behind the interface.
 - A fixed offline forecast that mirrors the sample data of the reference app.
 
 The five pages are now, 10-day forecast, rain radar stub, temperature chart and
@@ -25,17 +25,8 @@ settings. Network access, live map tiles and place search are out of scope.
 cargo run -p manual_weather
 ```
 
-The sky shader is a GPU effect, so this example uses the GPU backend by default.
-The software backend still shows the layout and omits the shader.
-
-On the GPU backend the sky effect runs as a backdrop before the widgets and is
-opaque. `fixtures/weather.png` is a captured GPU frame that shows the sky behind
-the interface. To regenerate it:
-
-```powershell
-cargo build -p manual_weather
-powershell -ExecutionPolicy Bypass -File examples/manual_weather/scripts/capture.ps1
-```
+The application draws an opaque background behind the widgets with a shader.
+`fixtures/weather.png` is a captured frame of the app.
 
 ## Test
 
@@ -44,4 +35,4 @@ cargo test -p manual_weather
 ```
 
 The headless tests check shader compilation, effect uniforms, page rebuild and
-rail/content geometry. The GPU sky is in `fixtures/weather.png`.
+rail/content geometry. A captured frame is in `fixtures/weather.png`.

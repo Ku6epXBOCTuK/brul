@@ -248,6 +248,56 @@ fn a_handle_call_passes_arguments() {
     );
 }
 
+#[cfg(debug_assertions)]
+#[test]
+pub(super) fn a_state_change_arms_a_capture() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let seeds = [("name", Value::from(""))];
+    let component = generated_component(NAMES, None, &seeds, graph).expect("component");
+    let previous = component.borrow().read("name").expect("read");
+    let defs = vec![WindowDef {
+        name: "Only",
+        config: WindowConfig::default(),
+        view: empty_view,
+        setup: |_| {},
+    }];
+    let mut runtime = Runtime::new(
+        defs,
+        reactive,
+        component,
+        Rc::new(RefCell::new(Vec::new())),
+        ThemeChannel::new(None),
+        Vec::new(),
+        None,
+    );
+    let commands = Rc::new(RefCell::new(Vec::new()));
+    runtime.sink = Some(Box::new(Recorder(Rc::clone(&commands))));
+    runtime.state_captures = vec![StateCapture {
+        name: "name".to_owned(),
+        value: Value::from("live"),
+        frames: 2,
+        previous,
+        fired: false,
+    }];
+
+    runtime
+        .frame(vec![scoped(Message::Set(
+            "name".to_owned(),
+            Value::from("live"),
+        ))])
+        .expect("frame");
+    runtime.frame(Vec::new()).expect("next frame");
+
+    let sent = commands.borrow();
+    assert_eq!(sent.len(), 1);
+    assert!(matches!(
+        &sent[0].command,
+        WindowCommand::CaptureFrame { label, after_frames }
+            if label == "name" && *after_frames == 2
+    ));
+}
+
 struct Recorder(Rc<RefCell<Vec<ScopedCommand>>>);
 
 impl CommandSink for Recorder {

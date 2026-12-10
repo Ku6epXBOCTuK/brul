@@ -8,6 +8,8 @@ use std::collections::HashMap;
 
 use brul_gui::Color;
 
+#[cfg(debug_assertions)]
+use crate::capture::PixelFormat;
 use crate::gpu_frame::FrameCache;
 
 use effects::{EffectPipeline, EffectUploadCache};
@@ -55,6 +57,10 @@ pub(crate) struct Gpu {
     effect_history: [wgpu::Texture; 2],
     effect_history_views: [wgpu::TextureView; 2],
     effect_history_write: usize,
+    #[cfg(debug_assertions)]
+    capture_format: PixelFormat,
+    #[cfg(debug_assertions)]
+    capture_premultiplied: bool,
     capture: bool,
     captured: Option<Vec<u8>>,
 }

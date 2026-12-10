@@ -4,6 +4,8 @@ extern crate self as brul;
 
 pub mod builtins;
 pub mod canvas;
+#[cfg(debug_assertions)]
+mod capture;
 #[cfg(test)]
 mod display_tests;
 mod each;

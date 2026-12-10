@@ -28,4 +28,7 @@ pub enum RunError {
     Io(#[from] std::io::Error),
     #[error("the event loop exited before the operation was applied")]
     WorkerGone,
+    #[cfg(debug_assertions)]
+    #[error("screenshot request: {0}")]
+    Capture(String),
 }

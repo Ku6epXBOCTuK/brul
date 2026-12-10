@@ -7,6 +7,8 @@ use std::time::Instant;
 use brul_gpu::effect::{EFFECT_FRAME_SIZE, EFFECT_INSTANCE_SIZE};
 use brul_gui::Color;
 
+#[cfg(debug_assertions)]
+use crate::capture::PixelFormat;
 use crate::gpu_frame::FrameCache;
 use crate::window::WindowError;
 
@@ -132,6 +134,15 @@ impl Gpu {
         if wants_capture && !surface_copy {
             tracing::warn!("surface cannot be read back, frame dump is disabled");
         }
+        #[cfg(debug_assertions)]
+        let capture_format = match config.format {
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => {
+                PixelFormat::Bgra8
+            }
+            _ => PixelFormat::Rgba8,
+        };
+        #[cfg(debug_assertions)]
+        let capture_premultiplied = config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied;
         let effects_enabled = surface_copy;
         if !effects_enabled {
             tracing::warn!("surface cannot be copied, GPU effects are disabled");
@@ -143,9 +154,6 @@ impl Gpu {
         let started = Instant::now();
         surface.configure(device, &config);
         crate::perf::gpu_window(started.elapsed().as_secs_f64() * 1000.0);
-        if capture {
-            tracing::info!("brul capture: surface format {:?}", config.format);
-        }
 
         let nearest_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("brul-nearest-sampler"),
@@ -443,6 +451,10 @@ impl Gpu {
             effect_history: effect_targets.history,
             effect_history_views: effect_targets.history_views,
             effect_history_write: 0,
+            #[cfg(debug_assertions)]
+            capture_format,
+            #[cfg(debug_assertions)]
+            capture_premultiplied,
             capture,
             captured: None,
         })

@@ -164,6 +164,8 @@ pub enum WindowError {
     Platform(#[from] PlatformError),
     #[error("widgets: {0}")]
     Widgets(#[from] brul_gui::WidgetError),
+    #[error("screenshot: {0}")]
+    Capture(String),
 }
 
 impl From<WindowConfigError> for WindowError {
@@ -224,6 +226,7 @@ pub enum TimerCommand {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WindowCommand {
     Close,
     Open(WindowKey),
@@ -233,6 +236,7 @@ pub enum WindowCommand {
     Focus,
     Timer(TimerCommand),
     AlwaysOnTop(bool),
+    CaptureFrame { label: String, after_frames: u32 },
 }
 
 pub fn run_tree(
