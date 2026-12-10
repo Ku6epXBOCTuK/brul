@@ -1,4 +1,4 @@
-use brul::Value;
+use brul::{Backend, Value};
 
 mod generated;
 
@@ -19,6 +19,7 @@ fn main() -> brul::ExampleExit {
         generated::script(),
         generated::names(),
     )
+    .backend(Backend::Gpu)
     .seeds(&[("phase", Value::Number(0.0))])
     .run()
 }

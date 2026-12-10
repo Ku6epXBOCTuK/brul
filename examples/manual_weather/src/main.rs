@@ -98,6 +98,7 @@ mod tests {
     #[test]
     fn the_default_backend_renders_the_sky() {
         assert_eq!(window().config.settings.backend, brul::Backend::Gpu);
+        assert!(window().config.requires_gpu());
     }
 
     #[test]

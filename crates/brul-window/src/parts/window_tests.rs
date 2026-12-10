@@ -1,7 +1,19 @@
 use std::sync::Arc;
 
-use super::{Backend, PlatformError, WindowConfig, WindowError, WindowKey, WindowSettings};
+use super::{
+    Backend, GpuRequired, PlatformError, WindowConfig, WindowError, WindowKey, WindowSettings,
+};
+use brul_gpu::effect::{EffectDef, EffectPhase, Effects};
 use brul_window_config::{Background, WindowPosition};
+
+const EFFECT: EffectDef = EffectDef {
+    name: "test",
+    shader: "",
+    animated: false,
+    phase: EffectPhase::Overlay,
+    slots: 0,
+    fields: &[],
+};
 
 #[test]
 fn default_config_is_valid() {
@@ -11,6 +23,45 @@ fn default_config_is_valid() {
 #[test]
 fn the_default_backend_starts_without_a_gpu() {
     assert_eq!(WindowConfig::default().settings.backend, Backend::Software);
+}
+
+#[test]
+fn a_window_with_effects_requires_gpu() {
+    let config = WindowConfig {
+        settings: WindowSettings {
+            backend: Backend::Gpu,
+            ..WindowSettings::default()
+        },
+        ..WindowConfig::default()
+    }
+    .with_effects(Effects::new(&[EFFECT]));
+
+    assert!(config.requires_gpu());
+    assert_eq!(config.resolve_backend(None), Ok(Backend::Gpu));
+    assert_eq!(config.resolve_backend(Some(Backend::Gpu)), Ok(Backend::Gpu));
+    assert_eq!(
+        config.resolve_backend(Some(Backend::Software)),
+        Err(GpuRequired)
+    );
+    assert!(config.validate().is_ok());
+}
+
+#[test]
+fn effects_reject_the_software_backend() {
+    let config = WindowConfig::default().with_effects(Effects::new(&[EFFECT]));
+    assert!(matches!(
+        config.validate(),
+        Err(WindowError::GpuRequired(_))
+    ));
+}
+
+#[test]
+fn a_window_without_effects_accepts_either_backend() {
+    let config = WindowConfig::default();
+    assert!(!config.requires_gpu());
+    assert_eq!(config.resolve_backend(None), Ok(Backend::Software));
+    assert_eq!(config.resolve_backend(Some(Backend::Gpu)), Ok(Backend::Gpu));
+    assert!(config.validate().is_ok());
 }
 
 #[test]

@@ -28,7 +28,7 @@ use winit::window::{Window, WindowAttributes, WindowId};
 use brul_gpu::effect::Effects;
 use brul_gui::{Color, DispatchEvent, Image, WidgetTree};
 use brul_ident::{FunctionName, TimerId, TimerKind, TimerOwner};
-use brul_window_config::{WindowConfigError, WindowSettings};
+use brul_window_config::{GpuRequired, WindowConfigError, WindowSettings};
 
 pub(crate) use brul_window_config::Backend;
 
@@ -61,8 +61,22 @@ impl WindowConfig {
         self.settings.background.color().into()
     }
 
+    pub fn requires_gpu(&self) -> bool {
+        !self.effects.definitions().is_empty()
+    }
+
+    pub fn resolve_backend(&self, requested: Option<Backend>) -> Result<Backend, GpuRequired> {
+        let backend = requested.unwrap_or(self.settings.backend);
+        if self.requires_gpu() && backend == Backend::Software {
+            return Err(GpuRequired);
+        }
+        Ok(backend)
+    }
+
     pub fn validate(&self) -> Result<(), WindowError> {
-        self.settings.validate().map_err(WindowError::from)
+        self.settings.validate().map_err(WindowError::from)?;
+        self.resolve_backend(None)?;
+        Ok(())
     }
 }
 
@@ -138,6 +152,8 @@ pub enum WindowError {
     HeaderTooTall,
     #[error("window position must be finite")]
     InvalidPosition,
+    #[error(transparent)]
+    GpuRequired(#[from] GpuRequired),
     #[error("no suitable surface configuration")]
     NoSurfaceConfig,
     #[error("window has no content")]

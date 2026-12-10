@@ -27,13 +27,12 @@ function Get-Median([double[]]$Values) {
 }
 
 foreach ($backend in @('software', 'gpu')) {
-    $env:BRUL_EXAMPLE_BACKEND = $backend
     $samples = @()
 
     for ($run = 0; $run -lt $Runs; $run++) {
         Remove-Item $log -ErrorAction SilentlyContinue
         $timer = [System.Diagnostics.Stopwatch]::StartNew()
-        $process = Start-Process -FilePath $Binary -PassThru
+        $process = Start-Process -FilePath $Binary -ArgumentList @('--backend', $backend) -PassThru
         $line = $null
 
         while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds -and -not $process.HasExited) {

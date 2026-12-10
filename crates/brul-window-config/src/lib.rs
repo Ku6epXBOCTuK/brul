@@ -36,6 +36,10 @@ pub enum Backend {
 #[error("unknown backend: {0}")]
 pub struct UnknownBackend(pub String);
 
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("shader effects require the gpu backend")]
+pub struct GpuRequired;
+
 fn unknown_backend(value: &str) -> UnknownBackend {
     UnknownBackend(value.to_owned())
 }

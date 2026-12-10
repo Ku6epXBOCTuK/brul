@@ -25,8 +25,10 @@ settings. Network access, live map tiles and place search are out of scope.
 cargo run -p manual_weather
 ```
 
-The application draws an opaque background behind the widgets with a shader.
-`fixtures/weather.png` is a captured frame of the app.
+The application draws an opaque background behind the widgets with a shader. The
+window declares the GPU backend in code: `--backend software` fails with an
+error instead of drawing an empty background. `fixtures/weather.png` is a
+captured frame of the app.
 
 ## Test
 

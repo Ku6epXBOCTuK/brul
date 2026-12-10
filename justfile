@@ -23,18 +23,13 @@ update-brul:
 transparent: transparent-software
 
 transparent-software:
-    $env:BRUL_EXAMPLE_BACKEND = 'software'; cargo run -p transparency
+    cargo run -p transparency -- --backend software
 
 transparent-gpu:
-    $env:BRUL_EXAMPLE_BACKEND = 'gpu'; cargo run -p transparency
+    cargo run -p transparency -- --backend gpu
 
-aurora: aurora-gpu
-
-aurora-software:
-    $env:BRUL_EXAMPLE_BACKEND = 'software'; cargo run -p aurora
-
-aurora-gpu:
-    $env:BRUL_EXAMPLE_BACKEND = 'gpu'; cargo run -p aurora
+aurora:
+    cargo run -p aurora
 
 webview:
     cargo run -p webview

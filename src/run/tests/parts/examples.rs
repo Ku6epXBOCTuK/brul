@@ -1,18 +1,29 @@
 use super::*;
 
+use crate::effect::{EffectDef, EffectPhase, Effects};
+
+const EFFECT: EffectDef = EffectDef {
+    name: "test",
+    shader: "",
+    animated: false,
+    phase: EffectPhase::Overlay,
+    slots: 0,
+    fields: &[],
+};
+
 #[test]
-fn a_missing_env_value_keeps_the_default_backend() {
+fn a_missing_flag_keeps_the_declared_backend() {
     assert_eq!(
-        backend_override(Err(VarError::NotPresent)).expect("env"),
+        backend_flag(["--capture", "state: view"]).expect("args"),
         None
     );
 }
 
 #[test]
-fn a_named_backend_reaches_every_window() {
-    let backend = backend_override(Ok("gpu".to_owned())).expect("backend");
+fn a_flag_reaches_every_window_without_effects() {
+    let backend = backend_flag(["--backend", "gpu"]).expect("flag");
     let mut windows = defs();
-    apply_backend(&mut windows, backend);
+    apply_backend(&mut windows, backend).expect("apply");
     assert!(
         windows
             .iter()
@@ -23,7 +34,7 @@ fn a_named_backend_reaches_every_window() {
 #[test]
 fn no_backend_leaves_the_windows_as_they_are() {
     let mut windows = defs();
-    apply_backend(&mut windows, None);
+    apply_backend(&mut windows, None).expect("apply");
     assert!(
         windows
             .iter()
@@ -33,10 +44,27 @@ fn no_backend_leaves_the_windows_as_they_are() {
 
 #[test]
 fn an_unknown_backend_name_is_an_error() {
-    assert!(backend_override(Ok("bogus".to_owned())).is_err());
+    assert!(backend_flag(["--backend", "bogus"]).is_err());
 }
 
 #[test]
-fn a_non_unicode_env_value_is_an_error() {
-    assert!(backend_override(Err(VarError::NotUnicode("bogus".into()))).is_err());
+fn a_flag_without_a_value_is_an_error() {
+    assert!(backend_flag(["--backend"]).is_err());
+}
+
+#[test]
+fn effects_reject_the_software_flag() {
+    let mut windows = defs();
+    for window in &mut windows {
+        window.config.effects = Effects::new(&[EFFECT]);
+    }
+    let error = apply_backend(&mut windows, Some(Backend::Software)).expect_err("conflict");
+    assert!(matches!(
+        error,
+        RunError::BackendConflict {
+            requested: Backend::Software,
+            ..
+        }
+    ));
+    assert!(error.to_string().contains("--backend gpu"));
 }

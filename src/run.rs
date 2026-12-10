@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::env::VarError;
 use std::process::{ExitCode, Termination};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -54,8 +53,6 @@ pub struct WindowDef<T: Theme> {
     pub view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
     pub setup: fn(&mut WidgetTree),
 }
-
-const EXAMPLE_BACKEND_ENV: &str = "BRUL_EXAMPLE_BACKEND";
 
 /// Runs windows from a module generated out of `.brul`.
 pub fn run_generated<T: Theme>(
@@ -131,6 +128,7 @@ pub struct Example<T: Theme> {
     seeds: Vec<(&'static str, Value)>,
     host: ExampleHost,
     platform: Option<PlatformRunOptions>,
+    backend: Option<Backend>,
 }
 
 impl<T: Theme> Example<T> {
@@ -147,6 +145,7 @@ impl<T: Theme> Example<T> {
             seeds: Vec::new(),
             host: ExampleHost::none(),
             platform: None,
+            backend: None,
         }
     }
 
@@ -165,6 +164,11 @@ impl<T: Theme> Example<T> {
         self
     }
 
+    pub fn backend(mut self, backend: Backend) -> Self {
+        self.backend = Some(backend);
+        self
+    }
+
     pub fn platform(mut self, options: PlatformRunOptions) -> Self {
         self.platform = Some(options);
         self
@@ -178,9 +182,9 @@ impl<T: Theme> Example<T> {
     }
 
     fn try_run(self) -> Result<(), RunError> {
-        let backend = backend_override(std::env::var(EXAMPLE_BACKEND_ENV))?;
+        let requested = backend_flag(std::env::args().skip(1))?.or(self.backend);
         let mut windows = self.windows;
-        apply_backend(&mut windows, backend);
+        apply_backend(&mut windows, requested)?;
         run_generated_with_platform(
             windows,
             self.script,
@@ -210,20 +214,37 @@ impl Termination for ExampleExit {
     }
 }
 
-fn backend_override(value: Result<String, VarError>) -> Result<Option<Backend>, RunError> {
-    match value {
-        Ok(value) => Ok(Some(value.parse::<Backend>()?)),
-        Err(VarError::NotPresent) => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn apply_backend<T: Theme>(windows: &mut [WindowDef<T>], backend: Option<Backend>) {
-    if let Some(backend) = backend {
-        for window in windows {
-            window.config.settings.backend = backend;
+fn backend_flag<I, S>(args: I) -> Result<Option<Backend>, RunError>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut args = args.into_iter();
+    while let Some(argument) = args.next() {
+        if argument.as_ref() == "--backend" {
+            let value = args.next().ok_or(RunError::BackendArgument)?;
+            return Ok(Some(value.as_ref().parse::<Backend>()?));
         }
     }
+    Ok(None)
+}
+
+fn apply_backend<T: Theme>(
+    windows: &mut [WindowDef<T>],
+    requested: Option<Backend>,
+) -> Result<(), RunError> {
+    for window in windows {
+        let chosen =
+            window
+                .config
+                .resolve_backend(requested)
+                .map_err(|_| RunError::BackendConflict {
+                    window: window.name,
+                    requested: requested.unwrap_or(window.config.settings.backend),
+                })?;
+        window.config.settings.backend = chosen;
+    }
+    Ok(())
 }
 
 /// Like [`run_generated_with`], but installs a backend for platform views.

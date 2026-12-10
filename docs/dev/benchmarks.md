@@ -181,8 +181,9 @@ request 1.7 MiB instead of 6.5 MB.
 
 ## 2026-11-18, example start on two backends (BRUL-530)
 
-One `hello` binary switches backends through `BRUL_EXAMPLE_BACKEND`, which is
-`software` or `gpu`. It writes to `WindowConfig.backend` before `run_generated`.
+One `hello` binary switches backends through the `--backend` flag, which is
+`software` or `gpu`. The launcher writes the choice to
+`WindowConfig.settings.backend` before `run_generated_with_platform`.
 
 `docs/dev/scripts/measure-startup.ps1` makes the measurement: build with
 `cargo build --release -p hello`, run five times per backend, delete the log
@@ -207,9 +208,9 @@ The software path does not search for an adapter and does not create a GPU
 context. It reaches the first frame about 9 times faster.
 
 The numbers come from one machine. They do not transfer to another. An elevated
-process does not inherit the caller's environment. Set `BRUL_STARTUP_LOG` and
-`BRUL_EXAMPLE_BACKEND` in the user profile. Frame equality between the two paths
-was not checked. Only time to first frame was compared.
+process does not inherit the caller's environment. Set `BRUL_STARTUP_LOG` in the
+user profile and pass the backend as a command-line argument. Frame equality
+between the two paths was not checked. Only time to first frame was compared.
 
 ## 2026-11-18, GPU frame against CPU frame (BRUL-537, BRUL-546)
 

@@ -40,7 +40,9 @@ mod window;
 #[path = "internal/windows.rs"]
 mod windows;
 
-pub use brul_window_config::{Backend, Background, UnknownBackend, WindowPosition, WindowSettings};
+pub use brul_window_config::{
+    Backend, Background, GpuRequired, UnknownBackend, WindowPosition, WindowSettings,
+};
 #[cfg(debug_assertions)]
 pub use capture::configure_capture;
 pub use platform::{

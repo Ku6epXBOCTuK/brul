@@ -1,6 +1,4 @@
-use std::env::VarError;
-
-use brul_window::{UnknownBackend, WindowError, WindowKey};
+use brul_window::{Backend, UnknownBackend, WindowError, WindowKey};
 
 use crate::{StateId, ViewError};
 
@@ -21,9 +19,16 @@ pub enum RunError {
     #[error("widget {0:?} is unknown")]
     UnknownWidget(StateId),
     #[error(transparent)]
-    Env(#[from] VarError),
-    #[error(transparent)]
     Backend(#[from] UnknownBackend),
+    #[error("expected a backend after --backend")]
+    BackendArgument,
+    #[error(
+        "window {window}: {requested} backend was selected, but shader effects require gpu; declare Backend::Gpu or run with --backend gpu"
+    )]
+    BackendConflict {
+        window: &'static str,
+        requested: Backend,
+    },
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error("the event loop exited before the operation was applied")]

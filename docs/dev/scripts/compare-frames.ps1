@@ -35,12 +35,11 @@ foreach ($backend in @('software', 'gpu')) {
     $log = Join-Path $out "$backend.log"
     $dump = Join-Path $out "$backend.raw"
     Remove-Item $log, $dump -ErrorAction SilentlyContinue
-    $env:BRUL_EXAMPLE_BACKEND = $backend
     $env:BRUL_STARTUP_LOG = '1'
     $env:BRUL_LOG_FILE = $log
     $env:BRUL_FRAME_DUMP = $dump
 
-    $process = Start-Process -FilePath $Binary -PassThru
+    $process = Start-Process -FilePath $Binary -ArgumentList @('--backend', $backend) -PassThru
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds -and -not $process.HasExited) {
         $written = Test-Path $dump
