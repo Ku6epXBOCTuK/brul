@@ -1,5 +1,0 @@
-<markup>
-window Demo (title: "demo", centered: true) {
-    Container { }
-}
-</markup>

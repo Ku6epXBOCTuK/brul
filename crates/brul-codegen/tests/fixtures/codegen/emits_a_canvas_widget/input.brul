@@ -1,9 +1,0 @@
-<use>
-    @attach waveform from "src/waveform.rs";
-</use>
-
-<markup>
-window CanvasDemo (title: "canvas") {
-    Canvas (use: waveform)
-}
-</markup>

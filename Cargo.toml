@@ -9,7 +9,6 @@ repository = "https://github.com/Ku6epXBOCTuK/brul"
 workspace = true
 
 [dependencies]
-brul-codegen = { workspace = true }
 brul-ident = { workspace = true }
 brul-kit = { workspace = true }
 brul-gui = { workspace = true }
@@ -28,12 +27,10 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [build-dependencies]
-brul-codegen = { workspace = true }
 brul-lang-gen = { workspace = true }
 
 [dev-dependencies]
 brul-capability = { workspace = true }
-brul-display-test = { workspace = true }
 criterion = { workspace = true, features = ["cargo_bench_support"] }
 syn = { workspace = true }
 
@@ -60,6 +57,17 @@ harness = false
 [workspace]
 resolver = "3"
 members = ["crates/*", "examples/*"]
+exclude = [
+    "examples/aurora",
+    "examples/canvas",
+    "examples/gallery",
+    "examples/hello",
+    "examples/password_input",
+    "examples/pin_input",
+    "examples/transparency",
+    "examples/vim_input",
+    "examples/webview",
+]
 
 [workspace.lints.clippy]
 cognitive_complexity = "warn"
@@ -80,7 +88,6 @@ debug = "line-tables-only"
 brul-case = { path = 'crates/brul-case' }
 brul-capability = { path = 'crates/brul-capability' }
 brul-command = { path = 'crates/brul-command' }
-brul-codegen = { path = 'crates/brul-codegen' }
 brul-display-test = { path = 'crates/brul-display-test' }
 brul-event = { path = 'crates/brul-event' }
 brul-gpu = { path = 'crates/brul-gpu' }

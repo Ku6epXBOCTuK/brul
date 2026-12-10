@@ -6,8 +6,6 @@ pub mod builtins;
 pub mod canvas;
 #[cfg(debug_assertions)]
 mod capture;
-#[cfg(test)]
-mod display_tests;
 mod each;
 mod error;
 mod event;
@@ -19,10 +17,6 @@ pub use handle::Message;
 pub mod logging;
 mod run;
 mod ui;
-
-pub mod build {
-    pub use brul_codegen::build::{Error, app};
-}
 
 pub use brul_gpu::effect;
 pub use brul_gui as gui;

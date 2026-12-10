@@ -1,1 +1,0 @@
-event 'hovered' is not supported yet

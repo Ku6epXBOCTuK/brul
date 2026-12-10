@@ -1,9 +1,0 @@
-<style>
-.list { border-radius: 4px; }
-</style>
-
-<markup>
-window Demo (title: "demo") {
-    Container (list) { }
-}
-</markup>

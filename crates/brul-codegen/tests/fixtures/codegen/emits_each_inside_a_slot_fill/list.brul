@@ -1,7 +1,0 @@
-<markup>
-component List {
-    Container {
-        @slot
-    }
-}
-</markup>

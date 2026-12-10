@@ -1,5 +1,0 @@
-<markup>
-window Demo (title: "demo", width: 488, height: 800, frameless: true, transparent: true) {
-    Container { }
-}
-</markup>

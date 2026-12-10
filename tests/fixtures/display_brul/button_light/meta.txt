@@ -1,5 +1,0 @@
-theme light
-shot base
-hover 40 40
-advance 250
-shot hover

@@ -1,7 +1,0 @@
-<markup>
-window Demo (title: "demo") {
-    Container {
-        @slot
-    }
-}
-</markup>

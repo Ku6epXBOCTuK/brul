@@ -1,8 +1,0 @@
-<markup>
-window Demo (title: "demo") {
-    Container {
-        Text { "a" }
-        Container { }
-    }
-}
-</markup>

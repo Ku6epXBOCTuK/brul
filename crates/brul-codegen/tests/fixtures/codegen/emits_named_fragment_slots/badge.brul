@@ -1,6 +1,0 @@
-<markup>
-component Badge {
-    @slot(header)
-    @slot(footer)
-}
-</markup>

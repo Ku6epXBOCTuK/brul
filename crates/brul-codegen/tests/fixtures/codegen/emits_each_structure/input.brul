@@ -1,7 +1,0 @@
-<markup>
-window Demo (title: "demo") {
-    Container {
-        @each (items as item, position (item.name)) { Text { item.name } }
-    }
-}
-</markup>

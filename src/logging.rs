@@ -112,7 +112,6 @@ fn targets(level: LevelFilter, stem: &str, crates: &[String]) -> Targets {
         .with_target("brul_gui", level)
         .with_target("brul_script", level)
         .with_target("brul_syntax", level)
-        .with_target("brul_codegen", level)
         .with_target("brul_reactive", level);
     if !stem.is_empty() {
         targets = targets.with_target(stem.to_owned(), level);

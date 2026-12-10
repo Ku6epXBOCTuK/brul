@@ -9,8 +9,7 @@ render HTML. A WebView attaches as a platform view.
 
 ```sh
 brul                   facade: `Ui`, startup, bindings, and shared input policies (`src/policy`)
-brul-kit               ui kit: `.brul` components and the reference editor attach
-brul-codegen           DSL loading and codegen: resolve/import, styles, Rust emission
+brul-kit               reference editor attach and canvas input primitives
 brul-event             dictionary of raw and semantic events
 brul-gui               primitives, text, and widgets
 brul-layout            geometry: layout types and the taffy adapter
@@ -28,6 +27,9 @@ change. Do not ask for permission. The move is a separate task. An external
 dependency is also decided by benefit, not by permission.
 
 ## Pipeline
+
+The emitter is parked until the hand-written references share one structure.
+This pipeline is the contract for their generated counterparts.
 
 ```sh
 app.brul ─ SFC splitter ─> markup | style | script
@@ -252,15 +254,14 @@ Windows-only DirectComposition, which drops other platforms.
 
 ### Build and windows
 
-The application `build.rs` makes one call:
-`brul::build::app("src/window.brul")`. It writes `view.rs`, a `bc_<stem>` module
-for each included `.brul` file, and its `<script>` source as a sibling `.script`
-file into `OUT_DIR`. The build includes them in the binary.
+A generated application's `build.rs` makes one call to the emitter. That call is
+parked with it. It writes `view.rs`, a `bc_<stem>` module for each included
+`.brul` file, and its `<script>` source as a sibling `.script` file into
+`OUT_DIR`. The build includes them in the binary.
 
-Kit components are ordinary `.brul` files in `crates/brul-kit/kit/`. An
-application imports them by file path. `brul-kit` generates its own components
-in its build script and exports the generated view and script functions. Codegen
-has no kit table and reads only the files named in `<use>`.
+Kit components were ordinary `.brul` files imported by file path. They are
+parked with the emitter. `brul-kit` keeps the hand-written editor attach and
+canvas input primitives that the facade uses.
 
 `main.rs` starts generated code through `brul::run_generated`. Initial values
 arrive as seed objects. Window actions arrive as host commands marked with

@@ -1,5 +1,0 @@
-<markup>
-window Picker (title: "two") {
-    Container { }
-}
-</markup>

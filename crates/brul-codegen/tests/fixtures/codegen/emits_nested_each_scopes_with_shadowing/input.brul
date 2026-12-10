@@ -1,9 +1,0 @@
-<markup>
-window Demo (title: "demo") {
-    Container {
-        @each (groups as item) {
-            @each (item.rows as item) { Text { item.name } }
-        }
-    }
-}
-</markup>

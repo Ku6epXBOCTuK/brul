@@ -1,9 +1,0 @@
-<markup>
-component Chip {
-    Container (chip) { }
-}
-</markup>
-
-<style>
-.chip { background: #101010; }
-</style>

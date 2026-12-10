@@ -1,5 +1,0 @@
-<markup>
-window Settings (title: "settings", width: 760, height: 560, frameless: false) {
-    Text { "settings" }
-}
-</markup>

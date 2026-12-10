@@ -1,9 +1,0 @@
-<style>
-.tone { background: #ff0000; }
-</style>
-
-<markup>
-window Demo (title: "demo") {
-    Container (tone) { }
-}
-</markup>

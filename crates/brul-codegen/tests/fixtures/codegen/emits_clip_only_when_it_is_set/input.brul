@@ -1,9 +1,0 @@
-<style>
-.panel { clip: true; }
-</style>
-
-<markup>
-window Demo (title: "demo") {
-    Container (panel) { }
-}
-</markup>

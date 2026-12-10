@@ -1,9 +1,0 @@
-<use>
-    @attach keys from "src/keys.rs";
-</use>
-
-<markup>
-window Demo (use: keys()) {
-    Container { }
-}
-</markup>

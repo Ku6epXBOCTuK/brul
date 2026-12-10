@@ -1,2 +1,0 @@
-[alias]
-brul = "run --quiet -p brul-codegen --bin cargo-brul --"

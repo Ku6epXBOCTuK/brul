@@ -1,1 +1,0 @@
-widget 'Gauge' does not accept children

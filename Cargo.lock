@@ -217,13 +217,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
-name = "aurora"
-version = "0.1.0"
-dependencies = [
- "brul",
-]
-
-[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -310,8 +303,6 @@ name = "brul"
 version = "0.1.0"
 dependencies = [
  "brul-capability",
- "brul-codegen",
- "brul-display-test",
  "brul-gpu",
  "brul-gui",
  "brul-ident",
@@ -348,25 +339,6 @@ name = "brul-case"
 version = "0.1.0"
 dependencies = [
  "heck 0.5.0",
-]
-
-[[package]]
-name = "brul-codegen"
-version = "0.1.0"
-dependencies = [
- "brul-capability",
- "brul-case",
- "brul-command",
- "brul-event",
- "brul-gui",
- "brul-lang-gen",
- "brul-script",
- "brul-style-gen",
- "brul-syntax",
- "brul-widget-schema",
- "brul-window-config",
- "syn 2.0.119",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -441,7 +413,6 @@ version = "0.1.0"
 name = "brul-kit"
 version = "0.1.0"
 dependencies = [
- "brul-codegen",
  "brul-gui",
  "brul-macros",
  "brul-reactive",
@@ -710,13 +681,6 @@ dependencies = [
  "rustix 1.1.6",
  "wayland-backend",
  "wayland-client",
-]
-
-[[package]]
-name = "canvas"
-version = "0.1.0"
-dependencies = [
- "brul",
 ]
 
 [[package]]
@@ -1432,15 +1396,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gallery"
-version = "0.1.0"
-dependencies = [
- "brul",
- "brul-codegen",
- "brul-syntax",
-]
-
-[[package]]
 name = "gdk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1822,13 +1777,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "hello"
-version = "0.1.0"
-dependencies = [
- "brul",
-]
 
 [[package]]
 name = "hermit-abi"
@@ -2745,13 +2693,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "password_input"
-version = "0.1.0"
-dependencies = [
- "brul",
-]
-
-[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2894,13 +2835,6 @@ name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
-
-[[package]]
-name = "pin_input"
-version = "0.1.0"
-dependencies = [
- "brul",
-]
 
 [[package]]
 name = "pkg-config"
@@ -4169,13 +4103,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "transparency"
-version = "0.1.0"
-dependencies = [
- "brul",
-]
-
-[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4301,13 +4228,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "vim_input"
-version = "0.1.0"
-dependencies = [
- "brul",
-]
 
 [[package]]
 name = "walkdir"
@@ -4592,13 +4512,6 @@ dependencies = [
  "pkg-config",
  "soup3-sys",
  "system-deps",
-]
-
-[[package]]
-name = "webview"
-version = "0.1.0"
-dependencies = [
- "brul",
 ]
 
 [[package]]

@@ -1,7 +1,0 @@
-<markup>
-component Badge {
-    Container {
-        @slot
-    }
-}
-</markup>

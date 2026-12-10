@@ -1,9 +1,0 @@
-<style>
-.list { scroll: true; }
-</style>
-
-<markup>
-window Demo (title: "demo") {
-    Container (list) { }
-}
-</markup>

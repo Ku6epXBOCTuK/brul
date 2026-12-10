@@ -1,1 +1,0 @@
-function 'quit' is not defined

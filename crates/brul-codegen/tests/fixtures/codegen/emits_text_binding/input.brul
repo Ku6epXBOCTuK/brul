@@ -1,5 +1,0 @@
-<markup>
-window Demo (title: "demo") {
-    Text { name }
-}
-</markup>

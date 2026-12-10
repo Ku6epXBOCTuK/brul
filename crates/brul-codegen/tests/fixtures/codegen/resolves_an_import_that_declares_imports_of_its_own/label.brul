@@ -1,5 +1,0 @@
-<markup>
-component Label {
-    Text { "label" }
-}
-</markup>

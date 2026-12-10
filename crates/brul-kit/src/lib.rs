@@ -95,21 +95,3 @@ impl std::fmt::Debug for Message {
 
 pub use editor::*;
 pub use render::*;
-
-include!(concat!(env!("OUT_DIR"), "/components.rs"));
-
-pub use button::{button_names, button_script, button_view};
-pub use card::{card_names, card_script, card_view};
-pub use checkbox::{checkbox_names, checkbox_script, checkbox_view};
-pub use dialog::{dialog_names, dialog_script, dialog_view};
-pub use input::{text_input_names, text_input_script, text_input_view};
-pub use tooltip::{tooltip_names, tooltip_script, tooltip_view};
-
-pub mod kit {
-    pub use crate::{
-        button_names, button_script, button_view, card_names, card_script, card_view,
-        checkbox_names, checkbox_script, checkbox_view, dialog_names, dialog_script, dialog_view,
-        text_input_names, text_input_script, text_input_view, tooltip_names, tooltip_script,
-        tooltip_view,
-    };
-}

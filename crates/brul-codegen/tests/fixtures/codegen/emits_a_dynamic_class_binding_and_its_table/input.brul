@@ -1,9 +1,0 @@
-<style>
-.tone { background: linear-gradient(135deg, #fb923c, #ef4444); }
-</style>
-
-<markup>
-window Demo (title: "demo") {
-    Container (class: tone) { }
-}
-</markup>
