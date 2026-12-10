@@ -60,7 +60,7 @@ fn a_repeat_pass_reuses_layout_buffers() {
                     },
                     children,
                     transparent: false,
-                    layer: false,
+                    out_of_flow: false,
                     constrained: false,
                 },
             );
@@ -116,7 +116,7 @@ fn a_clean_tree_is_not_measured_again() {
                 },
                 children: &[],
                 transparent: false,
-                layer: false,
+                out_of_flow: false,
                 constrained: false,
             },
         );
@@ -133,7 +133,7 @@ fn a_clean_tree_is_not_measured_again() {
                 },
                 children: &[1],
                 transparent: false,
-                layer: false,
+                out_of_flow: false,
                 constrained: false,
             },
         );

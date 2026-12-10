@@ -93,25 +93,20 @@ impl WidgetTree {
 
     fn topmost_modal(&self, slot: Slot) -> Option<Slot> {
         let node = &self.nodes[slot.index()];
-        if !node.state.visible {
+        if node.z_order == ZOrder::Backdrop || !node.state.visible {
             return None;
         }
         let mut found = None;
-        for &child in node
-            .children
-            .iter()
-            .filter(|child| !self.nodes[child.index()].layer)
-        {
-            found = self.topmost_modal(child).or(found);
+        for z_order in [ZOrder::Flow, ZOrder::Overlay] {
+            for &child in node
+                .children
+                .iter()
+                .filter(|child| self.nodes[child.index()].z_order == z_order)
+            {
+                found = self.topmost_modal(child).or(found);
+            }
         }
-        for &child in node
-            .children
-            .iter()
-            .filter(|child| self.nodes[child.index()].layer)
-        {
-            found = self.topmost_modal(child).or(found);
-        }
-        if found.is_none() && node.layer && node.modal {
+        if found.is_none() && node.z_order == ZOrder::Overlay && node.modal {
             Some(slot)
         } else {
             found

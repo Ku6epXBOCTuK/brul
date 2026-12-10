@@ -396,7 +396,7 @@ fn shift_layout(slot: Slot, boxes: &mut [LayoutBox], dx: i32, dy: i32, nodes: &[
     own.x += dx;
     own.y += dy;
     for &child in &nodes[slot.index()].children {
-        if nodes[child.index()].layer {
+        if nodes[child.index()].z_order != ZOrder::Flow {
             continue;
         }
         shift_layout(child, boxes, dx, dy, nodes);

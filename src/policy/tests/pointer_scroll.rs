@@ -191,7 +191,9 @@ pub(super) fn wheel_inside_a_modal_does_not_scroll_the_content_below() {
     let (list, first_id) = scrollable_list();
     let card = Widget::text("dialog").with_layout(fixed(20, 20));
     let card_id = card.id();
-    let dialog = Widget::layer(vec![card]).modal(true);
+    let dialog = Widget::column(vec![card])
+        .with_z_order(ZOrder::Overlay)
+        .modal(true);
     let root = Widget::column(vec![list, dialog]).with_layout(fixed(80, 100));
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
@@ -357,7 +359,9 @@ pub(super) fn a_list_inside_a_modal_layer_still_scrolls() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let (list, first_id) = scrollable_list();
-    let dialog = Widget::layer(vec![list]).modal(true);
+    let dialog = Widget::column(vec![list])
+        .with_z_order(ZOrder::Overlay)
+        .modal(true);
     let root = Widget::column(vec![dialog]).with_layout(fixed(80, 100));
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
@@ -394,7 +398,8 @@ pub(super) fn wheel_reaches_content_through_a_plain_layer() {
     let graph = reactive.handle();
     let (list, first_id) = scrollable_list();
     let card = Widget::text("dialog").with_layout(fixed(20, 20));
-    let root = Widget::column(vec![list, Widget::layer(vec![card])]).with_layout(fixed(80, 100));
+    let layer = Widget::column(vec![card]).with_z_order(ZOrder::Overlay);
+    let root = Widget::column(vec![list, layer]).with_layout(fixed(80, 100));
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble_laid_out(
         root,

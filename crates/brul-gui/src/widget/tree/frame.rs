@@ -25,6 +25,17 @@ struct SnapshotCtx<'a> {
     nodes: &'a mut Vec<WidgetSnapshotNode>,
 }
 
+fn ordered_children<'a>(tree: &'a [Node], children: &'a [Slot]) -> impl Iterator<Item = Slot> + 'a {
+    [ZOrder::Backdrop, ZOrder::Flow, ZOrder::Overlay]
+        .into_iter()
+        .flat_map(move |z_order| {
+            children
+                .iter()
+                .copied()
+                .filter(move |&child| tree[child.index()].z_order == z_order)
+        })
+}
+
 pub(super) fn build_snapshot(
     tree: &[Node],
     root: Slot,
@@ -62,18 +73,7 @@ fn snapshot_widget(tree: &[Node], slot: Slot, boxes: &[LayoutBox], ctx: &mut Sna
         return;
     }
     if matches!(node.data, Content::Structure) {
-        for &child in node
-            .children
-            .iter()
-            .filter(|child| !tree[child.index()].layer)
-        {
-            snapshot_widget(tree, child, boxes, ctx);
-        }
-        for &child in node
-            .children
-            .iter()
-            .filter(|child| tree[child.index()].layer)
-        {
+        for child in ordered_children(tree, &node.children) {
             snapshot_widget(tree, child, boxes, ctx);
         }
         return;
@@ -100,18 +100,7 @@ fn snapshot_widget(tree: &[Node], slot: Slot, boxes: &[LayoutBox], ctx: &mut Sna
         ));
     }
     let clips = std::mem::replace(&mut ctx.clips, child_clips);
-    for &child in node
-        .children
-        .iter()
-        .filter(|child| !tree[child.index()].layer)
-    {
-        snapshot_widget(tree, child, boxes, ctx);
-    }
-    for &child in node
-        .children
-        .iter()
-        .filter(|child| tree[child.index()].layer)
-    {
+    for child in ordered_children(tree, &node.children) {
         snapshot_widget(tree, child, boxes, ctx);
     }
     ctx.clips = clips;
@@ -199,7 +188,8 @@ pub(super) fn collect_hit(
 ) -> bool {
     let node = &tree[slot.index()];
     let structure = matches!(node.data, Content::Structure);
-    if !node.state.visible
+    if node.z_order == ZOrder::Backdrop
+        || !node.state.visible
         || matches!(node.data, Content::PlatformView(_))
         || (!structure && !contains(&boxes[slot.index()], x, y))
         || !scratch.clips.iter().all(|clip| clip.contains(x, y))
@@ -224,9 +214,9 @@ pub(super) fn collect_hit(
     scratch.path.push(slot);
 
     let mut hit = false;
-    for layer in [true, false] {
+    for z_order in [ZOrder::Overlay, ZOrder::Flow] {
         for &child in node.children.iter().rev() {
-            if tree[child.index()].layer != layer {
+            if tree[child.index()].z_order != z_order {
                 continue;
             }
             if collect_hit(tree, child, boxes, scratch, x, y) {
@@ -245,7 +235,7 @@ pub(super) fn collect_hit(
     if hit {
         return true;
     }
-    if node.layer || structure {
+    if node.z_order != ZOrder::Flow || structure {
         scratch.path.pop();
         return false;
     }

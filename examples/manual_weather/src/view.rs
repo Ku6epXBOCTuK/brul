@@ -1,6 +1,6 @@
 use brul::gui::{
     Align, Color, Dimension, Direction, DragRegion, Gradient, Image, Justify, LayoutStyle, Paint,
-    Shadow, Sides, StyleSet, StyleState, TextStyle, Widget, WidgetStyle, WidgetStylePatch,
+    Shadow, Sides, StyleSet, StyleState, TextStyle, Widget, WidgetStyle, WidgetStylePatch, ZOrder,
 };
 use brul::{
     Binding, BindingTarget, Build, Built, Component, ComponentHandle, Dyn, Error, EventCall,
@@ -881,21 +881,20 @@ fn compose(
             align: Align::Stretch,
             ..LayoutStyle::default()
         });
-    Widget::view(Direction::Column, vec![main])
+    let backdrop = Widget::column(Vec::new())
+        .with_z_order(ZOrder::Backdrop)
         .with_layout(LayoutStyle {
             width: Dimension::Percent(100.0),
             height: Dimension::Percent(100.0),
-            align: Align::Stretch,
             ..LayoutStyle::default()
-        })
-        .with_styles(StyleSet::new(WidgetStyle {
-            background: Paint::Gradient(Gradient::Linear {
-                angle: 90.0,
-                from: Color::rgb(24, 46, 76),
-                to: Color::rgb(9, 16, 30),
-            }),
-            ..WidgetStyle::default()
-        }))
+        });
+    attach_effect(component, bindings, &backdrop);
+    Widget::view(Direction::Column, vec![backdrop, main]).with_layout(LayoutStyle {
+        width: Dimension::Percent(100.0),
+        height: Dimension::Percent(100.0),
+        align: Align::Stretch,
+        ..LayoutStyle::default()
+    })
 }
 
 pub fn view(
@@ -922,7 +921,6 @@ pub fn view(
         rebuild_page,
     );
     let root = compose(component, &mut bindings, &mut handlers, holder);
-    attach_effect(component, &mut bindings, &root);
     Ok(Built {
         widget: root,
         bindings,
@@ -950,7 +948,5 @@ pub fn headless_root(component: &ComponentHandle) -> Widget {
         ..LayoutStyle::default()
     });
     holder.set_children(vec![page.widget]);
-    let root = compose(component, &mut bindings, &mut handlers, holder);
-    attach_effect(component, &mut bindings, &root);
-    root
+    compose(component, &mut bindings, &mut handlers, holder)
 }

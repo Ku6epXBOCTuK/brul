@@ -197,10 +197,12 @@ fn clip_keeps_a_growing_text_child_inside_its_box() {
 
 #[test]
 fn layer_paints_above_content_declared_after_it() {
-    let layer = Widget::layer(Vec::new()).with_styles(StyleSet::new(WidgetStyle {
-        background: Paint::Color(Color::rgb(0, 0, 255)),
-        ..WidgetStyle::default()
-    }));
+    let layer = Widget::column(Vec::new())
+        .with_z_order(ZOrder::Overlay)
+        .with_styles(StyleSet::new(WidgetStyle {
+            background: Paint::Color(Color::rgb(0, 0, 255)),
+            ..WidgetStyle::default()
+        }));
     let content = full_view(Color::rgb(255, 0, 0));
     let root = Widget::column(vec![layer, content]).with_layout(LayoutStyle {
         width: Dimension::Px(16),
@@ -224,4 +226,37 @@ fn layer_paints_above_content_declared_after_it() {
     frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
 
     assert_eq!(pixel(&frame, 8, 8), [0, 0, 255, 255]);
+}
+
+#[test]
+fn backdrop_paints_below_content_declared_after_it() {
+    let backdrop = Widget::column(Vec::new())
+        .with_z_order(ZOrder::Backdrop)
+        .with_styles(StyleSet::new(WidgetStyle {
+            background: Paint::Color(Color::rgb(0, 0, 255)),
+            ..WidgetStyle::default()
+        }));
+    let content = full_view(Color::rgb(255, 0, 0));
+    let root = Widget::column(vec![backdrop, content]).with_layout(LayoutStyle {
+        width: Dimension::Px(16),
+        height: Dimension::Px(16),
+        ..LayoutStyle::default()
+    });
+    let mut engine = TextEngine::new();
+    let mut tree = WidgetTree::new(root);
+    tree.layout(
+        &mut engine,
+        Size {
+            width: 16,
+            height: 16,
+        },
+        1.0,
+    )
+    .expect("layout");
+    let snapshot = tree.snapshot().expect("snapshot");
+    let mut frame = Frame::new(16, 16);
+
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
+
+    assert_eq!(pixel(&frame, 8, 8), [255, 0, 0, 255]);
 }

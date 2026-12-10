@@ -74,7 +74,7 @@ pub fn layout(root: &LayoutNode, viewport: Size) -> Result<LayoutBox, LayoutErro
                 content: node.content,
                 children: &node.children,
                 transparent: false,
-                layer: false,
+                out_of_flow: false,
                 constrained: false,
             },
         );

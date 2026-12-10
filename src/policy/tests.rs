@@ -16,7 +16,7 @@ use crate::{
     RawUiEvent, StateId, TestTheme, Ui, UiEvent, ViewError,
     gui::{
         Dimension, KeyModifiers, KeyPress, LayoutStyle, Size, StyleSet, TextEngine, Widget,
-        WidgetId, WidgetStyle,
+        WidgetId, WidgetStyle, ZOrder,
     },
 };
 

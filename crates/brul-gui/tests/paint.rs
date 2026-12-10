@@ -3,7 +3,7 @@ mod shadow_cases;
 use brul_gui::{
     Color, Dimension, Dirty, Frame, LayoutStyle, Padding, Paint, Shadow, Size, StyleSet,
     StyleState, TextEngine, Texture, VerticalAlign, Widget, WidgetStyle, WidgetStylePatch,
-    WidgetTree,
+    WidgetTree, ZOrder,
 };
 
 fn view(color: Color, width: u32, height: u32) -> Widget {

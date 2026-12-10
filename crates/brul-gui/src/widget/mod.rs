@@ -116,6 +116,14 @@ pub enum DragRegion {
     NoDrag,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ZOrder {
+    #[default]
+    Flow,
+    Backdrop,
+    Overlay,
+}
+
 pub struct Widget {
     id: WidgetId,
     data: Content,
@@ -130,7 +138,7 @@ pub struct Widget {
     anchor: Option<Anchor>,
     drag_region: DragRegion,
     focusable: bool,
-    layer: bool,
+    z_order: ZOrder,
     modal: bool,
     effect: Option<EffectSpec>,
     #[cfg(debug_assertions)]
@@ -205,13 +213,16 @@ impl Widget {
     }
 
     pub fn layer(children: Vec<Self>) -> Self {
-        let mut widget = Self::column(children);
-        widget.layer = true;
-        widget
+        Self::column(children).with_z_order(ZOrder::Overlay)
     }
 
     pub fn effect(mut self, effect: EffectSpec) -> Self {
         self.effect = Some(effect);
+        self
+    }
+
+    pub fn with_z_order(mut self, z_order: ZOrder) -> Self {
+        self.z_order = z_order;
         self
     }
 
@@ -271,7 +282,7 @@ impl Widget {
             anchor: None,
             drag_region: DragRegion::Auto,
             focusable: false,
-            layer: false,
+            z_order: ZOrder::default(),
             modal: false,
             effect: None,
             #[cfg(debug_assertions)]

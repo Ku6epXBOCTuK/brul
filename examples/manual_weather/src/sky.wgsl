@@ -24,5 +24,5 @@ fn shade(input: EffectInput) -> vec4<f32> {
     let drops = step(0.93, streak) * rain * (1.0 - land * 0.6);
     color = mix(color, vec3<f32>(0.68, 0.82, 1.0), drops * 0.3);
 
-    return vec4<f32>(color, input.coverage * input.opacity * 0.32);
+    return vec4<f32>(color, input.coverage * input.opacity);
 }

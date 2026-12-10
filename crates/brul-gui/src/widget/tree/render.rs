@@ -15,7 +15,7 @@ impl Pass<'_> {
     pub(super) fn build(&mut self, slot: Slot) -> Result<u32, WidgetError> {
         let node = &self.tree[slot.index()];
         let mut layout_style = node.layout_style();
-        if node.layer {
+        if node.z_order != ZOrder::Flow {
             layout_style.width = Dimension::Px(self.viewport.width);
             layout_style.height = Dimension::Px(self.viewport.height);
         }
@@ -54,7 +54,7 @@ impl Pass<'_> {
             NodeShape {
                 style: &layout_style,
                 direction,
-                offset: if node.layer {
+                offset: if node.z_order != ZOrder::Flow {
                     Some(Offset { x: 0, y: 0 })
                 } else {
                     node.offset
@@ -63,7 +63,7 @@ impl Pass<'_> {
                 content: slot,
                 children: &keys,
                 transparent,
-                layer: node.layer,
+                out_of_flow: node.z_order != ZOrder::Flow,
                 constrained: node.style().clip || node.style().scroll,
             },
         );
@@ -145,7 +145,7 @@ pub(super) fn max_scroll_offset(nodes: &[Node], slot: Slot, boxes: &[LayoutBox])
     let bottom = node
         .children
         .iter()
-        .filter(|&&child| !nodes[child.index()].layer)
+        .filter(|&&child| nodes[child.index()].z_order == ZOrder::Flow)
         .map(|&child| {
             let placed = &boxes[child.index()];
             i64::from(placed.y) + i64::from(placed.height)

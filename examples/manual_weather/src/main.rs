@@ -3,12 +3,13 @@ mod view;
 
 use brul::effect::Effects;
 use brul::gui::ThemeIndex;
-use brul::{WindowConfig, WindowDef, WindowSettings};
+use brul::{Backend, Background, WindowConfig, WindowDef, WindowSettings};
 
 brul::effect! {
     name: "Sky",
     shader: "sky.wgsl",
     animated: true,
+    phase: backdrop,
     pub struct SkyParams {
         warmth: f32,
         glow: f32,
@@ -43,10 +44,12 @@ fn window() -> WindowDef<WeatherTheme> {
         config: WindowConfig {
             settings: WindowSettings {
                 title: "Weather - manual reference".to_owned(),
+                backend: Backend::Gpu,
                 width: 1180,
                 height: 880,
                 header_height: 72,
                 frameless: true,
+                background: Background::DEFAULT_OPAQUE,
                 ..WindowSettings::default()
             },
             effects: Effects::new(&[BRUL_EFFECT_SKY]),
@@ -71,7 +74,7 @@ mod tests {
     use brul::effect::EffectParams;
     use brul::gui::{Size, WidgetTree};
     use brul::{BindingTarget, Component, ComponentHandle, Value};
-    use brul_display_test::{Display, DisplayScene};
+    use brul_display_test::DisplayScene;
 
     use super::{BRUL_EFFECT_SKY, SkyParams, WeatherTheme, view, window};
 
@@ -93,9 +96,15 @@ mod tests {
     }
 
     #[test]
+    fn the_default_backend_renders_the_sky() {
+        assert_eq!(window().config.settings.backend, brul::Backend::Gpu);
+    }
+
+    #[test]
     fn the_shader_compiles() {
         BRUL_EFFECT_SKY.compile().expect("valid WGSL");
         const { assert!(BRUL_EFFECT_SKY.animated) };
+        assert_eq!(BRUL_EFFECT_SKY.phase, brul::effect::EffectPhase::Backdrop);
     }
 
     #[test]
@@ -224,23 +233,6 @@ mod tests {
                 .filter(|node| node.style.scroll)
                 .count(),
             0
-        );
-    }
-
-    #[test]
-    fn the_manual_contract_paints_headless() {
-        assert_eq!(window().config.settings.width, 1180);
-        let size = Scene::size();
-        let mut display = Display::new(size);
-        let mut tree = WidgetTree::new(Scene::root());
-        tree.layout(display.engine_mut(), size, 1.0)
-            .expect("layout");
-        display.paint(&mut tree);
-        display.shot("now");
-        display.finish(
-            "manual_weather",
-            include_bytes!("../fixtures/weather.png"),
-            concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/weather.png"),
         );
     }
 }

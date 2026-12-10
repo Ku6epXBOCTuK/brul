@@ -142,7 +142,7 @@ fn a_repeated_layout_frame_does_not_allocate() {
                     content: shape.content,
                     children: &shape.children,
                     transparent: false,
-                    layer: false,
+                    out_of_flow: false,
                     constrained: false,
                 },
             );

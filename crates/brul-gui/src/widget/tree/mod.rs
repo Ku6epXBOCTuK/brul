@@ -59,7 +59,7 @@ struct Node {
     anchor: Option<Anchor>,
     drag_region: DragRegion,
     focusable: bool,
-    layer: bool,
+    z_order: ZOrder,
     modal: bool,
     effect: Option<EffectSpec>,
     #[cfg(debug_assertions)]

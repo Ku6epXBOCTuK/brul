@@ -103,7 +103,7 @@ impl WidgetTree {
             anchor,
             drag_region,
             focusable,
-            layer,
+            z_order,
             modal,
             effect,
             #[cfg(debug_assertions)]
@@ -143,7 +143,7 @@ impl WidgetTree {
             anchor,
             drag_region,
             focusable,
-            layer,
+            z_order,
             modal,
             effect,
             #[cfg(debug_assertions)]
@@ -194,7 +194,7 @@ impl WidgetTree {
             anchor: node.anchor,
             drag_region: node.drag_region,
             focusable: node.focusable,
-            layer: node.layer,
+            z_order: node.z_order,
             modal: node.modal,
             effect: node.effect.clone(),
             #[cfg(debug_assertions)]

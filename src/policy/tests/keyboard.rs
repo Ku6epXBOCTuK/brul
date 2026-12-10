@@ -43,7 +43,9 @@ pub(super) fn escape_in_a_modal_layer_dismisses_it() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let child = Widget::text("child").focusable(true);
-    let modal = Widget::layer(vec![child]).modal(true);
+    let modal = Widget::column(vec![child])
+        .with_z_order(ZOrder::Overlay)
+        .modal(true);
     let modal_id = modal.id();
     let root = Widget::column(vec![modal]);
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
@@ -156,7 +158,10 @@ pub(super) fn tab_stays_inside_a_visible_modal_layer() {
     let graph = reactive.handle();
     let child = Widget::text("child").focusable(true);
     let child_id = child.id();
-    let root = Widget::column(vec![Widget::layer(vec![child]).modal(true)]);
+    let modal = Widget::column(vec![child])
+        .with_z_order(ZOrder::Overlay)
+        .modal(true);
+    let root = Widget::column(vec![modal]);
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     let mut ui = assemble(root, vec![keyboard(&component), observer(&component)]);
     ui.tree.borrow_mut().set_focused(Some(child_id));
@@ -177,7 +182,10 @@ pub(super) fn tab_returns_focus_when_the_modal_layer_is_hidden() {
     let trigger_id = trigger.id();
     let child = Widget::text("child").focusable(true);
     let child_id = child.id();
-    let dialog = Widget::layer(vec![child]).modal(true).visible(false);
+    let dialog = Widget::column(vec![child])
+        .with_z_order(ZOrder::Overlay)
+        .modal(true)
+        .visible(false);
     let dialog_id = dialog.id();
     let root = Widget::column(vec![trigger, dialog]);
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));

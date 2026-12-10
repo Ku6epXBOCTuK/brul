@@ -25,16 +25,17 @@ settings. Network access, live map tiles and place search are out of scope.
 cargo run -p manual_weather
 ```
 
-The sky shader is a GPU effect. To see it, select the GPU backend:
+The sky shader is a GPU effect, so this example uses the GPU backend by default.
+The software backend still shows the layout and omits the shader.
+
+On the GPU backend the sky effect runs as a backdrop before the widgets and is
+opaque. `fixtures/weather.png` is a captured GPU frame that shows the sky behind
+the interface. To regenerate it:
 
 ```powershell
-$env:BRUL_EXAMPLE_BACKEND = 'gpu'
-cargo run -p manual_weather
+cargo build -p manual_weather
+powershell -ExecutionPolicy Bypass -File examples/manual_weather/scripts/capture.ps1
 ```
-
-The software backend still shows the layout and omits the shader. On the GPU
-backend the effect pass runs after the widgets, so the shader stays translucent
-to keep the UI readable; see `BRUL-854`.
 
 ## Test
 
@@ -42,11 +43,5 @@ to keep the UI readable; see `BRUL-854`.
 cargo test -p manual_weather
 ```
 
-The headless test checks shader compilation, effect uniforms, page rebuild,
-rail/content geometry and a golden frame in `fixtures/weather.png`. To
-regenerate the golden frame:
-
-```powershell
-$env:BRUL_DISPLAY_BLESS = '1'
-cargo test -p manual_weather
-```
+The headless tests check shader compilation, effect uniforms, page rebuild and
+rail/content geometry. The GPU sky is in `fixtures/weather.png`.

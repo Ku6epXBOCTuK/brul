@@ -15,7 +15,7 @@ pub struct NodeShape<'a, C> {
     pub content: C,
     pub children: &'a [u32],
     pub transparent: bool,
-    pub layer: bool,
+    pub out_of_flow: bool,
     pub constrained: bool,
 }
 
@@ -29,7 +29,7 @@ struct Entry<C> {
     scroll: ScrollOffset,
     content: C,
     children: Vec<u32>,
-    layer: bool,
+    out_of_flow: bool,
     constrained: bool,
 }
 
@@ -98,7 +98,7 @@ impl<C: PartialEq + Clone> Layouter<C> {
 
         if let Some(entry) = entries.get_mut(&key) {
             entry.scroll = shape.scroll;
-            entry.layer = shape.layer;
+            entry.out_of_flow = shape.out_of_flow;
             entry.constrained = shape.constrained;
             if entry.children.as_slice() != shape.children {
                 entry.children.clear();
@@ -150,7 +150,7 @@ impl<C: PartialEq + Clone> Layouter<C> {
                 scroll: shape.scroll,
                 content,
                 children: shape.children.to_vec(),
-                layer: shape.layer,
+                out_of_flow: shape.out_of_flow,
                 constrained: shape.constrained,
             },
         );
@@ -325,7 +325,7 @@ impl<C> Layouter<C> {
         let mut bounds: Option<(i32, i32, i32, i32)> = None;
         for child_key in &entry.children {
             let child = self.entries.get(child_key).expect("layout child");
-            let (child_x, child_y) = if child.layer {
+            let (child_x, child_y) = if child.out_of_flow {
                 (0, 0)
             } else {
                 match child.node {
@@ -345,7 +345,7 @@ impl<C> Layouter<C> {
                 }
             };
             self.collect_entry(*child_key, child_x, child_y, own, boxes);
-            if entry.node.is_none() && !child.layer {
+            if entry.node.is_none() && !child.out_of_flow {
                 let placed = &boxes[*child_key as usize];
                 let right = placed.x + placed.width as i32;
                 let bottom = placed.y + placed.height as i32;

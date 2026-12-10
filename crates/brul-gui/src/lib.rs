@@ -127,6 +127,6 @@ pub use widget::{
     PlatformViewId, PlatformViewSpec, Position, RawEvent, RawEventSet, RawKind, RawUiEvent,
     SnapshotContent, StateId, StyleSet, StyleState, TextStylePatch, TextStyleSet, TimerOwner,
     Transitions, UiEvent, Widget, WidgetError, WidgetId, WidgetKind, WidgetSnapshot,
-    WidgetSnapshotNode, WidgetState, WidgetStyle, WidgetStylePatch, WidgetTree, apply_ime,
+    WidgetSnapshotNode, WidgetState, WidgetStyle, WidgetStylePatch, WidgetTree, ZOrder, apply_ime,
     normalize_paste,
 };

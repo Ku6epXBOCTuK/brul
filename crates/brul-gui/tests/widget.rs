@@ -13,7 +13,7 @@ use brul_gui::{
     KeyModifiers, Layers, LayoutPatch, LayoutStyle, Padding, Paint, PlatformViewId, RawEvent, Size,
     SnapshotContent, StateId, StyleSet, StyleState, TextAlign, TextEngine, TextLayout, TextStyle,
     TextStylePatch, TextStyleSet, Texture, Transitions, Widget, WidgetError, WidgetId,
-    WidgetSnapshotNode, WidgetStyle, WidgetStylePatch, WidgetTree,
+    WidgetSnapshotNode, WidgetStyle, WidgetStylePatch, WidgetTree, ZOrder,
 };
 
 fn fixed(width: u32, height: u32) -> LayoutStyle {
