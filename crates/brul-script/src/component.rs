@@ -1,6 +1,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::rc::Rc;
 
 use brul_ident::{FunctionName, TimerId, TimerKind};
 use brul_reactive::{ReactiveHandle, Signal};
@@ -55,7 +56,7 @@ pub struct Component {
     pending_timers: Vec<TimerRequest>,
     pending_cancels: Vec<TimerId>,
     next_timer: u64,
-    event_calls: HashMap<FunctionName, crate::EventCall>,
+    event_calls: HashMap<FunctionName, Rc<dyn crate::EventCall>>,
     scope: Scope,
     // NOTE: environment frames and host functions are not signals, so their
     // changes wake every reader of them through this one coarse signal
@@ -119,12 +120,16 @@ impl Component {
             .and_then(|host| (&mut **host as &mut dyn std::any::Any).downcast_mut())
     }
 
-    pub fn register_event_call(&mut self, name: impl Into<FunctionName>, call: crate::EventCall) {
-        self.event_calls.insert(name.into(), call);
+    pub fn register_event_call(
+        &mut self,
+        name: impl Into<FunctionName>,
+        call: impl crate::EventCall + 'static,
+    ) {
+        self.event_calls.insert(name.into(), Rc::new(call));
     }
 
-    pub fn event_call(&self, name: &FunctionName) -> Option<crate::EventCall> {
-        self.event_calls.get(name).copied()
+    pub fn event_call(&self, name: &FunctionName) -> Option<Rc<dyn crate::EventCall>> {
+        self.event_calls.get(name).map(Rc::clone)
     }
 
     pub fn set_dispatch(&mut self, dispatch: crate::ScriptDispatch) {

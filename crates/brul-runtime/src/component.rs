@@ -72,7 +72,7 @@ fn start(
                 .iter()
                 .map(|event| ComponentEvent {
                     name: event.name,
-                    call: event.call,
+                    call: Rc::clone(&event.call),
                     params: event.params,
                     component: Rc::clone(&event.component),
                 })
@@ -143,7 +143,7 @@ fn bind(
             target: Rc::clone(component),
             name: argument.name,
             ty: argument.ty.clone(),
-            expression: argument.expression,
+            expression: argument.expression.clone(),
             scope: parent.borrow().scope().clone(),
             component: Rc::clone(parent),
         });

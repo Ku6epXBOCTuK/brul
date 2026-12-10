@@ -4,11 +4,11 @@ use crate::{ComponentHandle, Dyn, EventCall, Object, RunError};
 
 pub(crate) fn call(
     component: &ComponentHandle,
-    function: EventCall,
+    function: &dyn EventCall,
     arguments: Vec<Dyn>,
 ) -> Result<(), RunError> {
     tracing::debug!(arguments = arguments.len(), "calling script function");
-    function(&mut component.borrow_mut(), &arguments)?;
+    function.call(&mut component.borrow_mut(), &arguments)?;
     Ok(())
 }
 

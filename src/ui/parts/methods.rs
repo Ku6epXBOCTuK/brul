@@ -47,9 +47,9 @@ impl<T: Theme> Ui<T> {
                             .find(|owned| owned.owner == *owner)
                             .map(|owned| Rc::clone(&owned.component));
                         if let Some(component) = component {
-                            let call = component.borrow().event_call(function);
-                            if let Some(call) = call {
-                                call(&mut component.borrow_mut(), &[])?;
+                            let handler_call = component.borrow().event_call(function);
+                            if let Some(handler_call) = handler_call {
+                                call(&component, handler_call.as_ref(), Vec::new())?;
                             }
                         }
                     }
@@ -89,7 +89,7 @@ impl<T: Theme> Ui<T> {
             };
             match pending {
                 runtime::Pending::Component(event) => {
-                    call(&event.component, event.call, event.arguments)?;
+                    call(&event.component, event.call.as_ref(), event.arguments)?;
                 }
                 runtime::Pending::Ui(event) => self.dispatch_event(&event)?,
                 runtime::Pending::Raw(event) => self.dispatch_raw_event(&event)?,
@@ -146,7 +146,7 @@ impl<T: Theme> Ui<T> {
         }
         for target in &path.handlers {
             if let Some(handler) = self.handler_index.get(&(*target, kind)) {
-                call(&handler.component, handler.call, arguments(event))?;
+                call(&handler.component, handler.call.as_ref(), arguments(event))?;
             }
         }
         Ok(())
@@ -157,7 +157,7 @@ impl<T: Theme> Ui<T> {
             .handler_index
             .get(&(EventTarget::Window, EventKind::Close))
         {
-            Some(handler) => call(&handler.component, handler.call, Vec::new())?,
+            Some(handler) => call(&handler.component, handler.call.as_ref(), Vec::new())?,
             None => self.commands.borrow_mut().push(WindowCommand::Close),
         }
         Ok(())
@@ -180,7 +180,7 @@ impl<T: Theme> Ui<T> {
             return Ok(false);
         };
         let arguments = arguments.into_iter().map(Dyn::from).collect();
-        call(&component, function, arguments)?;
+        call(&component, function.as_ref(), arguments)?;
         Ok(true)
     }
 

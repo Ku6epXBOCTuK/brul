@@ -6,35 +6,46 @@ use brul_gpu::effect::EffectDef;
 use brul_gui::{Class, EffectSpec, Image, ThemeIndex, WidgetId, WidgetTree};
 use brul_reactive::{EffectScope, ReactiveHandle};
 use brul_script::{Component, Dyn, Error as ScriptError, Scope, Value};
-use brul_syntax::TypeName;
 use brul_syntax::markup::PropType;
 use tracing::error;
 
 use super::ComponentHandle;
-use super::error::ViewError;
 use super::paint::{Textures, set_effect, set_flag, set_offset, set_text, set_texture, texture};
 
-pub type Expression = fn(&mut Component) -> Result<Dyn, ScriptError>;
-pub type TextExpression = fn(&mut Component) -> Result<String, ScriptError>;
-pub type FlagExpression = fn(&mut Component) -> Result<bool, ScriptError>;
-pub type NumberExpression = fn(&mut Component) -> Result<f64, ScriptError>;
+pub trait Expression<T> {
+    fn call(&self, component: &mut Component) -> Result<T, ScriptError>;
+}
+
+impl<F, T> Expression<T> for F
+where
+    F: Fn(&mut Component) -> Result<T, ScriptError>,
+{
+    fn call(&self, component: &mut Component) -> Result<T, ScriptError> {
+        self(component)
+    }
+}
+
+pub type DynExpression = Rc<dyn Expression<Dyn>>;
+pub type TextExpression = Rc<dyn Expression<String>>;
+pub type FlagExpression = Rc<dyn Expression<bool>>;
+pub type NumberExpression = Rc<dyn Expression<f64>>;
 pub type ClassResolver = fn(ThemeIndex, &str) -> Option<Class>;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum PropExpression {
     Number(NumberExpression),
     Text(TextExpression),
     Flag(FlagExpression),
-    Image(Expression),
+    Image(DynExpression),
 }
 
 impl PropExpression {
-    pub fn evaluate(self, component: &mut Component) -> Result<Value, ScriptError> {
+    pub fn evaluate(&self, component: &mut Component) -> Result<Value, ScriptError> {
         Ok(match self {
-            Self::Number(expression) => Value::Number(expression(component)?),
-            Self::Text(expression) => Value::String(expression(component)?.into()),
-            Self::Flag(expression) => Value::Bool(expression(component)?),
-            Self::Image(expression) => Value::from(expression(component)?),
+            Self::Number(expression) => Value::Number(expression.call(component)?),
+            Self::Text(expression) => Value::String(expression.call(component)?.into()),
+            Self::Flag(expression) => Value::Bool(expression.call(component)?),
+            Self::Image(expression) => Value::from(expression.call(component)?),
         })
     }
 }
@@ -69,10 +80,10 @@ pub struct PropBinding {
     pub component: ComponentHandle,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum BindingTarget {
     Text(TextExpression),
-    Image(Expression),
+    Image(DynExpression),
     Checked(FlagExpression),
     Selected(FlagExpression),
     Disabled(FlagExpression),
@@ -83,7 +94,7 @@ pub enum BindingTarget {
     },
     Class {
         resolver: ClassResolver,
-        expression: Expression,
+        expression: DynExpression,
     },
     Effect {
         def: EffectDef,
@@ -141,20 +152,31 @@ pub fn evaluate(binding: &Binding, textures: &Textures) -> Write {
         .set_scope(binding.scope.clone());
     let component = &binding.component;
     match &binding.target {
-        BindingTarget::Text(expression) => Write::Text(string(component, *expression)),
-        BindingTarget::Image(expression) => Write::Image(texture(component, *expression, textures)),
-        BindingTarget::Checked(expression) => Write::Checked(flag(component, *expression)),
-        BindingTarget::Selected(expression) => Write::Selected(flag(component, *expression)),
-        BindingTarget::Disabled(expression) => Write::Disabled(flag(component, *expression)),
-        BindingTarget::Visible(expression) => Write::Visible(flag(component, *expression)),
-        BindingTarget::Offset { x, y } => {
-            Write::Offset(offset_value(component, *x), offset_value(component, *y))
+        BindingTarget::Text(expression) => Write::Text(evaluated(component, expression.as_ref())),
+        BindingTarget::Image(expression) => {
+            Write::Image(texture(component, expression.as_ref(), textures))
         }
+        BindingTarget::Checked(expression) => {
+            Write::Checked(evaluated(component, expression.as_ref()))
+        }
+        BindingTarget::Selected(expression) => {
+            Write::Selected(evaluated(component, expression.as_ref()))
+        }
+        BindingTarget::Disabled(expression) => {
+            Write::Disabled(evaluated(component, expression.as_ref()))
+        }
+        BindingTarget::Visible(expression) => {
+            Write::Visible(evaluated(component, expression.as_ref()))
+        }
+        BindingTarget::Offset { x, y } => Write::Offset(
+            offset_value(component, x.as_deref()),
+            offset_value(component, y.as_deref()),
+        ),
         BindingTarget::Class {
             resolver,
             expression,
         } => Write::Class {
-            name: class_value(component, *expression),
+            name: class_value(component, expression),
             resolver: *resolver,
         },
         BindingTarget::Effect { def, args } => {
@@ -188,11 +210,8 @@ pub fn write(write: Write, widget: WidgetId, tree: &mut WidgetTree) {
     }
 }
 
-fn evaluated<T>(
-    component: &RefCell<Component>,
-    expression: fn(&mut Component) -> Result<T, ScriptError>,
-) -> Option<T> {
-    match expression(&mut component.borrow_mut()) {
+fn evaluated<T>(component: &RefCell<Component>, expression: &dyn Expression<T>) -> Option<T> {
+    match expression.call(&mut component.borrow_mut()) {
         Ok(value) => Some(value),
         Err(error) => {
             error!(%error, "binding expression failed");
@@ -201,16 +220,8 @@ fn evaluated<T>(
     }
 }
 
-fn value(component: &RefCell<Component>, expression: Expression) -> Option<Value> {
-    evaluated(component, expression).map(Value::from)
-}
-
-fn string(component: &RefCell<Component>, expression: TextExpression) -> Option<String> {
-    evaluated(component, expression)
-}
-
-fn flag(component: &RefCell<Component>, expression: FlagExpression) -> Option<bool> {
-    evaluated(component, expression)
+fn value(component: &RefCell<Component>, expression: &DynExpression) -> Option<Value> {
+    evaluated(component, expression.as_ref()).map(Value::from)
 }
 
 fn effect_value(
@@ -220,7 +231,7 @@ fn effect_value(
 ) -> Option<EffectSpec> {
     let mut values = Vec::with_capacity(args.len());
     for expression in args {
-        values.push(evaluated(component, *expression)?);
+        values.push(evaluated(component, expression.as_ref())?);
     }
     match def.pack(&values) {
         Ok(params) => Some(EffectSpec {
@@ -239,44 +250,12 @@ thread_local! {
     static UNKNOWN_CLASSES: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
-fn class_value(component: &RefCell<Component>, expression: Expression) -> Option<String> {
+fn class_value(component: &RefCell<Component>, expression: &DynExpression) -> Option<String> {
     let name = match value(component, expression)? {
         Value::Null => return None,
         value => value.as_text()?.to_owned(),
     };
     (!name.is_empty()).then_some(name)
-}
-
-pub fn text(
-    component: &mut Component,
-    expression: TextExpression,
-    name: &str,
-) -> Result<String, ViewError> {
-    expression(component).map_err(|_| {
-        ViewError::expected(
-            "Text content",
-            &PropType::String,
-            component
-                .read(name)
-                .map_or("unknown", |value| value.type_name()),
-        )
-    })
-}
-
-pub fn boolean(
-    component: &mut Component,
-    expression: FlagExpression,
-    name: &str,
-) -> Result<bool, ViewError> {
-    expression(component).map_err(|_| {
-        ViewError::expected(
-            format!("parameter '{name}'"),
-            &PropType::Bool,
-            component
-                .read(name)
-                .map_or("unknown", |value| value.type_name()),
-        )
-    })
 }
 
 fn pixels(value: f64) -> Option<i32> {
@@ -286,26 +265,9 @@ fn pixels(value: f64) -> Option<i32> {
     Some(value.round() as i32)
 }
 
-pub fn offset(
-    component: &mut Component,
-    expression: Option<NumberExpression>,
-    name: &str,
-) -> Result<i32, ViewError> {
-    let Some(expression) = expression else {
-        return Ok(0);
-    };
-    pixels(expression(component)?).ok_or_else(|| {
-        ViewError::expected(
-            format!("parameter '{name}'"),
-            &PropType::Number,
-            "out of range",
-        )
-    })
-}
-
 pub(crate) fn offset_value(
     component: &RefCell<Component>,
-    expression: Option<NumberExpression>,
+    expression: Option<&dyn Expression<f64>>,
 ) -> Option<i32> {
     let Some(expression) = expression else {
         return Some(0);

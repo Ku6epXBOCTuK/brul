@@ -124,7 +124,11 @@ pub(super) fn seeded_view(
     LAST_ID.with(|slot| *slot.borrow_mut() = Some(id));
     Ok(Built {
         widget,
-        bindings: vec![Binding::new(component, id, BindingTarget::Text(name))],
+        bindings: vec![Binding::new(
+            component,
+            id,
+            BindingTarget::Text(Rc::new(name)),
+        )],
         handlers: Vec::new(),
         props: Vec::new(),
     })

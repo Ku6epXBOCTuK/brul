@@ -3,7 +3,7 @@ macro_rules! typed_expr {
         fn read(component: &mut Component) -> Result<$ty, ScriptError> {
             (&component.read($name)?).try_into()
         }
-        read
+        Rc::new(read) as Rc<dyn Expression<$ty>>
     }};
 }
 
@@ -12,7 +12,7 @@ macro_rules! expr {
         fn read(component: &mut Component) -> Result<Dyn, ScriptError> {
             Ok(Dyn::from(component.read($name)?))
         }
-        read
+        Rc::new(read) as Rc<dyn Expression<Dyn>>
     }};
 }
 

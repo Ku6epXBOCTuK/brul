@@ -14,7 +14,7 @@ pub use brul_reactive::{Effect, EffectScope, Reactive, ReactiveHandle, Signal};
 pub use brul_runtime::{
     Attachment, Binding, BindingTarget, Build, BuildParts, Built, Capability, CapabilityContext,
     Clipboard, ComponentEvent, ComponentHandle, DEFAULT_SLOT, Dispatch, Element, EventQueue,
-    EventSink, FlagExpression, Handler, HookResult, Hooks, Instance, NumberExpression,
+    EventSink, Expression, FlagExpression, Handler, HookResult, Hooks, Instance, NumberExpression,
     PainterGuard, PropArgument, PropBinding, PropExpression, RawEvent, RawEventHook, RawEventSet,
     RawKind, Rebuilt, RowInfo, RowKey, Services, SharedStates, SlotArgument, Slots, StateId,
     States, Structure, TextExpression, View, ViewError, apply_capability, emit_widget_event,

@@ -11,13 +11,13 @@ fn event_host(events: Vec<ComponentEvent>) -> (EventHost, EventQueue) {
 }
 
 fn event(
-    call: EventCall,
+    call: impl EventCall + 'static,
     params: &'static [PropType],
     component: &ComponentHandle,
 ) -> ComponentEvent {
     ComponentEvent {
         name: "click",
-        call,
+        call: Rc::new(call),
         params,
         component: Rc::clone(component),
     }
@@ -84,7 +84,7 @@ fn event_host_queues_the_body_and_leaves_errors_to_the_delivery() {
         arguments,
     } = take_component(&queue);
     assert_eq!(
-        call(&mut component.borrow_mut(), &arguments)
+        call.call(&mut component.borrow_mut(), &arguments)
             .unwrap_err()
             .reason(),
         ScriptError::DivisionByZero.reason()

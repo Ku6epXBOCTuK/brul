@@ -63,17 +63,17 @@ fn a_registered_widget_receives_its_props_and_declares_its_events() {
         brul::PropArgument {
             name: "value",
             ty: brul::PropType::Number,
-            expression: brul::PropExpression::Number(number),
+            expression: brul::PropExpression::Number(Rc::new(number)),
         },
         brul::PropArgument {
             name: "label",
             ty: brul::PropType::String,
-            expression: brul::PropExpression::Text(text),
+            expression: brul::PropExpression::Text(Rc::new(text)),
         },
     ];
     let events = [brul::ComponentEvent {
         name: "changed",
-        call: brul::noop_event,
+        call: Rc::new(brul::noop_event),
         params: &[brul::PropType::Number],
         component: Rc::clone(&parent),
     }];

@@ -22,8 +22,8 @@ mod structure;
 mod tests;
 
 pub use binding::{
-    Binding, BindingTarget, Bindings, ClassResolver, Expression, FlagExpression, NumberExpression,
-    PropBinding, PropExpression, TextExpression, Write, boolean, evaluate, offset, text, write,
+    Binding, BindingTarget, Bindings, ClassResolver, DynExpression, Expression, FlagExpression,
+    NumberExpression, PropBinding, PropExpression, TextExpression, Write, evaluate, write,
 };
 pub use brul_event::{Event, EventKind, EventSet, RawEvent, RawEventSet, RawKind};
 pub use brul_gui::{

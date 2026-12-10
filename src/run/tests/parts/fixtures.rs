@@ -51,7 +51,11 @@ pub(super) fn generated_view(
     let id = widget.id();
     Ok(Built {
         widget,
-        bindings: vec![Binding::new(component, id, BindingTarget::Text(name))],
+        bindings: vec![Binding::new(
+            component,
+            id,
+            BindingTarget::Text(Rc::new(name)),
+        )],
         handlers: Vec::new(),
         props: Vec::new(),
     })

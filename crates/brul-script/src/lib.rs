@@ -33,7 +33,19 @@ pub type Items = Vec<Dyn>;
 pub type ScriptInit = fn(&mut Component) -> Result<(), Error>;
 pub type ScriptDispatch = fn(&mut Component, &str, Vec<Dyn>) -> Result<Dyn, Error>;
 pub type ScriptCall = fn(&mut Component, &dyn std::any::Any) -> Result<Dyn, Error>;
-pub type EventCall = fn(&mut Component, &[Dyn]) -> Result<Dyn, Error>;
+
+pub trait EventCall {
+    fn call(&self, component: &mut Component, arguments: &[Dyn]) -> Result<Dyn, Error>;
+}
+
+impl<F> EventCall for F
+where
+    F: Fn(&mut Component, &[Dyn]) -> Result<Dyn, Error>,
+{
+    fn call(&self, component: &mut Component, arguments: &[Dyn]) -> Result<Dyn, Error> {
+        self(component, arguments)
+    }
+}
 
 pub fn noop_event(_component: &mut Component, _arguments: &[Dyn]) -> Result<Dyn, Error> {
     Ok(Dyn::null())

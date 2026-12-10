@@ -12,7 +12,8 @@ use brul_window::{TimerCommand, WindowCommand, WindowKey};
 
 use crate::run::generated_built;
 use crate::{
-    Binding, BindingTarget, Component, Dyn, Error, EventSet, RawEventSet, RowInfo, RowKey, Script,
+    Binding, BindingTarget, Component, Dyn, Error, EventSet, Expression, RawEventSet, RowInfo,
+    RowKey, Script,
 };
 
 const NAMES: &[&str] = &[
@@ -32,7 +33,7 @@ macro_rules! typed_read {
         fn read(component: &mut Component) -> Result<$ty, Error> {
             (&component.read($name)?).try_into()
         }
-        read
+        Rc::new(read) as Rc<dyn Expression<$ty>>
     }};
 }
 

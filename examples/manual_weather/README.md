@@ -11,7 +11,8 @@ the runtime contract reference for the generated weather counterpart.
   scroll.
 - `Binding::Text`, `Binding::Visible` and `Binding::Effect`.
 - `register_structure` as a handwritten `if` that rebuilds the active page.
-- `Handler::new` with `EventKind::Click` for the five rail views.
+- `Handler::new` with `EventKind::Click` and a captured view for each of the
+  five rail buttons.
 - Inline SVG weather icons rasterized through `Image`.
 - A shader that draws the background behind the interface.
 - A fixed offline forecast that mirrors the sample data of the reference app.

@@ -201,7 +201,7 @@ pub(super) fn image_view(
     let id = widget.id();
     Ok(Built {
         widget,
-        bindings: vec![binding(component, id, BindingTarget::Image(icon))],
+        bindings: vec![binding(component, id, BindingTarget::Image(Rc::new(icon)))],
         handlers: Vec::new(),
         props: Vec::new(),
     })

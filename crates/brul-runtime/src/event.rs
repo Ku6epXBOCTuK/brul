@@ -14,7 +14,7 @@ use super::component::accepts_prop;
 pub struct Handler {
     pub widget: Option<WidgetId>,
     pub event: EventKind,
-    pub call: EventCall,
+    pub call: Rc<dyn EventCall>,
     pub component: ComponentHandle,
 }
 
@@ -23,12 +23,12 @@ impl Handler {
         component: &ComponentHandle,
         widget: Option<WidgetId>,
         event: EventKind,
-        call: EventCall,
+        call: impl EventCall + 'static,
     ) -> Self {
         Self {
             widget,
             event,
-            call,
+            call: Rc::new(call),
             component: Rc::clone(component),
         }
     }
@@ -36,14 +36,14 @@ impl Handler {
 
 pub struct ComponentEvent {
     pub name: &'static str,
-    pub call: EventCall,
+    pub call: Rc<dyn EventCall>,
     pub params: &'static [PropType],
     pub component: ComponentHandle,
 }
 
 pub struct PendingEvent {
     pub component: ComponentHandle,
-    pub call: EventCall,
+    pub call: Rc<dyn EventCall>,
     pub arguments: Vec<Dyn>,
 }
 
@@ -127,7 +127,7 @@ impl Host for EventHost {
         }
         self.queue.push(PendingEvent {
             component: Rc::clone(&event.component),
-            call: event.call,
+            call: Rc::clone(&event.call),
             arguments: arguments.iter().cloned().map(Dyn::from).collect(),
         });
         Ok(Value::Null)

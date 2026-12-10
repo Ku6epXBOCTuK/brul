@@ -1,37 +1,27 @@
+use std::rc::Rc;
+
 use brul::gui::{
     Align, Color, Dimension, Direction, DragRegion, Gradient, Image, Justify, LayoutStyle, Paint,
     Shadow, Sides, StyleSet, StyleState, TextStyle, Widget, WidgetStyle, WidgetStylePatch, ZOrder,
 };
 use brul::{
-    Binding, BindingTarget, Build, Built, Component, ComponentHandle, Dyn, Error, EventCall,
-    EventKind, FlagExpression, Handler, NumberExpression, RowInfo, TextExpression, Value,
-    ViewError, register_structure,
+    Binding, BindingTarget, Build, Built, Component, ComponentHandle, Dyn, Error, EventKind,
+    Expression, Handler, NumberExpression, RowInfo, Value, ViewError, register_structure,
 };
 
 use crate::data::{Forecast, condition, icon_code};
 use crate::{BRUL_EFFECT_SKY, WeatherTheme};
 
+const VIEWS: [&str; 5] = ["now", "calendar", "map", "charts", "settings"];
+
 const NAMES: &[&str] = &[
     "view",
-    "show_now",
-    "show_calendar",
-    "show_map",
-    "show_charts",
-    "show_settings",
     "temp",
     "condition",
     "place",
     "sky_warmth",
     "sky_glow",
     "sky_rain",
-];
-
-const VIEW_FLAGS: [&str; 5] = [
-    "show_now",
-    "show_calendar",
-    "show_map",
-    "show_charts",
-    "show_settings",
 ];
 
 const INK: Color = Color::rgb(238, 244, 255);
@@ -63,11 +53,6 @@ pub fn names() -> &'static [&'static str] {
 pub fn seeds() -> Vec<(&'static str, Value)> {
     vec![
         ("view", Value::from("now")),
-        ("show_now", Value::Bool(true)),
-        ("show_calendar", Value::Bool(false)),
-        ("show_map", Value::Bool(false)),
-        ("show_charts", Value::Bool(false)),
-        ("show_settings", Value::Bool(false)),
         ("temp", Value::Number(11.0)),
         ("condition", Value::from("Partly cloudy")),
         ("place", Value::from("Amsterdam")),
@@ -83,10 +68,6 @@ fn text_of(component: &mut Component, name: &str) -> Result<String, Error> {
 
 fn number_of(component: &mut Component, name: &str) -> Result<f64, Error> {
     f64::try_from(&component.read(name)?)
-}
-
-fn flag_of(component: &mut Component, name: &str) -> Result<bool, Error> {
-    bool::try_from(&component.read(name)?)
 }
 
 fn temp_text(component: &mut Component) -> Result<String, Error> {
@@ -105,26 +86,6 @@ fn view_name(component: &mut Component) -> Result<Value, Error> {
     component.read("view")
 }
 
-fn show_now(component: &mut Component) -> Result<bool, Error> {
-    flag_of(component, "show_now")
-}
-
-fn show_calendar(component: &mut Component) -> Result<bool, Error> {
-    flag_of(component, "show_calendar")
-}
-
-fn show_map(component: &mut Component) -> Result<bool, Error> {
-    flag_of(component, "show_map")
-}
-
-fn show_charts(component: &mut Component) -> Result<bool, Error> {
-    flag_of(component, "show_charts")
-}
-
-fn show_settings(component: &mut Component) -> Result<bool, Error> {
-    flag_of(component, "show_settings")
-}
-
 fn warmth(component: &mut Component) -> Result<f64, Error> {
     number_of(component, "sky_warmth")
 }
@@ -138,39 +99,8 @@ fn rain(component: &mut Component) -> Result<f64, Error> {
 }
 
 fn select(component: &mut Component, view: &'static str) -> Result<Dyn, Error> {
-    for name in VIEW_FLAGS {
-        component.assign(name, Value::Bool(false))?;
-    }
-    let flag = match view {
-        "now" => "show_now",
-        "calendar" => "show_calendar",
-        "map" => "show_map",
-        "charts" => "show_charts",
-        _ => "show_settings",
-    };
-    component.assign(flag, Value::Bool(true))?;
     component.assign("view", Value::from(view))?;
     Ok(Dyn::from(()))
-}
-
-fn now_click(component: &mut Component, _: &[Dyn]) -> Result<Dyn, Error> {
-    select(component, "now")
-}
-
-fn calendar_click(component: &mut Component, _: &[Dyn]) -> Result<Dyn, Error> {
-    select(component, "calendar")
-}
-
-fn map_click(component: &mut Component, _: &[Dyn]) -> Result<Dyn, Error> {
-    select(component, "map")
-}
-
-fn charts_click(component: &mut Component, _: &[Dyn]) -> Result<Dyn, Error> {
-    select(component, "charts")
-}
-
-fn settings_click(component: &mut Component, _: &[Dyn]) -> Result<Dyn, Error> {
-    select(component, "settings")
 }
 
 fn label(content: impl Into<String>, size: u16, weight: u16, color: Color) -> Widget {
@@ -249,13 +179,13 @@ fn bound_text(
     size: u16,
     weight: u16,
     color: Color,
-    expression: TextExpression,
+    expression: impl Expression<String> + 'static,
 ) -> Widget {
     let widget = label(initial, size, weight, color);
     bindings.push(Binding::new(
         component,
         widget.id(),
-        BindingTarget::Text(expression),
+        BindingTarget::Text(Rc::new(expression)),
     ));
     widget
 }
@@ -265,13 +195,13 @@ fn bound_visible(
     bindings: &mut Vec<Binding>,
     mut widget: Widget,
     initial: bool,
-    expression: FlagExpression,
+    expression: impl Expression<bool> + 'static,
 ) -> Widget {
     widget = widget.visible(initial);
     bindings.push(Binding::new(
         component,
         widget.id(),
-        BindingTarget::Visible(expression),
+        BindingTarget::Visible(Rc::new(expression)),
     ));
     widget
 }
@@ -281,15 +211,18 @@ fn rail(
     bindings: &mut Vec<Binding>,
     handlers: &mut Vec<Handler>,
 ) -> Widget {
-    let entries: [(&str, &str, EventCall, FlagExpression); 5] = [
-        ("Now", "partly", now_click, show_now),
-        ("10d", "calendar", calendar_click, show_calendar),
-        ("Map", "map", map_click, show_map),
-        ("Chart", "chart", charts_click, show_charts),
-        ("Set", "settings", settings_click, show_settings),
+    let entries = [
+        ("Now", "partly", VIEWS[0]),
+        ("10d", "calendar", VIEWS[1]),
+        ("Map", "map", VIEWS[2]),
+        ("Chart", "chart", VIEWS[3]),
+        ("Set", "settings", VIEWS[4]),
     ];
     let mut buttons = Vec::new();
-    for (title, glyph, call, selected) in entries {
+    for (title, glyph, view) in entries {
+        let selected = move |component: &mut Component| {
+            Ok(component.read("view")?.as_text().unwrap_or("now") == view)
+        };
         let marker = bound_visible(
             component,
             bindings,
@@ -334,7 +267,7 @@ fn rail(
             component,
             Some(button.id()),
             EventKind::Click,
-            call,
+            move |component: &mut Component, _: &[Dyn]| select(component, view),
         ));
         buttons.push(Widget::row(vec![marker, button]).with_layout(LayoutStyle {
             width: Dimension::Px(76),
@@ -848,7 +781,7 @@ fn rebuild_page(
 }
 
 fn attach_effect(component: &ComponentHandle, bindings: &mut Vec<Binding>, root: &Widget) {
-    let effect_args: Vec<NumberExpression> = vec![warmth, glow, rain];
+    let effect_args: Vec<NumberExpression> = vec![Rc::new(warmth), Rc::new(glow), Rc::new(rain)];
     bindings.push(Binding::new(
         component,
         root.id(),

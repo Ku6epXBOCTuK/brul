@@ -314,7 +314,7 @@ pub(super) fn raising_view(
     };
     let events = [runtime::ComponentEvent {
         name: "clicked",
-        call: applied_call,
+        call: Rc::new(applied_call),
         params: &[],
         component: Rc::clone(component),
     }];

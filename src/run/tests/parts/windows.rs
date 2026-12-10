@@ -9,7 +9,10 @@ fn closing_a_window_drops_its_ui() {
     assert!(runtime.uis.is_empty());
 }
 
-fn key_view(component: &ComponentHandle, call: crate::EventCall) -> Result<Built, ViewError> {
+fn key_view(
+    component: &ComponentHandle,
+    call: impl crate::EventCall + 'static,
+) -> Result<Built, ViewError> {
     let widget = Widget::text("");
     Ok(Built {
         widget,

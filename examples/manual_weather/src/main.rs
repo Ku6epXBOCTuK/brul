@@ -124,7 +124,7 @@ mod tests {
         let values = {
             let mut state = component.borrow_mut();
             args.iter()
-                .map(|arg| arg(&mut state).expect("effect argument"))
+                .map(|arg| arg.call(&mut state).expect("effect argument"))
                 .collect::<Vec<_>>()
         };
         let expected = SkyParams {
@@ -235,5 +235,25 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn every_rail_button_selects_its_own_view() {
+        let component = component();
+        let built = built(&component);
+        assert_eq!(built.handlers.len(), 5);
+        for (index, view) in ["now", "calendar", "map", "charts", "settings"]
+            .into_iter()
+            .enumerate()
+        {
+            built.handlers[index]
+                .call
+                .call(&mut component.borrow_mut(), &[])
+                .expect("rail handler");
+            assert_eq!(
+                component.borrow().read("view").unwrap().as_text(),
+                Some(view)
+            );
+        }
     }
 }

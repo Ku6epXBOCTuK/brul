@@ -122,7 +122,11 @@ pub(super) fn theme_view(
     let id = widget.id();
     Ok(Built {
         widget,
-        bindings: vec![Binding::new(component, id, BindingTarget::Text(theme_text))],
+        bindings: vec![Binding::new(
+            component,
+            id,
+            BindingTarget::Text(Rc::new(theme_text)),
+        )],
         handlers: Vec::new(),
         props: Vec::new(),
     })

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use brul_gui::{EffectSpec, Image, Texture, WidgetId, WidgetTree};
-use brul_script::{Component, Value};
+use brul_script::{Component, Dyn, Value};
 use tracing::error;
 
 use super::binding::Expression;
@@ -20,10 +20,10 @@ pub type Textures = Rc<RefCell<TextureCache>>;
 
 pub(crate) fn texture(
     component: &RefCell<Component>,
-    expression: Expression,
+    expression: &dyn Expression<Dyn>,
     textures: &Textures,
 ) -> Option<Image> {
-    let value = match expression(&mut component.borrow_mut()) {
+    let value = match expression.call(&mut component.borrow_mut()) {
         Ok(value) => value,
         Err(error) => {
             error!(%error, "binding expression failed");

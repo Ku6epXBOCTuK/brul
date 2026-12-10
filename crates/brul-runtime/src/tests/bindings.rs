@@ -147,3 +147,65 @@ pub(super) fn image_binding(path: Value) -> (Binding, Textures) {
     };
     (binding, Textures::default())
 }
+
+#[test]
+fn a_binding_and_a_handler_keep_context_captured_in_one_loop() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let views = ["now", "calendar", "map", "charts", "settings"];
+    let mut state = component(graph.clone());
+    state
+        .declare("view", Value::from("calendar"), false)
+        .unwrap();
+    state.declare("picked", Value::Null, false).unwrap();
+    let component = Rc::new(RefCell::new(state));
+    let (ids, tree) = six_widgets();
+
+    let mut handlers = Vec::new();
+    let bindings: Vec<Binding> = views
+        .iter()
+        .enumerate()
+        .map(|(index, view)| {
+            let name = *view;
+            let target = BindingTarget::Visible(Rc::new(move |component: &mut Component| {
+                Ok(component.read("view")?.as_text().unwrap_or("now") == name)
+            }));
+            handlers.push(Handler::new(
+                &component,
+                Some(ids[index]),
+                EventKind::Click,
+                move |component: &mut Component, _: &[Dyn]| {
+                    component.assign("picked", Value::from(views[index]))?;
+                    Ok(Dyn::from(()))
+                },
+            ));
+            Binding {
+                widget: ids[index],
+                target,
+                scope: Scope::default(),
+                component: Rc::clone(&component),
+            }
+        })
+        .collect();
+
+    let binding_graph = component.borrow().handle();
+    let _bindings = Bindings::new(binding_graph, &bindings, &tree, &Textures::default());
+    for (index, _) in views.iter().enumerate() {
+        let visible = tree.borrow().state(ids[index]).expect("state").visible;
+        assert_eq!(
+            visible,
+            index == 1,
+            "widget {index} shows only its own view"
+        );
+    }
+    for (index, handler) in handlers.iter().enumerate() {
+        handler
+            .call
+            .call(&mut component.borrow_mut(), &[])
+            .expect("handler");
+        assert_eq!(
+            component.borrow().read("picked").unwrap(),
+            Value::from(views[index])
+        );
+    }
+}
