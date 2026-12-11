@@ -6,8 +6,8 @@ mod render;
 pub use brul_gui as gui;
 pub use brul_gui::{
     ClipboardData, DispatchEvent, EditBuffer, EditError, Event, EventKind, EventSet, EventTarget,
-    ImeApplyOutcome, LineBreakMode, Position, RawUiEvent, Theme, UiEvent, UnknownTheme, apply_ime,
-    normalize_paste,
+    ImeApplyOutcome, LineBreakMode, Position, RawUiEvent, ThemeChannel, ThemeIndex, ThemeSwitch,
+    UiEvent, apply_ime, normalize_paste,
 };
 pub use brul_macros::attach;
 pub use brul_reactive::{Effect, EffectScope, Reactive, ReactiveHandle, Signal};

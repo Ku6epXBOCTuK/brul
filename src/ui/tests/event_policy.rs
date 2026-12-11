@@ -198,11 +198,10 @@ pub(super) fn one_targeted_event_reaches_the_attachment_and_both_scripts() {
         events: EventSet::from([EventKind::Key]),
         raw_events: RawEventSet::from([brul_gui::RawKind::Key]),
     };
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),
@@ -265,11 +264,10 @@ pub(super) fn a_window_capability_sees_a_raw_key_and_emits_a_semantic_key() {
         events: EventSet::from([EventKind::Key]),
         raw_events: RawEventSet::empty(),
     };
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),
@@ -326,11 +324,10 @@ pub(super) fn a_raw_window_key_stays_with_capabilities() {
         events: EventSet::empty(),
         raw_events: RawEventSet::from([brul_gui::RawKind::Key]),
     };
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),
@@ -415,11 +412,10 @@ pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
         events: EventSet::from([EventKind::Key]),
         raw_events: RawEventSet::from([brul_gui::RawKind::Key]),
     };
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),
@@ -508,7 +504,7 @@ pub(super) fn second_raw(ctx: &CapabilityContext, _: &RawUiEvent) -> HookResult 
 pub(super) fn flags_ui(
     first_event: fn(&CapabilityContext, &UiEvent) -> HookResult,
     first_raw: fn(&CapabilityContext, &RawUiEvent) -> HookResult,
-) -> (Ui<TestTheme>, ComponentHandle) {
+) -> (Ui, ComponentHandle) {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component = component_with(graph.clone(), &["first", "second", "handled", "ran"]);
@@ -542,11 +538,10 @@ pub(super) fn flags_ui(
         events: EventSet::from([EventKind::Key]),
         raw_events: RawEventSet::from([brul_gui::RawKind::Key]),
     };
-    let ui = Ui::assemble_with(
+    let ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),

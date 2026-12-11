@@ -1,10 +1,8 @@
 use super::*;
 #[test]
 fn closing_a_window_drops_its_ui() {
-    let mut runtime = runtime(None);
-    runtime
-        .create(WindowKey(0), ColorScheme::Dark)
-        .expect("first window");
+    let mut runtime = runtime(ThemeIndex::new(0));
+    runtime.create(WindowKey(0)).expect("first window");
     runtime.close(WindowKey(0));
     assert!(runtime.uis.is_empty());
 }
@@ -23,7 +21,7 @@ fn key_view(
 }
 
 fn picker_view(
-    _theme: Option<TestTheme>,
+    _theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -31,7 +29,7 @@ fn picker_view(
 }
 
 fn settings_view(
-    _theme: Option<TestTheme>,
+    _theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -79,7 +77,6 @@ fn a_key_closes_only_the_window_that_received_it() {
         commands: Rc::clone(&commands),
         app: None,
         windows: Rc::new(keys),
-        theme: ThemeChannel::<TestTheme>::new(None),
     });
     let defs = vec![
         WindowDef {
@@ -100,16 +97,12 @@ fn a_key_closes_only_the_window_that_received_it() {
         reactive,
         component,
         commands,
-        ThemeChannel::new(None),
+        ThemeChannel::new(ThemeIndex::new(0)),
         Vec::new(),
         None,
     );
-    runtime
-        .create(WindowKey(0), ColorScheme::Dark)
-        .expect("picker");
-    runtime
-        .create(WindowKey(1), ColorScheme::Dark)
-        .expect("settings");
+    runtime.create(WindowKey(0)).expect("picker");
+    runtime.create(WindowKey(1)).expect("settings");
 
     let commands = runtime
         .dispatch(

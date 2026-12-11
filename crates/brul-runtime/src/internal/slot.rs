@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use brul_gui::{Direction, Widget};
+use brul_gui::{Direction, ThemeIndex, Widget};
 use brul_script::Scope;
 
 use super::ComponentHandle;
@@ -24,7 +24,7 @@ pub struct Slots {
     pub(crate) entries: Vec<SlotArgument>,
 }
 
-pub fn slot(theme: Option<&str>, build: &mut Build, name: &str) -> Result<Built, ViewError> {
+pub fn slot(theme: ThemeIndex, build: &mut Build, name: &str) -> Result<Built, ViewError> {
     let Some(slots) = build.slots() else {
         return Ok(empty_built());
     };

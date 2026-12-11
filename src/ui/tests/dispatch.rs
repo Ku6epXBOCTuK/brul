@@ -36,7 +36,7 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
         events: EventSet::empty(),
         raw_events: RawEventSet::empty(),
     };
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         Built {
             widget: Widget::text(""),
@@ -44,8 +44,7 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
             handlers: Vec::new(),
             props: Vec::new(),
         },
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),
@@ -166,11 +165,10 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
         )],
         props: Vec::new(),
     };
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),
@@ -343,11 +341,10 @@ pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
         events: EventSet::empty(),
         raw_events: RawEventSet::from([brul_gui::RawKind::Key]),
     };
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),
@@ -413,11 +410,10 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
         events: EventSet::empty(),
         raw_events: RawEventSet::from([brul_gui::RawKind::Paste]),
     };
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),

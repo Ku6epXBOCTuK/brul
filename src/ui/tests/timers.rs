@@ -4,7 +4,7 @@ pub(super) fn a_handler_event_runs_after_the_handler_returns() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let (component, built, structures, queue) =
-        generated_built(raising_view, NAMES, None, &[], None, graph).expect("launch");
+        generated_built(raising_view, NAMES, ThemeIndex::new(0), &[], None, graph).expect("launch");
     component
         .borrow_mut()
         .declare("label", Value::String("".into()), false)
@@ -12,11 +12,10 @@ pub(super) fn a_handler_event_runs_after_the_handler_returns() {
     let click = built.handlers[0].widget.expect("widget");
     let text = built.bindings[0].widget;
     component.borrow_mut().set_dispatch(applied_dispatch);
-    let mut ui = Ui::assemble(
+    let mut ui: Ui = Ui::assemble(
         component,
         built,
-        raising_view,
-        None,
+        ThemeIndex::new(0),
         structures,
         None,
         queue,
@@ -34,7 +33,7 @@ pub(super) fn a_handler_event_runs_after_the_handler_returns() {
 }
 
 pub(super) fn child_timer_view(
-    _theme: Option<&str>,
+    _theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -56,18 +55,18 @@ pub(super) fn schedule_child_tick(component: &mut Component) -> Result<(), Error
 }
 
 pub(super) fn nested_timer_view(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let child = runtime::instance(
         build,
         component,
         runtime::Instance {
-            theme: theme.map(Theme::name),
+            theme,
             view: child_timer_view,
             script: Some(script_with(schedule_child_tick)),
             name: "TimerChild",
@@ -93,7 +92,7 @@ pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
     let root = component_with(graph.clone(), &["ran"]);
     root.borrow_mut().register_event_call("child_tick", set_ran);
     let mut build = Build::new(Services::default());
-    let built = nested_timer_view(None, &mut build, &root).expect("view");
+    let built = nested_timer_view(ThemeIndex::new(0), &mut build, &root).expect("view");
     let BuildParts {
         queue,
         structures,
@@ -101,11 +100,10 @@ pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
         ..
     } = build.finish();
     let commands = Rc::new(RefCell::new(Vec::new()));
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&root),
         built,
-        nested_timer_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue,
             structures,
@@ -150,20 +148,24 @@ pub(super) fn owners_are_stable_across_theme_changes() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component = component_with(graph.clone(), &[]);
-    let built = themed_view(None, &mut Build::new(Services::default()), &component).expect("view");
-    let mut ui = Ui::assemble(
+    let built = themed_view(
+        ThemeIndex::new(0),
+        &mut Build::new(Services::default()),
+        &component,
+    )
+    .expect("view");
+    let mut ui: Ui = Ui::assemble(
         component,
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         Vec::new(),
         None,
         EventQueue::default(),
     );
     let first = ui.components[0].owner;
-    ui.set_theme(TestTheme::Dark).expect("theme changes");
+    ui.set_theme(TestTheme::Dark.into());
     let second = ui.components[0].owner;
-    ui.set_theme(TestTheme::Light).expect("theme changes");
+    ui.set_theme(TestTheme::Light.into());
     let third = ui.components[0].owner;
     assert_eq!(first, second);
     assert_eq!(second, third);
@@ -175,18 +177,22 @@ pub(super) fn a_timer_survives_a_theme_change() {
     let graph = reactive.handle();
     let component = component_with(graph.clone(), &["ran"]);
     component.borrow_mut().every(500.0, "tick").expect("every");
-    let built = themed_view(None, &mut Build::new(Services::default()), &component).expect("view");
-    let mut ui = Ui::assemble(
+    let built = themed_view(
+        ThemeIndex::new(0),
+        &mut Build::new(Services::default()),
+        &component,
+    )
+    .expect("view");
+    let mut ui: Ui = Ui::assemble(
         component,
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         Vec::new(),
         None,
         EventQueue::default(),
     );
     let owner = ui.components[0].owner;
-    ui.set_theme(TestTheme::Dark).expect("theme changes");
+    ui.set_theme(TestTheme::Dark.into());
     assert_eq!(ui.components[0].owner, owner);
     ui.dispatch(&[UiEvent::window(Event::timer(owner, "tick".into())).into()])
         .expect("dispatch");
@@ -198,14 +204,19 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let script = script_with(shown_false);
-    let (component, built, structures, queue) =
-        generated_built(timer_structure_view, NAMES, None, &[], Some(script), graph)
-            .expect("launch succeeds");
-    let mut ui = Ui::assemble(
+    let (component, built, structures, queue) = generated_built(
+        timer_structure_view,
+        NAMES,
+        ThemeIndex::new(0),
+        &[],
+        Some(script),
+        graph,
+    )
+    .expect("launch succeeds");
+    let mut ui: Ui = Ui::assemble(
         component,
         built,
-        timer_structure_view,
-        None,
+        ThemeIndex::new(0),
         structures,
         None,
         queue,
@@ -243,14 +254,19 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let script = script_with(list_script);
-    let (component, built, structures, queue) =
-        generated_built(timer_rows_view, NAMES, None, &[], Some(script), graph)
-            .expect("launch succeeds");
-    let mut ui = Ui::assemble(
+    let (component, built, structures, queue) = generated_built(
+        timer_rows_view,
+        NAMES,
+        ThemeIndex::new(0),
+        &[],
+        Some(script),
+        graph,
+    )
+    .expect("launch succeeds");
+    let mut ui: Ui = Ui::assemble(
         component,
         built,
-        timer_rows_view,
-        None,
+        ThemeIndex::new(0),
         structures,
         None,
         queue,
@@ -301,11 +317,11 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
 }
 
 pub(super) fn raising_view(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let script = Script::Generated {
@@ -322,7 +338,7 @@ pub(super) fn raising_view(
         build,
         component,
         runtime::Instance {
-            theme: theme.map(Theme::name),
+            theme,
             view: child_view,
             script: Some(script),
             name: "Child",

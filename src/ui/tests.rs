@@ -13,7 +13,7 @@ use brul_window::{TimerCommand, WindowCommand, WindowKey};
 use crate::run::generated_built;
 use crate::{
     Binding, BindingTarget, Component, Dyn, Error, EventSet, Expression, RawEventSet, RowInfo,
-    RowKey, Script,
+    RowKey, Script, ViewError,
 };
 
 const NAMES: &[&str] = &[
@@ -61,12 +61,12 @@ fn shown(component: &mut Component) -> Result<Value, Error> {
 }
 
 fn rebuild_shown(
-    theme: Option<&str>,
+    theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
     _old_rows: &[RowInfo],
 ) -> Result<(Built, Vec<RowInfo>), ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let mut widget = Widget::view(Direction::Column, Vec::new());
@@ -88,7 +88,7 @@ fn rebuild_shown(
 }
 
 fn rebuild_timer_structure(
-    _theme: Option<&str>,
+    _theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
     _old_rows: &[RowInfo],
@@ -103,7 +103,7 @@ fn rebuild_timer_structure(
             build,
             component,
             runtime::Instance {
-                theme: None,
+                theme: ThemeIndex::new(0),
                 view: child_timer_view,
                 script: Some(script_with(schedule_child_tick)),
                 name: "TimerChild",
@@ -128,11 +128,11 @@ fn rebuild_timer_structure(
 }
 
 fn timer_structure_view(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let holder = Widget::view(Direction::Column, Vec::new());
@@ -161,7 +161,7 @@ fn list_script(component: &mut Component) -> Result<(), Error> {
 }
 
 fn rebuild_timer_rows(
-    _theme: Option<&str>,
+    _theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
     old_rows: &[RowInfo],
@@ -198,7 +198,7 @@ fn rebuild_timer_rows(
             build,
             component,
             runtime::Instance {
-                theme: None,
+                theme: ThemeIndex::new(0),
                 view: child_timer_view,
                 script: Some(script_with(schedule_child_tick)),
                 name: "TimerChild",
@@ -231,11 +231,11 @@ fn rebuild_timer_rows(
 }
 
 fn timer_rows_view(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let holder = Widget::view(Direction::Column, Vec::new());
@@ -256,11 +256,11 @@ fn timer_rows_view(
 }
 
 fn structured_view(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let widget = Widget::view(Direction::Column, Vec::new());
@@ -273,7 +273,7 @@ fn structured_view(
     })
 }
 
-fn child_count<T: Theme>(ui: &Ui<T>, parent: WidgetId) -> usize {
+fn child_count(ui: &Ui, parent: WidgetId) -> usize {
     let children = ui
         .tree
         .borrow_mut()
@@ -291,18 +291,17 @@ fn structure_rebuilds_when_its_value_changes() {
     let (component, built, structures, queue) = generated_built(
         structured_view,
         NAMES,
-        None,
+        ThemeIndex::new(0),
         &[],
         Some(script_with(shown_false)),
         graph,
     )
     .expect("launch succeeds");
     let parent = built.widget.id();
-    let mut ui = Ui::assemble(
+    let mut ui: Ui = Ui::assemble(
         component,
         built,
-        structured_view,
-        None,
+        ThemeIndex::new(0),
         structures,
         None,
         queue,
@@ -320,7 +319,7 @@ fn structure_rebuilds_when_its_value_changes() {
 }
 
 fn slot_child_view(
-    _theme: Option<&str>,
+    _theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -335,12 +334,12 @@ fn slot_child_view(
 }
 
 fn rebuild_slot(
-    _theme: Option<&str>,
+    _theme: ThemeIndex,
     build: &mut Build,
     _component: &ComponentHandle,
     _old_rows: &[RowInfo],
 ) -> Result<(Built, Vec<RowInfo>), ViewError> {
-    let built = runtime::slot(None, build, runtime::DEFAULT_SLOT)?;
+    let built = runtime::slot(ThemeIndex::new(0), build, runtime::DEFAULT_SLOT)?;
     Ok((
         Built {
             widget: Widget::view(Direction::Column, built.widget.into_children()),
@@ -353,7 +352,7 @@ fn rebuild_slot(
 }
 
 fn slot_fill(
-    _theme: Option<&str>,
+    _theme: ThemeIndex,
     _build: &mut Build,
     _component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -366,7 +365,7 @@ fn slot_fill(
 }
 
 fn slot_view(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -378,7 +377,7 @@ fn slot_view(
         build,
         component,
         runtime::Instance {
-            theme: theme.map(Theme::name),
+            theme,
             view: slot_child_view,
             script: None,
             name: "Slot",
@@ -396,20 +395,25 @@ fn a_slot_survives_a_structure_rebuild() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let (_component, _built, structures, _queue) =
-        generated_built(slot_view, NAMES, None, &[], None, graph).expect("launch");
+        generated_built(slot_view, NAMES, ThemeIndex::new(0), &[], None, graph).expect("launch");
     assert_eq!(structures.len(), 1);
     let mut build = Build::with_slots(structures[0].slots.clone(), Services::default());
-    let rebuilt =
-        (structures[0].rebuild)(None, &mut build, &structures[0].component, &[]).expect("rebuild");
+    let rebuilt = (structures[0].rebuild)(
+        ThemeIndex::new(0),
+        &mut build,
+        &structures[0].component,
+        &[],
+    )
+    .expect("rebuild");
     assert_eq!(rebuilt.0.widget.into_children().len(), 1);
 }
 
 fn bound_view(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let holder = Widget::view(Direction::Column, Vec::new());
@@ -423,12 +427,12 @@ fn bound_view(
 }
 
 fn rebuild_bound(
-    theme: Option<&str>,
+    theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
     _old_rows: &[RowInfo],
 ) -> Result<(Built, Vec<RowInfo>), ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let mut children = Vec::new();

@@ -119,7 +119,7 @@ pub use text::{
 pub use texture::{
     Advance, ExternalTexture, Revision, Texture, TextureError, TextureFrame, TextureSnapshot,
 };
-pub use theme::{Theme, ThemeIndex, UnknownTheme};
+pub use theme::{ThemeChannel, ThemeIndex, ThemeSwitch};
 pub use widget::{
     Anchor, CaretArea, Class, ClipboardData, Dirty, DispatchEvent, DragRegion, EditBuffer,
     EditError, Event, EventKind, EventSet, EventTarget, FunctionName, ImeApplyOutcome, ImeKind,

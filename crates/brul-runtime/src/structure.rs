@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use brul_gui::{Widget, WidgetId};
+use brul_gui::{ThemeIndex, Widget, WidgetId};
 use brul_script::{Component, Error as ScriptError, Scope, Value};
 
 use super::ComponentHandle;
@@ -24,9 +24,9 @@ where
     }
 }
 pub type Rebuilt = Result<(Built, Vec<RowInfo>), ViewError>;
-pub type StructureRebuild = fn(Option<&str>, &mut Build, &ComponentHandle, &[RowInfo]) -> Rebuilt;
+pub type StructureRebuild = fn(ThemeIndex, &mut Build, &ComponentHandle, &[RowInfo]) -> Rebuilt;
 
-pub type View = fn(Option<&str>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>;
+pub type View = fn(ThemeIndex, &mut Build, &ComponentHandle) -> Result<Built, ViewError>;
 
 #[derive(Clone)]
 pub struct Structure {

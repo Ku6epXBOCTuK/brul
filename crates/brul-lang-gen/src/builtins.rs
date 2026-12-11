@@ -155,11 +155,7 @@ pub fn markers() -> TokenStream {
             }
         };
         let invoke = match host.special {
-            Some(HostSpecial::Theme) => quote! {
-                let value = component.call(#name, &[])?;
-                String::try_from(&value)
-            },
-            Some(HostSpecial::OpenWindow) | Some(HostSpecial::SetTheme) => quote! {
+            Some(HostSpecial::OpenWindow) => quote! {
                 let _ = component.call(#name, #call)?;
                 Ok(())
             },
@@ -218,18 +214,6 @@ pub fn host_dispatch() -> TokenStream {
         };
         let name = spec.name;
         let body = match host.special {
-            Some(HostSpecial::Theme) => quote! {
-                no_arguments(arguments, name)?;
-                Ok(match self.theme_name() {
-                    Some(theme) => Value::String(theme.into()),
-                    None => Value::Null,
-                })
-            },
-            Some(HostSpecial::SetTheme) => quote! {
-                let name: String = one_argument(arguments, #name)?;
-                self.request_theme(name)?;
-                Ok(Value::Null)
-            },
             Some(HostSpecial::OpenWindow) => quote! {
                 let window: String = one_argument(arguments, #name)?;
                 let Some(key) = self.windows.get(window.as_str()) else {
@@ -267,7 +251,7 @@ pub fn host_dispatch() -> TokenStream {
     });
 
     quote! {
-        impl<T: Theme> CommandHost<T> {
+        impl CommandHost {
             fn framework_call(
                 &mut self,
                 name: &str,

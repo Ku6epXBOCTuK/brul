@@ -7,8 +7,6 @@ pub enum ArgSpec {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostSpecial {
-    Theme,
-    SetTheme,
     OpenWindow,
 }
 
@@ -57,30 +55,6 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         result: "Number",
         emit: EmitSpec::Function("brul::builtins::len"),
         note: "array length",
-    },
-    BuiltinSpec {
-        name: "theme",
-        arguments: &[],
-        result: "String",
-        emit: EmitSpec::Host(HostEmit {
-            marker: "Theme",
-            command: None,
-            argument: None,
-            special: Some(HostSpecial::Theme),
-        }),
-        note: "last requested theme in this script tick, else the current theme; null before the first window",
-    },
-    BuiltinSpec {
-        name: "setTheme",
-        arguments: &[ArgSpec::Value("String")],
-        result: "Void",
-        emit: EmitSpec::Host(HostEmit {
-            marker: "SetTheme",
-            command: None,
-            argument: Some("String"),
-            special: Some(HostSpecial::SetTheme),
-        }),
-        note: "switch the theme of all windows",
     },
     BuiltinSpec {
         name: "setAlwaysOnTop",

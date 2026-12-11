@@ -1,38 +1,17 @@
 use super::*;
-use crate::ui::ThemeChannel;
 
 pub(super) fn command_host(
     app: Option<Box<dyn Host>>,
-) -> (CommandHost<TestTheme>, Rc<RefCell<Vec<WindowCommand>>>) {
+) -> (CommandHost, Rc<RefCell<Vec<WindowCommand>>>) {
     let commands = Rc::new(RefCell::new(Vec::new()));
     (
         CommandHost {
             commands: Rc::clone(&commands),
             app,
             windows: Rc::new(HashMap::new()),
-            theme: ThemeChannel::new(None),
         },
         commands,
     )
-}
-
-#[test]
-pub(super) fn theme_reports_the_shown_theme() {
-    let (mut host, _) = command_host(None);
-    assert_eq!(host.call("theme", &[]), Ok(Value::Null));
-
-    host.theme.apply(TestTheme::Dark);
-    assert_eq!(
-        host.call("theme", &[]),
-        Ok(Value::String("dark".to_owned().into()))
-    );
-    assert_eq!(
-        host.call("theme", &[Value::String("dark".into())]),
-        Err(Error::Arity {
-            name: "theme".to_owned(),
-            expected: "no",
-        })
-    );
 }
 
 pub(super) struct Recorder {
@@ -44,64 +23,6 @@ impl Host for Recorder {
         self.calls.borrow_mut().push(name.to_owned());
         Ok(Value::Null)
     }
-}
-
-#[test]
-pub(super) fn set_theme_takes_exactly_one_string() {
-    let (mut host, commands) = command_host(None);
-    assert_eq!(
-        host.call("setTheme", &[]),
-        Err(Error::Arity {
-            name: "setTheme".to_owned(),
-            expected: "one",
-        })
-    );
-    assert_eq!(
-        host.call("setTheme", &[Value::Number(1.0)]),
-        Err(Error::Argument {
-            name: "setTheme",
-            expected: "String",
-            found: "Number",
-        })
-    );
-    assert_eq!(
-        host.call("setTheme", &[Value::String("dark".into())]),
-        Ok(Value::Null)
-    );
-    assert!(commands.borrow().is_empty());
-    assert_eq!(host.theme.pending(), Some(TestTheme::Dark));
-}
-
-#[test]
-pub(super) fn an_unknown_theme_is_rejected_before_a_request() {
-    let (mut host, commands) = command_host(None);
-    assert_eq!(
-        host.call("setTheme", &[Value::String("bogus".into())]),
-        Err(Error::UnknownTheme("bogus".to_owned()))
-    );
-    assert!(host.theme.pending().is_none());
-    assert!(commands.borrow().is_empty());
-}
-
-#[test]
-pub(super) fn rapid_theme_switches_see_the_pending_theme() {
-    let (mut host, _) = command_host(None);
-    host.call("setTheme", &[Value::String("dark".into())])
-        .expect("first theme switch");
-    let next = host.call("theme", &[]).expect("theme after the switch");
-    host.call(
-        "setTheme",
-        &[Value::String(match next {
-            Value::String(name) if name.as_ref() == "dark" => "light".into(),
-            _ => "dark".into(),
-        })],
-    )
-    .expect("second theme switch");
-    assert_eq!(host.theme.pending(), Some(TestTheme::Light));
-    assert_eq!(
-        host.call("theme", &[]),
-        Ok(Value::String("light".to_owned().into()))
-    );
 }
 
 #[test]
@@ -204,7 +125,6 @@ pub(super) fn open_window_finds_a_declared_name() {
         commands: Rc::clone(&commands),
         app: None,
         windows: Rc::new(windows),
-        theme: ThemeChannel::<TestTheme>::new(None),
     };
 
     assert_eq!(
@@ -340,27 +260,12 @@ pub(super) fn a_failing_handler_reaches_the_caller_as_a_typed_error() {
     ));
 }
 
-#[test]
-pub(super) fn a_theme_request_is_not_a_window_command() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let (component, built, structures, queue) =
-        generated_built(themed_view, NAMES, None, &[], None, graph).expect("launch");
-    let mut ui = Ui::assemble(component, built, themed_view, None, structures, None, queue);
-    ui.component
-        .borrow_mut()
-        .call("setTheme", &[Value::String("dark".into())])
-        .expect("theme request");
-    assert!(ui.dispatch(&[]).expect("dispatch").is_empty());
-    assert_eq!(ui.theme, None);
-}
-
 pub(super) fn child_view(
-    theme: Option<&str>,
+    theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let text = Widget::text("child");

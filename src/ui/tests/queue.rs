@@ -1,6 +1,6 @@
 use super::*;
 
-fn ui_with_click_handler(state: &'static str) -> (Ui<TestTheme>, ComponentHandle) {
+fn ui_with_click_handler(state: &'static str) -> (Ui, ComponentHandle) {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
 
@@ -23,11 +23,10 @@ fn ui_with_click_handler(state: &'static str) -> (Ui<TestTheme>, ComponentHandle
         handlers: vec![Handler::new(&component, None, EventKind::Click, set_ran)],
         props: Vec::new(),
     };
-    let ui = Ui::assemble_with(
+    let ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        themed_view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),

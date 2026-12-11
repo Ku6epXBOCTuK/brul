@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use brul_gui::{WidgetId, WidgetTree};
+use brul_gui::{ThemeIndex, WidgetId, WidgetTree};
 
 use super::registry::owners;
 use super::{ElementOwner, Registry};
@@ -65,7 +65,7 @@ impl Pending {
         &mut self,
         parent: WidgetId,
         tree: &Rc<RefCell<WidgetTree>>,
-        theme: Option<&str>,
+        theme: ThemeIndex,
     ) -> Result<bool, RunError> {
         let Some(structure) = self.by_parent.get(&parent).cloned() else {
             return Ok(false);
@@ -137,7 +137,7 @@ impl Pending {
 
 fn rebuild_structure(
     structure: &Structure,
-    theme: Option<&str>,
+    theme: ThemeIndex,
     old_rows: &[RowInfo],
     states: SharedStates,
     event_sink: Option<Arc<dyn EventSink>>,

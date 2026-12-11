@@ -22,8 +22,8 @@ pub use brul_gpu::effect;
 pub use brul_gui as gui;
 pub use brul_gui::{
     ClipboardData, DispatchEvent, EditBuffer, EditError, Event, EventKind, EventSet, EventTarget,
-    ImeApplyOutcome, LineBreakMode, Position, RawUiEvent, Theme, ThemeIndex, UiEvent, UnknownTheme,
-    apply_ime, normalize_paste,
+    ImeApplyOutcome, LineBreakMode, Position, RawUiEvent, ThemeChannel, ThemeIndex, ThemeSwitch,
+    UiEvent, apply_ime, normalize_paste,
 };
 pub use brul_macros::{attach, command, effect, host, widget};
 pub use brul_reactive::{Effect, EffectScope, Reactive, ReactiveHandle, Signal};
@@ -72,24 +72,6 @@ impl From<TestTheme> for brul_gui::ThemeIndex {
         match theme {
             TestTheme::Light => Self::new(0),
             TestTheme::Dark => Self::new(1),
-        }
-    }
-}
-
-#[cfg(test)]
-impl Theme for TestTheme {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Light => "light",
-            Self::Dark => "dark",
-        }
-    }
-
-    fn parse(name: &str) -> Option<Self> {
-        match name {
-            "light" => Some(Self::Light),
-            "dark" => Some(Self::Dark),
-            _ => None,
         }
     }
 }

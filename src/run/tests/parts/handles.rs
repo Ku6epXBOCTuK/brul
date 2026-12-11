@@ -16,13 +16,11 @@ pub(super) fn a_handle_message_reaches_the_component() {
         reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(None),
+        ThemeChannel::new(ThemeIndex::new(0)),
         Vec::new(),
         None,
     );
-    runtime
-        .create(WindowKey(0), ColorScheme::Dark)
-        .expect("window");
+    runtime.create(WindowKey(0)).expect("window");
     let id = LAST_ID
         .with(|slot| slot.borrow_mut().take())
         .expect("widget");
@@ -56,13 +54,11 @@ pub(super) fn a_handle_call_runs_the_script_function() {
         reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(None),
+        ThemeChannel::new(ThemeIndex::new(0)),
         Vec::new(),
         None,
     );
-    runtime
-        .create(WindowKey(0), ColorScheme::Dark)
-        .expect("window");
+    runtime.create(WindowKey(0)).expect("window");
     let id = LAST_ID
         .with(|slot| slot.borrow_mut().take())
         .expect("widget");
@@ -90,7 +86,7 @@ pub(super) fn a_tracked_failure_reaches_the_producer_thread() {
         reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(None),
+        ThemeChannel::new(ThemeIndex::new(0)),
         Vec::new(),
         None,
     );
@@ -122,7 +118,7 @@ pub(super) fn record_widget_event(
 }
 
 pub(super) fn stateful_view(
-    _theme: Option<TestTheme>,
+    _theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -153,13 +149,11 @@ fn a_widget_state_survives_a_theme_change() {
         reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(Some(TestTheme::Dark)),
+        ThemeChannel::new(TestTheme::Dark),
         Vec::new(),
         None,
     );
-    runtime
-        .create(WindowKey(0), ColorScheme::Dark)
-        .expect("window");
+    runtime.create(WindowKey(0)).expect("window");
     let states = Rc::clone(&runtime.uis[&WindowKey(0)].states);
     let count = states
         .borrow()
@@ -167,12 +161,8 @@ fn a_widget_state_survives_a_theme_change() {
         .expect("state");
     assert_eq!(*count.borrow(), 1);
 
-    runtime
-        .uis
-        .get_mut(&WindowKey(0))
-        .expect("ui")
-        .set_theme(TestTheme::Light)
-        .expect("theme");
+    runtime.theme.set(TestTheme::Light);
+    runtime.frame(Vec::new()).expect("frame");
     assert_eq!(*count.borrow(), 1);
 }
 
@@ -191,13 +181,11 @@ fn a_widget_event_reaches_the_state_owner() {
         reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(None),
+        ThemeChannel::new(ThemeIndex::new(0)),
         Vec::new(),
         None,
     );
-    runtime
-        .create(WindowKey(0), ColorScheme::Dark)
-        .expect("window");
+    runtime.create(WindowKey(0)).expect("window");
 
     runtime
         .frame(vec![scoped(Message::Widget {
@@ -230,7 +218,7 @@ fn a_handle_call_passes_arguments() {
         reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(None),
+        ThemeChannel::new(ThemeIndex::new(0)),
         Vec::new(),
         None,
     );
@@ -267,7 +255,7 @@ pub(super) fn a_state_change_arms_a_capture() {
         reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(None),
+        ThemeChannel::new(ThemeIndex::new(0)),
         Vec::new(),
         None,
     );
@@ -307,7 +295,7 @@ impl CommandSink for Recorder {
 }
 
 fn empty_view(
-    _theme: Option<TestTheme>,
+    _theme: ThemeIndex,
     _build: &mut Build,
     _component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -346,7 +334,6 @@ fn a_handle_call_targets_its_window() {
         commands: Rc::clone(&commands),
         app: None,
         windows: Rc::new(HashMap::new()),
-        theme: ThemeChannel::<TestTheme>::new(None),
     });
     let defs = vec![
         WindowDef {
@@ -368,16 +355,12 @@ fn a_handle_call_targets_its_window() {
         reactive,
         component,
         commands,
-        ThemeChannel::new(None),
+        ThemeChannel::new(ThemeIndex::new(0)),
         Vec::new(),
         Some(Box::new(Recorder(Rc::clone(&recorded)))),
     );
-    runtime
-        .create(WindowKey(0), ColorScheme::Dark)
-        .expect("main window");
-    runtime
-        .create(WindowKey(1), ColorScheme::Dark)
-        .expect("other window");
+    runtime.create(WindowKey(0)).expect("main window");
+    runtime.create(WindowKey(1)).expect("other window");
 
     runtime
         .frame(vec![ScopedMessage {
@@ -406,7 +389,7 @@ fn a_handle_set_carries_a_list() {
         reactive,
         component,
         Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(None),
+        ThemeChannel::new(ThemeIndex::new(0)),
         Vec::new(),
         None,
     );

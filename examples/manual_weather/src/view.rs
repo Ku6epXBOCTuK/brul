@@ -2,15 +2,16 @@ use std::rc::Rc;
 
 use brul::gui::{
     Align, Color, Dimension, Direction, DragRegion, Gradient, Image, Justify, LayoutStyle, Paint,
-    Shadow, Sides, StyleSet, StyleState, TextStyle, Widget, WidgetStyle, WidgetStylePatch, ZOrder,
+    Shadow, Sides, StyleSet, StyleState, TextStyle, ThemeIndex, Widget, WidgetStyle,
+    WidgetStylePatch, ZOrder,
 };
 use brul::{
     Binding, BindingTarget, Build, Built, Component, ComponentHandle, Dyn, Error, EventKind,
     Expression, Handler, NumberExpression, RowInfo, Value, ViewError, register_structure,
 };
 
+use crate::BRUL_EFFECT_SKY;
 use crate::data::{Forecast, condition, icon_code};
-use crate::{BRUL_EFFECT_SKY, WeatherTheme};
 
 const VIEWS: [&str; 5] = ["now", "calendar", "map", "charts", "settings"];
 
@@ -277,6 +278,30 @@ fn rail(
             ..LayoutStyle::default()
         }));
     }
+    let toggle = Widget::column(vec![icon("sun", 24, INK), label("Theme", 11, 500, MUTED)])
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(68),
+            height: Dimension::Px(60),
+            gap: 4,
+            justify: Justify::Center,
+            align: Align::Center,
+            ..LayoutStyle::default()
+        })
+        .with_styles(StyleSet::new(WidgetStyle {
+            background: Paint::Color(PANEL_TOP),
+            border_radius: 14,
+            ..WidgetStyle::default()
+        }));
+    handlers.push(Handler::new(
+        component,
+        Some(toggle.id()),
+        EventKind::Click,
+        |component: &mut Component, _: &[Dyn]| {
+            component.call("toggleTheme", &[])?;
+            Ok(Dyn::null())
+        },
+    ));
+    buttons.push(toggle);
     Widget::column(buttons)
         .with_layout(LayoutStyle {
             width: Dimension::Px(92),
@@ -752,7 +777,7 @@ fn topbar(forecast: &Forecast, component: &ComponentHandle, bindings: &mut Vec<B
 }
 
 fn rebuild_page(
-    _theme: Option<&str>,
+    _theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
     _rows: &[RowInfo],
@@ -831,13 +856,13 @@ fn compose(
 }
 
 pub fn view(
-    _theme: Option<WeatherTheme>,
+    _theme: ThemeIndex,
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, brul::ViewError> {
     let mut bindings = Vec::new();
     let mut handlers = Vec::new();
-    let (page, _) = rebuild_page(None, build, component, &[])?;
+    let (page, _) = rebuild_page(_theme, build, component, &[])?;
     bindings.extend(page.bindings);
     handlers.extend(page.handlers);
     let holder = Widget::view(Direction::Column, vec![page.widget]).with_layout(LayoutStyle {
@@ -867,7 +892,7 @@ pub fn headless_root(component: &ComponentHandle) -> Widget {
     let mut bindings = Vec::new();
     let mut handlers = Vec::new();
     let (page, _) = rebuild_page(
-        None,
+        ThemeIndex::new(0),
         &mut Build::new(brul::Services::default()),
         component,
         &[],

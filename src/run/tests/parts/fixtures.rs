@@ -43,7 +43,7 @@ pub(super) fn mark_with_arg(
 }
 
 pub(super) fn generated_view(
-    _theme: Option<TestTheme>,
+    _theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -61,7 +61,7 @@ pub(super) fn generated_view(
     })
 }
 
-pub(super) fn defs() -> Vec<WindowDef<TestTheme>> {
+pub(super) fn defs() -> Vec<WindowDef> {
     ["First", "Second"]
         .into_iter()
         .map(|name| WindowDef {
@@ -73,7 +73,7 @@ pub(super) fn defs() -> Vec<WindowDef<TestTheme>> {
         .collect()
 }
 
-pub(super) fn runtime(theme: Option<TestTheme>) -> Runtime<TestTheme> {
+pub(super) fn runtime(theme: ThemeIndex) -> Runtime {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component = generated_component(NAMES, None, &[], graph).expect("component");
@@ -96,11 +96,11 @@ pub(super) fn scoped(message: Message) -> ScopedMessage {
 }
 
 pub(super) fn assembled(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     seeds: &[(&str, Value)],
     script: Option<Script>,
     graph: brul::ReactiveHandle,
-) -> (WidgetId, Ui<TestTheme>) {
+) -> (WidgetId, Ui) {
     let (component, built, structures, queue) =
         generated_built(generated_view, NAMES, theme, seeds, script, graph)
             .expect("launch succeeds");
@@ -110,8 +110,7 @@ pub(super) fn assembled(
         Ui::assemble(
             component,
             built,
-            generated_view,
-            None,
+            ThemeIndex::new(0),
             structures,
             None,
             queue,

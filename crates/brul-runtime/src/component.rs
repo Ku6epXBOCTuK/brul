@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use brul_gui::ThemeIndex;
 use brul_script::{Component, Error as ScriptError, Script, Value};
 use brul_syntax::TypeName;
 use brul_syntax::markup::PropType;
@@ -21,7 +22,7 @@ pub struct PropArgument {
 }
 
 pub struct Instance<'a> {
-    pub theme: Option<&'a str>,
+    pub theme: ThemeIndex,
     pub view: View,
     pub script: Option<Script>,
     pub name: &'static str,

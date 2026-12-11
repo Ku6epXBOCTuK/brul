@@ -3,7 +3,7 @@ mod view;
 
 use brul::effect::Effects;
 use brul::gui::ThemeIndex;
-use brul::{Backend, Background, WindowConfig, WindowDef, WindowSettings};
+use brul::{Backend, Background, ThemeSwitch, WindowConfig, WindowDef, WindowSettings};
 
 brul::effect! {
     name: "Sky",
@@ -20,25 +20,37 @@ brul::effect! {
 #[derive(Clone, Copy, PartialEq)]
 enum WeatherTheme {
     Dark,
+    Light,
 }
 
 impl From<WeatherTheme> for ThemeIndex {
-    fn from(_: WeatherTheme) -> Self {
-        ThemeIndex::new(0)
+    fn from(theme: WeatherTheme) -> Self {
+        match theme {
+            WeatherTheme::Dark => ThemeIndex::new(0),
+            WeatherTheme::Light => ThemeIndex::new(1),
+        }
     }
 }
 
-impl brul::Theme for WeatherTheme {
-    fn name(self) -> &'static str {
-        "dark"
+struct WeatherHost(ThemeSwitch<WeatherTheme>);
+
+impl brul::Host for WeatherHost {
+    fn call(&mut self, name: &str, _: &[brul::Value]) -> Result<brul::Value, brul::Error> {
+        match name {
+            "toggleTheme" => {
+                self.0.set(WeatherTheme::Light);
+                Ok(brul::Value::Null)
+            }
+            _ => Err(brul::Error::UnknownFunction(name.to_owned())),
+        }
     }
 
-    fn parse(name: &str) -> Option<Self> {
-        (name == "dark").then_some(Self::Dark)
+    fn commands(&self) -> Vec<&'static str> {
+        vec!["toggleTheme"]
     }
 }
 
-fn window() -> WindowDef<WeatherTheme> {
+fn window() -> WindowDef {
     WindowDef {
         name: "Weather",
         config: WindowConfig {
@@ -60,9 +72,11 @@ fn window() -> WindowDef<WeatherTheme> {
 }
 
 fn main() -> brul::ExampleExit {
+    let switch = ThemeSwitch::new(WeatherTheme::Dark);
     brul::Example::new(vec![window()], None, view::names())
         .seeds(&view::seeds())
-        .theme(WeatherTheme::Dark)
+        .theme_switch(switch.clone())
+        .host(WeatherHost(switch))
         .run()
 }
 
@@ -76,7 +90,7 @@ mod tests {
     use brul::{BindingTarget, Component, ComponentHandle, Value};
     use brul_display_test::DisplayScene;
 
-    use super::{BRUL_EFFECT_SKY, SkyParams, WeatherTheme, view, window};
+    use super::{BRUL_EFFECT_SKY, SkyParams, ThemeIndex, WeatherTheme, view, window};
 
     fn component() -> ComponentHandle {
         let reactive = brul::Reactive::new();
@@ -92,7 +106,17 @@ mod tests {
 
     fn built(component: &ComponentHandle) -> brul::Built {
         let mut build = brul::Build::new(brul::Services::default());
-        view::view(Some(WeatherTheme::Dark), &mut build, component).expect("manual view")
+        view::view(ThemeIndex::new(0), &mut build, component).expect("manual view")
+    }
+
+    #[test]
+    fn the_app_switch_changes_the_theme_index() {
+        let switch = brul::ThemeSwitch::new(WeatherTheme::Dark);
+        switch.set(WeatherTheme::Light);
+        let channel = switch.into_channel();
+        assert_eq!(channel.current(), ThemeIndex::new(1));
+        assert_eq!(channel.take_change(), Some(ThemeIndex::new(1)));
+        assert_eq!(channel.take_change(), None);
     }
 
     #[test]
@@ -241,7 +265,7 @@ mod tests {
     fn every_rail_button_selects_its_own_view() {
         let component = component();
         let built = built(&component);
-        assert_eq!(built.handlers.len(), 5);
+        assert_eq!(built.handlers.len(), 6);
         for (index, view) in ["now", "calendar", "map", "charts", "settings"]
             .into_iter()
             .enumerate()

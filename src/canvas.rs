@@ -1,11 +1,11 @@
 //! Builtin `Canvas` view for the `.brul` markup.
 
 use crate::ast::Position;
-use crate::gui::{CanvasSpec, Widget};
+use crate::gui::{CanvasSpec, ThemeIndex, Widget};
 use crate::{Build, Built, ComponentHandle, ViewError};
 
 pub fn view(
-    _theme: Option<&str>,
+    _theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {

@@ -1,6 +1,6 @@
 use super::*;
 
-impl<T: Theme> Ui<T> {
+impl Ui {
     pub(super) fn prune_components(&mut self) {
         let mut live: HashSet<*const RefCell<crate::Component>> = HashSet::new();
         live.insert(Rc::as_ptr(&self.component));
@@ -18,21 +18,29 @@ impl<T: Theme> Ui<T> {
     }
 
     #[cfg(test)]
-    pub(crate) fn theme(&self) -> Option<T> {
-        self.theme
+    pub(crate) fn theme(&self) -> ThemeIndex {
+        self.tree.borrow().theme()
     }
 
-    pub(crate) fn set_theme(&mut self, theme: T) -> Result<(), ViewError> {
-        let index = theme.into();
-        if !self.tree.borrow().has_theme(index) {
-            return Err(ViewError::UnknownValue {
-                target: "theme",
-                value: theme.name().to_owned(),
-            });
+    pub(crate) fn set_theme(&mut self, theme: ThemeIndex) {
+        if self.tree.borrow().theme() == theme {
+            return;
         }
-        self.theme = Some(theme);
-        self.tree.borrow_mut().set_theme(index);
-        Ok(())
+        self.tree.borrow_mut().set_theme(theme);
+        let parents = self
+            .owners
+            .entries()
+            .filter_map(|owner| match owner {
+                ElementOwner::Structure(owner) => Some(owner.structure.parent),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut requests = self.requests.borrow_mut();
+        for parent in parents {
+            if !requests.contains(&parent) {
+                requests.push(parent);
+            }
+        }
     }
 
     pub fn dispatch(&mut self, events: &[DispatchEvent]) -> Result<Vec<WindowCommand>, RunError> {
@@ -205,7 +213,7 @@ impl<T: Theme> Ui<T> {
             self.queue.clone(),
         );
         let mut changed = false;
-        let theme = self.theme.map(Theme::name);
+        let theme = self.tree.borrow().theme();
         for parent in requests {
             changed |= pending.rebuild(parent, &self.tree, theme)?;
         }

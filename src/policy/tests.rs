@@ -11,12 +11,12 @@ use crate::policy::{
 };
 use crate::ui::AssemblyParts;
 use crate::{
-    Build, Built, CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventKind,
+    Built, CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventKind,
     EventQueue, EventSet, EventTarget, HookResult, Hooks, RawEvent, RawEventSet, RawKind,
-    RawUiEvent, StateId, TestTheme, Ui, UiEvent, ViewError,
+    RawUiEvent, StateId, Ui, UiEvent, ViewError,
     gui::{
-        Dimension, KeyModifiers, KeyPress, LayoutStyle, Size, StyleSet, TextEngine, Widget,
-        WidgetId, WidgetStyle, ZOrder,
+        Dimension, KeyModifiers, KeyPress, LayoutStyle, Size, StyleSet, TextEngine, ThemeIndex,
+        Widget, WidgetId, WidgetStyle, ZOrder,
     },
 };
 
@@ -164,20 +164,7 @@ fn first_handled(component: &ComponentHandle) -> Hooks {
     }
 }
 
-fn view(
-    _theme: Option<TestTheme>,
-    _build: &mut Build,
-    _component: &ComponentHandle,
-) -> Result<Built, ViewError> {
-    Ok(Built {
-        widget: Widget::text("view"),
-        bindings: Vec::new(),
-        handlers: Vec::new(),
-        props: Vec::new(),
-    })
-}
-
-fn assemble(widget: Widget, capabilities: Vec<Hooks>) -> Ui<TestTheme> {
+fn assemble(widget: Widget, capabilities: Vec<Hooks>) -> Ui {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
@@ -187,11 +174,10 @@ fn assemble(widget: Widget, capabilities: Vec<Hooks>) -> Ui<TestTheme> {
         handlers: Vec::new(),
         props: Vec::new(),
     };
-    let mut ui = Ui::assemble_with(
+    let mut ui: Ui = Ui::assemble_with(
         Rc::clone(&component),
         built,
-        view,
-        None,
+        ThemeIndex::new(0),
         AssemblyParts {
             queue: EventQueue::default(),
             structures: Vec::new(),
@@ -217,7 +203,7 @@ fn fixed(width: u32, height: u32) -> LayoutStyle {
     }
 }
 
-fn assemble_laid_out(widget: Widget, capabilities: Vec<Hooks>, size: Size) -> Ui<TestTheme> {
+fn assemble_laid_out(widget: Widget, capabilities: Vec<Hooks>, size: Size) -> Ui {
     let ui = assemble(widget, capabilities);
     ui.tree
         .borrow_mut()

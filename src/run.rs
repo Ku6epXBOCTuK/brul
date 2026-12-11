@@ -7,17 +7,19 @@ use std::sync::{Arc, Mutex};
 use brul_gui::{DispatchEvent, PlatformViewId, WidgetTree};
 use brul_reactive::{Reactive, ReactiveHandle};
 use brul_window::{
-    Backend, ColorScheme, NoopPlatformBackendFactory, PlatformBackendFactory,
-    PlatformMessageHandler, PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowKey,
-    WindowSpec, run_windows,
+    Backend, NoopPlatformBackendFactory, PlatformBackendFactory, PlatformMessageHandler,
+    PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowKey, WindowSpec, run_windows,
 };
 
 use crate::handle::{Handle, Message, ScopedMessage, take};
-use crate::ui::{AssemblyParts, CommandHost, ThemeChannel};
+use crate::ui::{AssemblyParts, CommandHost};
 use crate::{
-    Build, BuildParts, Built, Component, ComponentHandle, EventQueue, EventSink, Host, RunError,
-    Script, Services, SharedStates, StateId, Theme, Ui, Value, ViewError, WindowConfig,
+    Build, BuildParts, Component, ComponentHandle, EventQueue, EventSink, Host, RunError, Script,
+    Services, SharedStates, StateId, ThemeChannel, ThemeIndex, ThemeSwitch, Ui, Value, View,
+    WindowConfig,
 };
+#[cfg(test)]
+use crate::{Built, ViewError};
 
 struct HandleSink(Handle);
 
@@ -47,19 +49,19 @@ impl CommandSink for Waker {
     }
 }
 
-pub struct WindowDef<T: Theme> {
+pub struct WindowDef {
     pub name: &'static str,
     pub config: WindowConfig,
-    pub view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
+    pub view: View,
     pub setup: fn(&mut WidgetTree),
 }
 
 /// Runs windows from a module generated out of `.brul`.
-pub fn run_generated<T: Theme>(
-    windows: Vec<WindowDef<T>>,
+pub fn run_generated(
+    windows: Vec<WindowDef>,
     script: Option<Script>,
     names: &'static [&'static str],
-    theme: Option<T>,
+    theme: ThemeChannel,
     seeds: &[(&str, Value)],
     host: Option<Box<dyn Host>>,
 ) -> Result<(), RunError> {
@@ -69,11 +71,11 @@ pub fn run_generated<T: Theme>(
 /// Like [`run_generated`], but hands out a [`Handle`] before the event loop
 /// starts: a background thread writes DSL through it, the loop wakes and
 /// redraws the windows.
-pub fn run_generated_with<T: Theme>(
-    windows: Vec<WindowDef<T>>,
+pub fn run_generated_with(
+    windows: Vec<WindowDef>,
     script: Option<Script>,
     names: &'static [&'static str],
-    theme: Option<T>,
+    theme: ThemeChannel,
     seeds: &[(&str, Value)],
     host: Option<Box<dyn Host>>,
     ready: impl FnOnce(Handle) + 'static,
@@ -120,20 +122,20 @@ impl<H: Host + 'static> From<H> for ExampleHost {
     }
 }
 
-pub struct Example<T: Theme> {
-    windows: Vec<WindowDef<T>>,
+pub struct Example {
+    windows: Vec<WindowDef>,
     script: Option<Script>,
     names: &'static [&'static str],
-    theme: Option<T>,
+    theme: ThemeChannel,
     seeds: Vec<(&'static str, Value)>,
     host: ExampleHost,
     platform: Option<PlatformRunOptions>,
     backend: Option<Backend>,
 }
 
-impl<T: Theme> Example<T> {
+impl Example {
     pub fn new(
-        windows: Vec<WindowDef<T>>,
+        windows: Vec<WindowDef>,
         script: Option<Script>,
         names: &'static [&'static str],
     ) -> Self {
@@ -141,7 +143,7 @@ impl<T: Theme> Example<T> {
             windows,
             script,
             names,
-            theme: None,
+            theme: ThemeChannel::new(ThemeIndex::new(0)),
             seeds: Vec::new(),
             host: ExampleHost::none(),
             platform: None,
@@ -159,8 +161,8 @@ impl<T: Theme> Example<T> {
         self
     }
 
-    pub fn theme(mut self, theme: T) -> Self {
-        self.theme = Some(theme);
+    pub fn theme_switch<T: Into<ThemeIndex>>(mut self, switch: ThemeSwitch<T>) -> Self {
+        self.theme = switch.into_channel();
         self
     }
 
@@ -229,10 +231,7 @@ where
     Ok(None)
 }
 
-fn apply_backend<T: Theme>(
-    windows: &mut [WindowDef<T>],
-    requested: Option<Backend>,
-) -> Result<(), RunError> {
+fn apply_backend(windows: &mut [WindowDef], requested: Option<Backend>) -> Result<(), RunError> {
     for window in windows {
         let chosen =
             window
@@ -248,11 +247,11 @@ fn apply_backend<T: Theme>(
 }
 
 /// Like [`run_generated_with`], but installs a backend for platform views.
-pub fn run_generated_with_platform<T: Theme>(
-    windows: Vec<WindowDef<T>>,
+pub fn run_generated_with_platform(
+    windows: Vec<WindowDef>,
     script: Option<Script>,
     names: &'static [&'static str],
-    theme: Option<T>,
+    theme: ThemeChannel,
     seeds: &[(&str, Value)],
     host: Option<Box<dyn Host>>,
     options: PlatformRunOptions,
@@ -264,7 +263,7 @@ pub fn run_generated_with_platform<T: Theme>(
     }
     tracing::info!(
         windows = windows.len(),
-        theme = theme.map(Theme::name).unwrap_or("system"),
+        theme = theme.current().get(),
         "starting"
     );
 
@@ -308,16 +307,14 @@ pub fn run_generated_with_platform<T: Theme>(
         .map(|(index, window)| (window.name.to_owned(), WindowKey(index as u64)))
         .collect();
     let commands = Rc::new(RefCell::new(Vec::new()));
-    let state = ThemeChannel::new(theme);
     component.borrow_mut().set_host(CommandHost {
         commands: Rc::clone(&commands),
         app: host,
         windows: Rc::new(keys),
-        theme: state.clone(),
     });
     let pending = std::mem::take(&mut *commands.borrow_mut());
     let runtime = Rc::new(RefCell::new(Runtime::new(
-        windows, reactive, component, commands, state, pending, None,
+        windows, reactive, component, commands, theme, pending, None,
     )));
     runtime.borrow_mut().platform = factory;
     #[cfg(debug_assertions)]
@@ -344,7 +341,7 @@ pub fn run_generated_with_platform<T: Theme>(
     }
     let result = run_windows(
         WindowKey(0),
-        move |key, scheme| creator.borrow_mut().create(key, scheme),
+        move |key, _| creator.borrow_mut().create(key),
         move |key, events| handler.borrow_mut().dispatch(key, events),
         move |key| closed.borrow_mut().close(key),
         move |waker| {
@@ -404,10 +401,10 @@ pub(crate) fn generated_component(
 type GeneratedBuilt = (ComponentHandle, Built, Vec<crate::Structure>, EventQueue);
 
 #[cfg(test)]
-pub(crate) fn generated_built<T: Theme>(
-    view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
+pub(crate) fn generated_built(
+    view: View,
     names: &'static [&'static str],
-    theme: Option<T>,
+    theme: ThemeIndex,
     seeds: &[(&str, Value)],
     script: Option<Script>,
     graph: ReactiveHandle,
@@ -421,13 +418,13 @@ pub(crate) fn generated_built<T: Theme>(
     Ok((component, built, structures, queue))
 }
 
-struct Runtime<T: Theme> {
-    defs: Vec<WindowDef<T>>,
+struct Runtime {
+    defs: Vec<WindowDef>,
     reactive: Reactive,
     component: ComponentHandle,
-    uis: HashMap<WindowKey, Ui<T>>,
+    uis: HashMap<WindowKey, Ui>,
     commands: Rc<RefCell<Vec<WindowCommand>>>,
-    theme: ThemeChannel<T>,
+    theme: ThemeChannel,
     pending: Vec<WindowCommand>,
     sink: Option<Box<dyn CommandSink>>,
     handle: Option<Handle>,
@@ -436,13 +433,13 @@ struct Runtime<T: Theme> {
     state_captures: Vec<StateCapture>,
 }
 
-impl<T: Theme> Runtime<T> {
+impl Runtime {
     fn new(
-        defs: Vec<WindowDef<T>>,
+        defs: Vec<WindowDef>,
         reactive: Reactive,
         component: ComponentHandle,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
-        theme: ThemeChannel<T>,
+        theme: ThemeChannel,
         pending: Vec<WindowCommand>,
         sink: Option<Box<dyn CommandSink>>,
     ) -> Self {
@@ -462,16 +459,10 @@ impl<T: Theme> Runtime<T> {
         }
     }
 
-    fn apply_requests(&mut self) -> Result<(), RunError> {
-        for theme in self.theme.drain_requests() {
-            self.apply_theme(theme)?;
-        }
-        Ok(())
-    }
-
     fn frame(&mut self, messages: Vec<ScopedMessage>) -> Result<(), RunError> {
         self.apply(messages)?;
         self.reactive.flush();
+        self.apply_theme_change()?;
         self.settle_all()?;
         #[cfg(debug_assertions)]
         self.check_state_captures();
@@ -508,25 +499,19 @@ impl<T: Theme> Runtime<T> {
         }
     }
 
-    fn apply_theme(&mut self, theme: T) -> Result<(), RunError> {
-        tracing::info!(theme = theme.name(), "applying theme");
-        self.theme.apply(theme);
+    fn apply_theme_change(&mut self) -> Result<(), RunError> {
+        let Some(theme) = self.theme.take_change() else {
+            return Ok(());
+        };
+        tracing::info!(theme = theme.get(), "applying theme");
         for ui in self.uis.values_mut() {
-            ui.set_theme(theme)?;
+            ui.set_theme(theme);
         }
         self.component.borrow_mut().touch();
-        for ui in self.uis.values_mut() {
-            ui.settle()?;
-        }
         Ok(())
     }
 
-    fn theme_for(&self, scheme: ColorScheme) -> Option<T> {
-        let system = T::parse(scheme_theme(None, scheme));
-        self.theme.selection().resolve(system)
-    }
-
-    fn create(&mut self, key: WindowKey, scheme: ColorScheme) -> Result<WindowSpec, RunError> {
+    fn create(&mut self, key: WindowKey) -> Result<WindowSpec, RunError> {
         let index = usize::try_from(key.0)
             .ok()
             .filter(|index| *index < self.defs.len())
@@ -535,8 +520,7 @@ impl<T: Theme> Runtime<T> {
             let def = &self.defs[index];
             (def.config.clone(), def.view, def.setup)
         };
-        self.apply_requests()?;
-        let theme = self.theme_for(scheme);
+        let theme = self.theme.current();
         let messages: PlatformMessageHandler = match self.handle.clone() {
             Some(handle) => Arc::new(move |id: PlatformViewId, body: String| {
                 handle.widget(id.state_id(), "message", vec![Value::String(body.into())]);
@@ -545,19 +529,7 @@ impl<T: Theme> Runtime<T> {
         };
         if let Some(ui) = self.uis.get_mut(&key) {
             tracing::debug!(%key, "reusing window");
-            let current = self.theme.selection().applied();
-            if let Some(theme) = theme.filter(|theme| Some(*theme) != current) {
-                let previous = current;
-                if self.theme.follows_system() {
-                    self.theme.set_system(Some(theme));
-                }
-                if let Err(error) = ui.set_theme(theme) {
-                    if self.theme.follows_system() {
-                        self.theme.set_system(previous);
-                    }
-                    return Err(error.into());
-                }
-            }
+            ui.set_theme(theme);
             self.component.borrow_mut().touch();
             ui.settle()?;
             return Ok(WindowSpec {
@@ -571,12 +543,7 @@ impl<T: Theme> Runtime<T> {
             });
         }
 
-        tracing::info!(
-            %key,
-            theme = theme.map(Theme::name).unwrap_or("default"),
-            "creating window"
-        );
-        let initial = self.theme.selection().applied();
+        tracing::info!(%key, theme = theme.get(), "creating window");
         let states = SharedStates::default();
         let event_sink = self
             .handle
@@ -591,7 +558,7 @@ impl<T: Theme> Runtime<T> {
             },
             queue.clone(),
         );
-        let built = view(initial, &mut build, &self.component)?;
+        let built = view(theme, &mut build, &self.component)?;
         let BuildParts {
             queue,
             structures,
@@ -601,8 +568,7 @@ impl<T: Theme> Runtime<T> {
         let mut ui = Ui::assemble_in(
             Rc::clone(&self.component),
             built,
-            view,
-            initial,
+            theme,
             AssemblyParts {
                 queue,
                 structures,
@@ -616,19 +582,6 @@ impl<T: Theme> Runtime<T> {
             config.settings.scroll,
         );
         setup(&mut ui.tree.borrow_mut());
-        if let Some(theme) = theme.or(initial) {
-            if self.theme.follows_system() && self.theme.system() != Some(theme) {
-                self.theme.set_system(Some(theme));
-            }
-            if let Err(error) = ui.set_theme(theme) {
-                if self.theme.follows_system() {
-                    self.theme.set_system(initial);
-                }
-                return Err(error.into());
-            }
-            self.component.borrow_mut().touch();
-            ui.settle()?;
-        }
         let mut commands = std::mem::take(&mut self.pending);
         commands.extend(ui.dispatch(&[])?);
         let tree = Rc::clone(&ui.tree);
@@ -659,7 +612,6 @@ impl<T: Theme> Runtime<T> {
         }
         #[cfg(debug_assertions)]
         self.check_state_captures();
-        self.apply_requests()?;
         commands.extend(std::mem::take(&mut *self.commands.borrow_mut()));
         tracing::debug!(%key, ?commands, "window commands");
         Ok(commands)
@@ -747,7 +699,6 @@ impl<T: Theme> Runtime<T> {
     }
 
     fn drain_commands(&mut self, window: WindowKey) -> Result<(), RunError> {
-        self.apply_requests()?;
         let commands = std::mem::take(&mut *self.commands.borrow_mut());
         if let Some(sink) = &self.sink {
             for command in commands {
@@ -756,13 +707,6 @@ impl<T: Theme> Runtime<T> {
         }
         Ok(())
     }
-}
-
-pub(crate) fn scheme_theme(fixed: Option<&str>, scheme: ColorScheme) -> &str {
-    fixed.unwrap_or(match scheme {
-        ColorScheme::Light => "light",
-        ColorScheme::Dark => "dark",
-    })
 }
 
 #[cfg(test)]
@@ -774,7 +718,7 @@ mod tests {
 
     use brul_gui::{Event, Widget, WidgetId};
 
-    use crate::ui::{CommandHost, ThemeChannel, Ui};
+    use crate::ui::{CommandHost, Ui};
     use crate::{
         Binding, BindingTarget, Built, ComponentHandle, Dyn, EventKind, Handler, StateId, Value,
     };

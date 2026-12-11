@@ -10,11 +10,9 @@ use brul_gui::{
 use brul_ident::TimerId;
 use brul_reactive::{EffectScope, ReactiveHandle};
 use brul_runtime as runtime;
-use brul_runtime::{
-    Build, CapabilityContext, Clipboard, EventQueue, HookResult, Hooks, accepts_prop,
-};
 #[cfg(test)]
-use brul_runtime::{BuildParts, Services};
+use brul_runtime::{Build, BuildParts, Services};
+use brul_runtime::{CapabilityContext, Clipboard, EventQueue, HookResult, Hooks, accepts_prop};
 use brul_window::{TimerCommand, WindowCommand};
 
 #[cfg(test)]
@@ -22,14 +20,14 @@ use crate::Host;
 use crate::event::{arguments, call};
 use crate::{
     Built, ComponentHandle, Dispatch, Dyn, Event, EventKind, EventSink, FunctionName, Handler,
-    PropBinding, RunError, SharedStates, StateId, Structure, Theme, TimerRequest, Value, ViewError,
+    PropBinding, RunError, SharedStates, StateId, Structure, TimerRequest, Value,
 };
 
 mod host;
 mod rebuild;
 mod registry;
 
-pub(crate) use host::{CommandHost, ThemeChannel};
+pub(crate) use host::CommandHost;
 use rebuild::{Pending, Staged};
 use registry::{Context, ElementOwner, Owner, Registry, capability_context, owners};
 
@@ -137,7 +135,7 @@ struct OwnedComponent {
     _scope: EffectScope,
 }
 
-pub struct Ui<T: Theme> {
+pub struct Ui {
     pub component: ComponentHandle,
     queue: EventQueue,
     components: Vec<OwnedComponent>,
@@ -150,7 +148,6 @@ pub struct Ui<T: Theme> {
     handler_index: HashMap<(EventTarget, EventKind), Handler>,
     pub(crate) commands: Rc<RefCell<Vec<WindowCommand>>>,
     requests: Rc<RefCell<Vec<WidgetId>>>,
-    theme: Option<T>,
     textures: runtime::Textures,
     pub(crate) states: SharedStates,
     event_sink: Option<Arc<dyn EventSink>>,
@@ -159,13 +156,12 @@ pub struct Ui<T: Theme> {
     scope: EffectScope,
 }
 
-impl<T: Theme> Ui<T> {
+impl Ui {
     #[cfg(test)]
     pub(crate) fn assemble(
         component: ComponentHandle,
         built: Built,
-        _view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
-        theme: Option<T>,
+        theme: ThemeIndex,
         structures: Vec<Structure>,
         host: Option<Box<dyn Host>>,
         queue: EventQueue,
@@ -174,7 +170,6 @@ impl<T: Theme> Ui<T> {
         let ui = Self::assemble_with(
             component,
             built,
-            _view,
             theme,
             AssemblyParts {
                 queue,
@@ -192,7 +187,6 @@ impl<T: Theme> Ui<T> {
             commands,
             app: host,
             windows: Rc::new(HashMap::new()),
-            theme: ThemeChannel::new(theme),
         });
         ui
     }
@@ -201,20 +195,18 @@ impl<T: Theme> Ui<T> {
     pub(crate) fn assemble_with(
         component: ComponentHandle,
         built: Built,
-        _view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
-        theme: Option<T>,
+        theme: ThemeIndex,
         parts: AssemblyParts,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
         scroll: bool,
     ) -> Self {
-        Self::assemble_in(component, built, _view, theme, parts, commands, scroll)
+        Self::assemble_in(component, built, theme, parts, commands, scroll)
     }
 
     pub(crate) fn assemble_in(
         component: ComponentHandle,
         built: Built,
-        _view: fn(Option<T>, &mut Build, &ComponentHandle) -> Result<Built, ViewError>,
-        theme: Option<T>,
+        theme: ThemeIndex,
         parts: AssemblyParts,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
         scroll: bool,
@@ -234,10 +226,7 @@ impl<T: Theme> Ui<T> {
             event_sink,
             clipboard,
         } = parts;
-        let tree = Rc::new(RefCell::new(WidgetTree::with_theme(
-            widget,
-            theme.map(Into::into).unwrap_or(ThemeIndex::new(0)),
-        )));
+        let tree = Rc::new(RefCell::new(WidgetTree::with_theme(widget, theme)));
         tree.borrow_mut().set_root_scroll(scroll);
         let graph = component.borrow().handle();
         let scope = graph.scope();
@@ -259,7 +248,6 @@ impl<T: Theme> Ui<T> {
             handler_index: HashMap::new(),
             commands,
             requests: Rc::new(RefCell::new(Vec::new())),
-            theme,
             textures: runtime::Textures::default(),
             states,
             event_sink,

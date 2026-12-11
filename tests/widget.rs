@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use brul::gui::ThemeIndex;
 use brul::{Component, ComponentHandle, Error, Value};
 
 thread_local! {
@@ -9,7 +10,7 @@ thread_local! {
 
 #[brul::widget(name = "Gauge", events(changed: [Number]))]
 pub fn gauge(
-    _theme: Option<&str>,
+    _theme: ThemeIndex,
     _build: &mut brul::Build,
     component: &ComponentHandle,
     value: f64,
@@ -82,7 +83,7 @@ fn a_registered_widget_receives_its_props_and_declares_its_events() {
         &mut build,
         &parent,
         brul::Instance {
-            theme: None,
+            theme: ThemeIndex::new(0),
             view: __brul_widget_gauge,
             script: None,
             name: "Gauge",

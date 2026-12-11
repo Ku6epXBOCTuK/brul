@@ -74,7 +74,7 @@ pub(super) fn expand_widget(function: ItemFn) -> Result<TokenStream2> {
 
         #[doc(hidden)]
         pub fn #wrapper(
-            theme: Option<&str>,
+            theme: ::brul::gui::ThemeIndex,
             build: &mut ::brul::Build,
             component: &::brul::ComponentHandle,
         ) -> ::std::result::Result<::brul::Built, ::brul::ViewError> {

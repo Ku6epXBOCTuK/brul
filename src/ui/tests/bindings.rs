@@ -6,13 +6,20 @@ pub(super) fn the_effect_of_a_removed_branch_dies_with_its_widget() {
     let (component, built, structures, queue) = generated_built(
         bound_view,
         NAMES,
-        None,
+        ThemeIndex::new(0),
         &[],
         Some(script_with(shown_and_label)),
         graph,
     )
     .expect("launch succeeds");
-    let mut ui = Ui::assemble(component, built, bound_view, None, structures, None, queue);
+    let mut ui: Ui = Ui::assemble(
+        component,
+        built,
+        ThemeIndex::new(0),
+        structures,
+        None,
+        queue,
+    );
     reactive.flush();
     let assembled = reactive.live_nodes();
 
@@ -120,27 +127,16 @@ pub(super) fn a_prop_binding_survives_an_unknown_property() {
     assert!(target.borrow().read("missing").is_err());
 }
 pub(super) fn themed_view(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     _build: &mut Build,
     _component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
     Ok(Built {
-        widget: Widget::text(theme.map(Theme::name).unwrap_or("none")),
+        widget: Widget::text(theme.get().to_string()),
         bindings: Vec::new(),
         handlers: Vec::new(),
         props: Vec::new(),
     })
-}
-
-pub(super) fn rejecting_view(
-    theme: Option<TestTheme>,
-    _build: &mut Build,
-    component: &ComponentHandle,
-) -> Result<Built, ViewError> {
-    if theme.is_some() {
-        return Err(unknown_theme());
-    }
-    themed_view(None, &mut Build::new(Services::default()), component)
 }
 
 #[test]
@@ -149,32 +145,18 @@ pub(super) fn a_theme_change_is_applied_to_the_tree() {
     let graph = reactive.handle();
 
     let (component, built, structures, queue) =
-        generated_built(themed_view, NAMES, None, &[], None, graph).expect("launch");
-    let mut ui = Ui::assemble(component, built, themed_view, None, structures, None, queue);
-    ui.set_theme(TestTheme::Dark).expect("theme changes");
-    assert_eq!(ui.theme, Some(TestTheme::Dark));
-    assert_eq!(ui.tree.borrow().theme(), TestTheme::Dark.into());
-}
-
-#[test]
-pub(super) fn a_failed_theme_change_keeps_the_previous_theme() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-
-    let (component, built, structures, queue) =
-        generated_built(rejecting_view, NAMES, None, &[], None, graph).expect("launch");
-    let mut ui = Ui::assemble(
+        generated_built(themed_view, NAMES, ThemeIndex::new(0), &[], None, graph).expect("launch");
+    let mut ui: Ui = Ui::assemble(
         component,
         built,
-        rejecting_view,
-        Some(TestTheme::Light),
+        ThemeIndex::new(0),
         structures,
         None,
         queue,
     );
-    ui.tree.borrow_mut().set_theme_check(|_| false);
-    assert!(ui.set_theme(TestTheme::Dark).is_err());
-    assert_eq!(ui.theme, Some(TestTheme::Light));
+    ui.set_theme(TestTheme::Dark.into());
+    assert_eq!(ui.theme(), TestTheme::Dark.into());
+    assert_eq!(ui.tree.borrow().theme(), TestTheme::Dark.into());
 }
 
 pub(super) fn binding(
@@ -190,11 +172,11 @@ pub(super) fn icon(component: &mut Component) -> Result<Dyn, Error> {
 }
 
 pub(super) fn image_view(
-    theme: Option<TestTheme>,
+    theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    if theme.is_some() {
+    if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
     let widget = Widget::image(Texture::empty());
@@ -219,13 +201,20 @@ pub(super) fn an_image_binding_reaches_the_tree_through_ui() {
     let (component, built, structures, queue) = generated_built(
         image_view,
         NAMES,
-        None,
+        ThemeIndex::new(0),
         &[("icon", Value::Image(path.into()))],
         None,
         graph,
     )
     .expect("launch");
-    let ui = Ui::assemble(component, built, image_view, None, structures, None, queue);
+    let ui: Ui = Ui::assemble(
+        component,
+        built,
+        ThemeIndex::new(0),
+        structures,
+        None,
+        queue,
+    );
     let mut engine = TextEngine::new();
     let mut tree = ui.tree.borrow_mut();
 

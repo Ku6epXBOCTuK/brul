@@ -1,16 +1,16 @@
 use super::*;
+
 #[test]
-pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
+pub(super) fn a_theme_switch_rereads_the_active_view() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component = generated_component(NAMES, None, &[], graph).expect("component");
     let commands = Rc::new(RefCell::new(Vec::new()));
-    let state = ThemeChannel::new(None);
+    let channel = ThemeChannel::new(TestTheme::Dark);
     component.borrow_mut().set_host(CommandHost {
         commands: Rc::clone(&commands),
         app: None,
         windows: Rc::new(HashMap::new()),
-        theme: state.clone(),
     });
     let defs = vec![WindowDef {
         name: "Only",
@@ -18,95 +18,32 @@ pub(super) fn a_theme_change_rereads_the_theme_from_the_script() {
         view: theme_view,
         setup: |_| {},
     }];
-    let caller = Rc::clone(&component);
-    let mut runtime = Runtime::new(defs, reactive, component, commands, state, Vec::new(), None);
-
-    runtime
-        .create(WindowKey(0), ColorScheme::Dark)
-        .expect("window");
-    runtime.frame(Vec::new()).expect("frame");
-    assert_eq!(
-        SEEN.with(|seen| seen.borrow().last().cloned()),
-        Some("dark".to_owned())
+    let mut runtime = Runtime::new(
+        defs,
+        reactive,
+        component,
+        commands,
+        channel,
+        Vec::new(),
+        None,
     );
 
-    caller
-        .borrow_mut()
-        .call("setTheme", &[Value::String("light".into())])
-        .expect("theme command");
-    runtime.dispatch(WindowKey(0), &[]).expect("dispatch");
+    runtime.create(WindowKey(0)).expect("window");
     runtime.frame(Vec::new()).expect("frame");
     assert_eq!(
-        SEEN.with(|seen| seen.borrow().last().cloned()),
-        Some("light".to_owned())
+        VIEW_THEMES.with(|seen| seen.borrow().last().copied()),
+        Some(TestTheme::Dark.into())
+    );
+
+    runtime.theme.set(TestTheme::Light);
+    runtime.frame(Vec::new()).expect("frame");
+    assert_eq!(
+        VIEW_THEMES.with(|seen| seen.borrow().last().copied()),
+        Some(TestTheme::Light.into())
     );
     assert_eq!(
         runtime.uis[&WindowKey(0)].tree.borrow().theme(),
         TestTheme::Light.into()
-    );
-}
-
-#[test]
-pub(super) fn an_unknown_theme_keeps_the_shown_theme_and_the_next_window() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let component = generated_component(NAMES, None, &[], graph).expect("component");
-    let commands = Rc::new(RefCell::new(Vec::new()));
-    let state = ThemeChannel::new(None);
-    component.borrow_mut().set_host(CommandHost {
-        commands: Rc::clone(&commands),
-        app: None,
-        windows: Rc::new(HashMap::new()),
-        theme: state.clone(),
-    });
-    let defs = vec![
-        WindowDef {
-            name: "Only",
-            config: WindowConfig::default(),
-            view: theme_view,
-            setup: |_| {},
-        },
-        WindowDef {
-            name: "Next",
-            config: WindowConfig::default(),
-            view: theme_view,
-            setup: |_| {},
-        },
-    ];
-    let caller = Rc::clone(&component);
-    let mut runtime = Runtime::new(defs, reactive, component, commands, state, Vec::new(), None);
-
-    runtime
-        .create(WindowKey(0), ColorScheme::Dark)
-        .expect("first window");
-    runtime.frame(Vec::new()).expect("frame");
-    assert_eq!(
-        SEEN.with(|seen| seen.borrow().last().cloned()),
-        Some("dark".to_owned())
-    );
-
-    assert_eq!(
-        caller
-            .borrow_mut()
-            .call("setTheme", &[Value::String("bogus".into())]),
-        Err(crate::Error::UnknownTheme("bogus".to_owned()))
-    );
-    runtime.frame(Vec::new()).expect("frame");
-    assert_eq!(
-        SEEN.with(|seen| seen.borrow().last().cloned()),
-        Some("dark".to_owned())
-    );
-    assert_eq!(
-        runtime.uis[&WindowKey(0)].tree.borrow().theme(),
-        TestTheme::Dark.into()
-    );
-
-    runtime
-        .create(WindowKey(1), ColorScheme::Dark)
-        .expect("next window");
-    assert_eq!(
-        runtime.uis[&WindowKey(0)].tree.borrow().theme(),
-        TestTheme::Dark.into()
     );
 }
 
@@ -115,7 +52,7 @@ thread_local! {
 }
 
 pub(super) fn seeded_view(
-    _theme: Option<TestTheme>,
+    _theme: ThemeIndex,
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
@@ -135,13 +72,7 @@ pub(super) fn seeded_view(
 }
 
 #[test]
-fn a_theme_parses_from_its_name() {
-    assert_eq!(TestTheme::parse("dark"), Some(TestTheme::Dark));
-    assert_eq!(TestTheme::parse("sepia"), None);
-}
-
-#[test]
-fn system_theme_follows_the_color_scheme() {
-    assert_eq!(scheme_theme(None, ColorScheme::Light), "light");
-    assert_eq!(scheme_theme(None, ColorScheme::Dark), "dark");
+fn an_app_theme_indexes_its_style_table() {
+    assert_eq!(ThemeIndex::from(TestTheme::Light), ThemeIndex::new(0));
+    assert_eq!(ThemeIndex::from(TestTheme::Dark), ThemeIndex::new(1));
 }

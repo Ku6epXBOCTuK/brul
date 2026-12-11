@@ -150,7 +150,7 @@ fn a_declaration_without_an_initializer_resolves() {
 #[test]
 fn empty_literal_resolves_only_as_an_image() {
     accepts("let icon: Image = empty;", &[]);
-    let error = failure("setTheme(empty);", &[]);
+    let error = failure("openWindow(empty);", &[]);
     assert!(
         error.message().contains("expects String, found Image"),
         "{}",

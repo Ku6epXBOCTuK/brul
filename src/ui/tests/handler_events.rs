@@ -115,7 +115,7 @@ pub(super) fn dispatching(
     component: &ComponentHandle,
     widget: Widget,
     handlers: impl FnOnce(WidgetId) -> Vec<Handler>,
-) -> (WidgetId, Ui<TestTheme>) {
+) -> (WidgetId, Ui) {
     let id = widget.id();
     let built = Built {
         widget,
@@ -128,8 +128,7 @@ pub(super) fn dispatching(
         Ui::assemble(
             Rc::clone(component),
             built,
-            themed_view,
-            None,
+            ThemeIndex::new(0),
             Vec::new(),
             None,
             EventQueue::default(),
