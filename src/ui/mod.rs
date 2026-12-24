@@ -84,9 +84,9 @@ fn timer_command(request: TimerRequest, owner: TimerOwner) -> Option<WindowComma
             kind: request.kind,
         }))
     } else {
-        tracing::error!(
-            interval_ms = request.interval_ms,
-            "every interval must be a positive number"
+        log::error!(
+            "every interval must be a positive number: interval_ms={}",
+            request.interval_ms
         );
         None
     }

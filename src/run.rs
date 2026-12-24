@@ -261,10 +261,10 @@ pub fn run_generated_with_platform(
     if windows.is_empty() {
         return Err(RunError::NoWindows);
     }
-    tracing::info!(
-        windows = windows.len(),
-        theme = theme.current().get(),
-        "starting"
+    log::info!(
+        "starting: windows={}, theme={}",
+        windows.len(),
+        theme.current().get()
     );
 
     #[cfg(debug_assertions)]
@@ -503,7 +503,7 @@ impl Runtime {
         let Some(theme) = self.theme.take_change() else {
             return Ok(());
         };
-        tracing::info!(theme = theme.get(), "applying theme");
+        log::info!("applying theme: {}", theme.get());
         for ui in self.uis.values_mut() {
             ui.set_theme(theme);
         }
@@ -528,7 +528,7 @@ impl Runtime {
             None => Arc::new(|_, _| {}),
         };
         if let Some(ui) = self.uis.get_mut(&key) {
-            tracing::debug!(%key, "reusing window");
+            log::debug!("reusing window: {key}");
             ui.set_theme(theme);
             self.component.borrow_mut().touch();
             ui.settle()?;
@@ -543,7 +543,7 @@ impl Runtime {
             });
         }
 
-        tracing::info!(%key, theme = theme.get(), "creating window");
+        log::info!("creating window: {key}, theme={}", theme.get());
         let states = SharedStates::default();
         let event_sink = self
             .handle
@@ -605,7 +605,7 @@ impl Runtime {
         let Some(ui) = self.uis.get_mut(&key) else {
             return Err(RunError::UnknownWindow(key));
         };
-        tracing::debug!(%key, events = events.len(), "dispatching events");
+        log::debug!("dispatching events: {key}, events={}", events.len());
         let mut commands = ui.dispatch(events)?;
         for ui in self.uis.values_mut() {
             ui.settle()?;
@@ -613,12 +613,12 @@ impl Runtime {
         #[cfg(debug_assertions)]
         self.check_state_captures();
         commands.extend(std::mem::take(&mut *self.commands.borrow_mut()));
-        tracing::debug!(%key, ?commands, "window commands");
+        log::debug!("window commands: {key}, {commands:?}");
         Ok(commands)
     }
 
     fn close(&mut self, key: WindowKey) {
-        tracing::info!(%key, "closing window");
+        log::info!("closing window: {key}");
         self.uis.remove(&key);
     }
 

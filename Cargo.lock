@@ -319,6 +319,7 @@ dependencies = [
  "brul-webview",
  "brul-window",
  "criterion",
+ "log",
  "syn 2.0.119",
  "thiserror 2.0.21",
  "tracing",
@@ -480,8 +481,8 @@ dependencies = [
  "brul-script",
  "brul-syntax",
  "brul-test-fixtures",
+ "log",
  "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]
@@ -549,7 +550,6 @@ dependencies = [
  "brul-syntax",
  "image",
  "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]
@@ -583,11 +583,11 @@ dependencies = [
  "brul-test-fixtures",
  "brul-window-config",
  "image",
+ "log",
  "objc2-core-graphics",
  "raw-window-handle",
  "softbuffer",
  "thiserror 2.0.21",
- "tracing",
  "tracing-subscriber",
  "wgpu",
  "windows 0.62.2",

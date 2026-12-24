@@ -132,7 +132,7 @@ impl Gpu {
         let wants_capture = crate::perf::dump_path().is_some();
         let capture = wants_capture && surface_copy;
         if wants_capture && !surface_copy {
-            tracing::warn!("surface cannot be read back, frame dump is disabled");
+            log::warn!("surface cannot be read back, frame dump is disabled");
         }
         #[cfg(debug_assertions)]
         let capture_format = match config.format {
@@ -145,7 +145,7 @@ impl Gpu {
         let capture_premultiplied = config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied;
         let effects_enabled = surface_copy;
         if !effects_enabled {
-            tracing::warn!("surface cannot be copied, GPU effects are disabled");
+            log::warn!("surface cannot be copied, GPU effects are disabled");
         }
         if surface_copy {
             config.usage |= wgpu::TextureUsages::COPY_SRC;

@@ -7,7 +7,7 @@ use brul_gui::{Class, EffectSpec, Image, ThemeIndex, WidgetId, WidgetTree};
 use brul_reactive::{EffectScope, ReactiveHandle};
 use brul_script::{Component, Dyn, Error as ScriptError, Scope, Value};
 use brul_syntax::markup::PropType;
-use tracing::error;
+use log::error;
 
 use super::ComponentHandle;
 use super::paint::{Textures, set_effect, set_flag, set_offset, set_text, set_texture, texture};
@@ -200,7 +200,7 @@ pub fn write(write: Write, widget: WidgetId, tree: &mut WidgetTree) {
             {
                 UNKNOWN_CLASSES.with(|seen| {
                     if seen.borrow_mut().insert(name.clone()) {
-                        error!(class = %name, "unknown class");
+                        error!("unknown class {name}");
                     }
                 });
             }
@@ -214,7 +214,7 @@ fn evaluated<T>(component: &RefCell<Component>, expression: &dyn Expression<T>) 
     match expression.call(&mut component.borrow_mut()) {
         Ok(value) => Some(value),
         Err(error) => {
-            error!(%error, "binding expression failed");
+            error!("binding expression failed: {error}");
             None
         }
     }
@@ -240,7 +240,7 @@ fn effect_value(
             animated: def.animated,
         }),
         Err(error) => {
-            error!(%error, "effect parameters failed");
+            error!("effect parameters failed: {error}");
             None
         }
     }

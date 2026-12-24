@@ -8,8 +8,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use brul_gui::{CaretArea, Cursor, DispatchEvent, Size, TextEngine, WidgetTree};
+use log::{error, info};
 use raw_window_handle::HasWindowHandle;
-use tracing::{error, info};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
@@ -294,7 +294,10 @@ where
         self.window = Some(Arc::clone(&window));
         self.renderer = Some(renderer);
         self.engine = Some(engine);
-        info!(title = %self.config.settings.title, width = size.width, height = size.height, "window opened");
+        info!(
+            "window opened: title={}, width={}, height={}",
+            self.config.settings.title, size.width, size.height
+        );
         let commands = std::mem::take(&mut self.initial);
         let step = self.run_commands(&window, &commands);
         if step == Step::Continue {
@@ -397,7 +400,7 @@ where
     }
 
     fn fail(&mut self, error: E) -> Step {
-        error!(%error, "window failed");
+        error!("window failed: {error}");
         self.error.set(Some(error));
         Step::Exit
     }

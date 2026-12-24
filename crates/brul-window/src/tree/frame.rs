@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use brul_gpu::effect::EffectClock;
 use brul_gui::{Dirty, Size, WidgetTree};
-use tracing::{debug, info, trace, warn};
+use log::{debug, info, trace, warn};
 
 use crate::surface::{FrameContext, Surface};
 use crate::window::{ColorScheme, WindowError};
@@ -19,7 +19,7 @@ where
         let Some(build) = self.build.as_mut() else {
             return Step::Continue;
         };
-        info!(?scheme, "system theme changed");
+        info!("system theme changed: {scheme:?}");
         self.tree = build(scheme);
         self.resize_to_surface(surface)
     }
@@ -42,7 +42,7 @@ where
         if width == 0 || height == 0 {
             return Step::Continue;
         }
-        debug!(width, height, "window resized");
+        debug!("window resized: width={width}, height={height}");
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.resize(width, height);
         }
@@ -197,7 +197,11 @@ where
                             frame,
                             &self.capture_saved,
                         )?;
-                        info!(path = %path.display(), label = %capture.label, "screenshot saved");
+                        info!(
+                            "screenshot saved: path={}, label={}",
+                            path.display(),
+                            capture.label
+                        );
                     }
                 }
                 if self.captures.is_empty() {
@@ -211,7 +215,7 @@ where
             {
                 self.dumped = true;
                 if let Err(error) = std::fs::write(path, pixels) {
-                    warn!(?error, "frame dump failed");
+                    warn!("frame dump failed: {error:?}");
                 }
             }
         }

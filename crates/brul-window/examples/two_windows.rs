@@ -11,7 +11,7 @@ use brul_window::{
 
 fn main() -> Result<(), WindowError> {
     tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::INFO)
+        .with_max_level(tracing_subscriber::filter::LevelFilter::INFO)
         .init();
 
     let first = WindowKey(1);

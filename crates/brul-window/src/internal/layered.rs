@@ -5,7 +5,7 @@ use std::ptr;
 use std::sync::Arc;
 
 use brul_gui::Color;
-use tracing::warn;
+use log::warn;
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_BITFIELDS, BITMAPINFO, BITMAPV5HEADER, BLENDFUNCTION,
@@ -184,7 +184,7 @@ impl LayeredSurface {
             ) {
                 Ok(()) => true,
                 Err(error) => {
-                    warn!(?error, "UpdateLayeredWindow failed");
+                    warn!("UpdateLayeredWindow failed: {error:?}");
                     false
                 }
             }

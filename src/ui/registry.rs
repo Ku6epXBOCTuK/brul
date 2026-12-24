@@ -308,7 +308,7 @@ fn attach_structure(owner: &StructureOwner, scope: &EffectScope, ctx: &Context) 
             let value = match evaluated {
                 Ok(value) => Some(value),
                 Err(error) => {
-                    tracing::error!(%error, "structure expression failed");
+                    log::error!("structure expression failed: {error}");
                     None
                 }
             };
@@ -370,7 +370,7 @@ fn attach_capability(owner: &CapabilityOwner, scope: &EffectScope, ctx: &Context
             let context =
                 capability_context(&apply_ctx, target, state, Rc::clone(&apply_component), None);
             if let Err(message) = apply_capability(&context, &params, apply) {
-                tracing::error!(%message, "capability failed");
+                log::error!("capability failed: {message}");
             }
         });
     });

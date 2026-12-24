@@ -232,7 +232,7 @@ pub(crate) fn apply_prop(prop: &PropBinding) {
     let value = match prop.expression.evaluate(&mut prop.component.borrow_mut()) {
         Ok(value) => Some(value),
         Err(error) => {
-            tracing::error!(%error, "binding expression failed");
+            log::error!("binding expression failed: {error}");
             None
         }
     };
@@ -242,7 +242,7 @@ pub(crate) fn apply_prop(prop: &PropBinding) {
         && let Some(id) = id
         && let Err(error) = prop.target.borrow_mut().assign_property(id, value)
     {
-        tracing::error!(%error, "property assignment failed");
+        log::error!("property assignment failed: {error}");
     }
     prop.component.borrow_mut().set_scope(previous);
 }

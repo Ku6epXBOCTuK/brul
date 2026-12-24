@@ -1,7 +1,7 @@
 use super::pointer::pointer_position;
 use super::*;
 use crate::surface::{DragState, Surface};
-use tracing::warn;
+use log::warn;
 use winit::monitor::MonitorHandle;
 
 #[derive(Debug, thiserror::Error)]
@@ -99,7 +99,7 @@ fn placement(event_loop: &dyn ActiveEventLoop, config: &WindowConfig) -> Option<
     match center_on_monitor(event_loop, config) {
         Ok(position) => Some(position),
         Err(error) => {
-            warn!(%error, "window cannot be centered");
+            warn!("window cannot be centered: {error}");
             None
         }
     }
@@ -289,7 +289,7 @@ impl ApplicationHandler for App {
 
 impl App {
     fn fail(&mut self, event_loop: &dyn ActiveEventLoop, error: WindowError) {
-        error!(%error, "window failed");
+        error!("window failed: {error}");
         self.error.set(Some(error));
         event_loop.exit();
     }

@@ -43,7 +43,7 @@ pub(crate) fn startup(backend: crate::window::Backend, scale: f64, width: u32, h
         return;
     };
     let millis = start.elapsed().as_secs_f64() * 1000.0;
-    tracing::info!(
+    log::info!(
         target: "brul",
         "brul startup: first frame in {millis:.1} ms, backend {backend}, scale {scale:.2}, surface {width}x{height}"
     );
@@ -57,7 +57,7 @@ pub(crate) fn first_frame() {
 
 pub(crate) fn gpu_instance(millis: f64) {
     if wanted() {
-        tracing::info!(target: "brul", "brul gpu instance: {millis:.1} ms");
+        log::info!(target: "brul", "brul gpu instance: {millis:.1} ms");
     }
 }
 
@@ -67,7 +67,7 @@ pub(crate) fn gpu_device(adapter: f64, device: f64) {
     }
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let index = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
-    tracing::info!(
+    log::info!(
         target: "brul",
         "brul gpu device #{index}: adapter {adapter:.1} ms, device {device:.1} ms"
     );
@@ -79,7 +79,7 @@ pub(crate) fn gpu_window(configure: f64) {
     }
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let index = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
-    tracing::info!(target: "brul", "brul gpu window #{index}: configure {configure:.1} ms");
+    log::info!(target: "brul", "brul gpu window #{index}: configure {configure:.1} ms");
 }
 
 pub(crate) fn raster(backend: Backend, duration: Duration) {
@@ -123,12 +123,12 @@ fn report_raster() {
         return;
     };
     if raster.samples.is_empty() {
-        tracing::info!(target: "brul", "brul raster: backend {backend}, first {first:.1} ms, no steady frames");
+        log::info!(target: "brul", "brul raster: backend {backend}, first {first:.1} ms, no steady frames");
         return;
     }
     let mut samples = raster.samples.clone();
     samples.sort_by(f64::total_cmp);
-    tracing::info!(
+    log::info!(
         target: "brul",
         "brul raster: backend {backend}, first {first:.1} ms, steady median {:.1} ms, min {:.1} ms, max {:.1} ms over {} frames",
         samples[samples.len() / 2], samples[0], samples[samples.len() - 1], samples.len()

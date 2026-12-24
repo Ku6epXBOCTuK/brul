@@ -14,7 +14,7 @@ pub(crate) struct CommandHost {
 
 impl Host for CommandHost {
     fn call(&mut self, name: &str, arguments: &[Value]) -> Result<Value, Error> {
-        tracing::debug!(name, arguments = arguments.len(), "host call");
+        log::debug!("host call: name={name}, arguments={}", arguments.len());
         if let Some(result) = self.framework_call(name, arguments) {
             return result;
         }

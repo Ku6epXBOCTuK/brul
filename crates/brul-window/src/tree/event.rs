@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use brul_gui::{
     DispatchEvent, Event, ImeKind, KeyCode, KeyPress, NamedKey, RawEvent, RawUiEvent, UiEvent,
 };
-use tracing::{debug, trace, warn};
+use log::{debug, trace, warn};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::WindowEvent;
 use winit::window::{
@@ -56,8 +56,8 @@ where
         }
         let input = window_input(event).or_else(|| event_input(event));
         match &input {
-            Some(Input::Moved(..)) => trace!(?input, "window input"),
-            Some(_) => debug!(?input, "window input"),
+            Some(Input::Moved(..)) => trace!("window input: {input:?}"),
+            Some(_) => debug!("window input: {input:?}"),
             None => {}
         }
         let started = Instant::now();
@@ -75,7 +75,7 @@ where
         };
         let elapsed = started.elapsed();
         if elapsed >= SLOW_INPUT {
-            warn!(?elapsed, "input took too long");
+            warn!("input took too long: {elapsed:?}");
         }
         step
     }
@@ -87,7 +87,7 @@ where
                 return step;
             }
             if !self.tree.borrow().has_layout() {
-                debug!(?input, "input dropped until the tree is laid out");
+                debug!("input dropped until the tree is laid out: {input:?}");
                 return Step::Continue;
             }
         }
@@ -179,7 +179,7 @@ where
         };
         match window.request_ime_update(request) {
             Ok(()) => self.ime_enabled = area.is_some(),
-            Err(error) => debug!(%error, "ime request failed"),
+            Err(error) => debug!("ime request failed: {error}"),
         }
     }
 
@@ -314,16 +314,16 @@ where
         }
         #[cfg(debug_assertions)]
         debug!(
-            events = debug_events(&self.tree.borrow(), &events),
-            "widget events"
+            "widget events: {}",
+            debug_events(&self.tree.borrow(), &events)
         );
         #[cfg(not(debug_assertions))]
-        debug!(?events, "widget events");
+        debug!("widget events: {events:?}");
         let commands = match (self.handler)(&events) {
             Ok(commands) => commands,
             Err(error) => return self.fail(error),
         };
-        debug!(?commands, "window commands");
+        debug!("window commands: {commands:?}");
         let step = self.run_commands(surface, &commands);
         self.sync_cursor(surface);
         if self.tree.borrow().snapshot_dirty() {

@@ -13,4 +13,3 @@ brul-script = { workspace = true }
 brul-syntax = { workspace = true }
 image = { workspace = true, features = ["gif", "png"] }
 thiserror = { workspace = true }
-tracing = { workspace = true }

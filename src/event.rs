@@ -7,7 +7,7 @@ pub(crate) fn call(
     function: &dyn EventCall,
     arguments: Vec<Dyn>,
 ) -> Result<(), RunError> {
-    tracing::debug!(arguments = arguments.len(), "calling script function");
+    log::debug!("calling script function: arguments={}", arguments.len());
     function.call(&mut component.borrow_mut(), &arguments)?;
     Ok(())
 }

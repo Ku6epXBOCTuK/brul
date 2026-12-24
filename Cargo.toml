@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 brul-ident = { workspace = true }
+log = { workspace = true }
 brul-kit = { workspace = true }
 brul-gui = { workspace = true }
 brul-gpu = { workspace = true }
@@ -118,6 +119,7 @@ fontdb = "0.23.0"
 heck = "0.5.0"
 image = { version = "0.25.10", default-features = false }
 keyboard-types = "0.8.3"
+log = "0.4"
 material-colors = "0.5.0"
 pest = "2.9.5"
 pest_derive = "2.9.5"

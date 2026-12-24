@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use brul_gui::{EffectSpec, Image, Texture, WidgetId, WidgetTree};
 use brul_script::{Component, Dyn, Value};
-use tracing::error;
+use log::error;
 
 use super::binding::Expression;
 
@@ -26,7 +26,7 @@ pub(crate) fn texture(
     let value = match expression.call(&mut component.borrow_mut()) {
         Ok(value) => value,
         Err(error) => {
-            error!(%error, "binding expression failed");
+            error!("binding expression failed: {error}");
             return None;
         }
     };
@@ -36,7 +36,7 @@ pub(crate) fn texture(
         Value::ImageBytes(bytes) => match Image::from_bytes(bytes) {
             Ok(image) => Some(image),
             Err(error) => {
-                error!(%error, "cannot decode embedded image");
+                error!("cannot decode embedded image: {error}");
                 None
             }
         },
@@ -52,7 +52,7 @@ fn load_texture(source: &Path, textures: &Textures) -> Option<Image> {
     let key = match fs::canonicalize(source) {
         Ok(key) => key,
         Err(error) => {
-            error!(path = %source.display(), %error, "cannot read image");
+            error!("cannot read image {}: {error}", source.display());
             textures.borrow_mut().failed.insert(source.to_path_buf());
             return None;
         }
@@ -66,7 +66,7 @@ fn load_texture(source: &Path, textures: &Textures) -> Option<Image> {
     let bytes = match fs::read(&key) {
         Ok(bytes) => bytes,
         Err(error) => {
-            error!(path = %source.display(), %error, "cannot read image");
+            error!("cannot read image {}: {error}", source.display());
             textures.borrow_mut().failed.insert(key);
             return None;
         }
@@ -77,7 +77,7 @@ fn load_texture(source: &Path, textures: &Textures) -> Option<Image> {
             Some(image)
         }
         Err(error) => {
-            error!(path = %source.display(), %error, "cannot decode image");
+            error!("cannot decode image {}: {error}", source.display());
             textures.borrow_mut().failed.insert(key);
             None
         }

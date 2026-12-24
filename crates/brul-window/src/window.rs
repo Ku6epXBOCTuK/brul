@@ -17,7 +17,7 @@ use std::sync::PoisonError;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tracing::error;
+use log::error;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position};
 use winit::event::WindowEvent;

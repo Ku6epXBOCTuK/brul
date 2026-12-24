@@ -11,7 +11,7 @@ use tracing_subscriber::fmt;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
-pub use tracing::{debug, error, info, trace, warn};
+pub use log::{debug, error, info, trace, warn};
 
 static INIT: Once = Once::new();
 

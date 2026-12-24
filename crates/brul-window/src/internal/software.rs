@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use brul_gui::{Color, Dirty, Frame, TextEngine, WidgetSnapshot};
 #[cfg(not(windows))]
-use softbuffer::{Context, Surface as BufferSurface};
+use log::warn;
 #[cfg(not(windows))]
-use tracing::warn;
+use softbuffer::{Context, Surface as BufferSurface};
 use winit::window::Window;
 
 #[cfg(windows)]
@@ -104,7 +104,7 @@ impl SoftbufferPresenter {
             return;
         };
         if let Err(error) = self.surface.resize(width, height) {
-            warn!(?error, "software surface resize failed");
+            warn!("software surface resize failed: {error:?}");
             return;
         }
         self.size = (width.get(), height.get());

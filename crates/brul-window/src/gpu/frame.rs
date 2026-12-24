@@ -207,7 +207,10 @@ impl Gpu {
                         true
                     }
                     Err(error) => {
-                        tracing::warn!(?error, effect = range.name, "effect shader rejected");
+                        log::warn!(
+                            "effect shader rejected: effect={}, error={error:?}",
+                            range.name
+                        );
                         false
                     }
                 }

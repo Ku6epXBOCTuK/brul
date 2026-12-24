@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use brul_gui::DispatchEvent;
-use tracing::{debug, error, info, trace, warn};
+use log::{debug, error, info, trace, warn};
 use winit::application::ApplicationHandler;
 use winit::data_transfer::{DataTransferSendBuilder, TypeHint};
 use winit::event::WindowEvent;
@@ -105,7 +105,7 @@ where
         match (self.create.borrow_mut())(key, scheme) {
             Ok(spec) => Some(spec),
             Err(error) => {
-                error!(%error, "window creation failed");
+                error!("window creation failed: {error}");
                 self.set_error(error);
                 None
             }
@@ -123,12 +123,12 @@ where
 
     fn open(&mut self, event_loop: &dyn ActiveEventLoop, key: WindowKey) {
         if let Some(index) = self.windows.iter().position(|(open, _)| *open == key) {
-            debug!(%key, "focusing an open window");
+            debug!("focusing an open window: {key}");
             self.windows[index].1.focus();
             return;
         }
 
-        info!(%key, "opening a window");
+        info!("opening a window: {key}");
         let scheme = system_scheme(event_loop.system_theme().as_ref());
         let Some(spec) = self.create(key, scheme) else {
             event_loop.exit();
@@ -172,7 +172,7 @@ where
 
     fn close(&mut self, event_loop: &dyn ActiveEventLoop, index: usize) {
         let (key, _) = self.windows.remove(index);
-        info!(%key, "window closed");
+        info!("window closed: {key}");
         (self.closed)(key);
         if self.windows.is_empty() {
             event_loop.exit();
@@ -185,18 +185,18 @@ where
                 .with_type(TypeHint::Plaintext, |text: &String, _| Some(text.clone()))
                 .build();
             if let Err(error) = event_loop.set_clipboard(data) {
-                tracing::warn!(%error, "clipboard write failed");
+                log::warn!("clipboard write failed: {error}");
             }
         }
         if self.windows[index].1.take_paste() {
             match event_loop.clipboard() {
                 Ok(Some(id)) => {
                     if let Err(error) = event_loop.fetch_data_transfer(id, &TypeHint::Plaintext) {
-                        tracing::warn!(%error, "clipboard read failed");
+                        log::warn!("clipboard read failed: {error}");
                     }
                 }
                 Ok(None) => {}
-                Err(error) => tracing::warn!(%error, "clipboard unavailable"),
+                Err(error) => log::warn!("clipboard unavailable: {error}"),
             }
         }
     }
@@ -270,7 +270,7 @@ where
         }
         for scoped in self.waker.take_commands() {
             let Some(index) = self.index_of_key(scoped.window) else {
-                warn!(window = %scoped.window, "command for an unknown window");
+                warn!("command for an unknown window: {}", scoped.window);
                 continue;
             };
             let command = scoped.command;
@@ -345,12 +345,12 @@ where
         event: WindowEvent,
     ) {
         let Some(index) = self.index_of(window_id) else {
-            trace!(?window_id, "event for an unknown window");
+            trace!("event for an unknown window: {window_id:?}");
             return;
         };
         if let WindowEvent::ThemeChanged(theme) = &event {
             let key = self.windows[index].0;
-            info!(%key, ?theme, "system theme changed");
+            info!("system theme changed: {key}, {theme:?}");
             let Some(spec) = self.create(key, scheme(theme)) else {
                 event_loop.exit();
                 return;
