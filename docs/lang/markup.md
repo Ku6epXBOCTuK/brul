@@ -1,8 +1,5 @@
 # Markup language
 
-Status: stable. The canon of the language is this spec. Tests check the parser
-and codegen against it. The examples at the end are test fixtures.
-
 The principles are in
 [architecture.md, "Decisions"](../dev/architecture.md#decisions).
 

@@ -273,9 +273,3 @@ Measure a rail click, a window drag, and the first frame with the GPU and the
 software backend. A delay that a user can see is a bug. Record the method next
 to the number: the application, the backend, the event, and the toolchain. A run
 on another machine or toolchain opens a new section.
-
-## How to update
-
-A new snapshot replaces the old one. Git keeps history. A run on another machine
-or toolchain opens its own section with its own header. Do not compare numbers
-from different sections.

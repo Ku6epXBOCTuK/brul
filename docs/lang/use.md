@@ -1,8 +1,5 @@
 # Import language
 
-Status: stable. The canon of the language is this spec. Tests check the import
-parser against it.
-
 The principles are in
 [architecture.md, "Decisions"](../dev/architecture.md#decisions).
 

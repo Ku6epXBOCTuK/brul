@@ -10,10 +10,6 @@ them.
 
 ### DX
 
-Application development must have ideal DX. Use as little boilerplate as
-possible. Provide reactivity out of the box. Allow only magic that a developer
-can understand. Do not keep a rule that one sentence cannot explain.
-
 Build developer tools on the same foundation. Do not attach them later. LSP, the
 formatter, and the linter grow from the same AST and styles as codegen.
 Therefore the DSL must parse without execution.
@@ -21,10 +17,6 @@ Therefore the DSL must parse without execution.
 Move boilerplate that repeats across applications into `brul`. Do not copy it.
 
 ### Rust-way
-
-The framework and the `.rs` files it generates read as ordinary Rust. Use a type
-at a boundary. Match on an enum. Return a type, not `String`, from a public
-boundary.
 
 A module from codegen passes the same review as hand-written code. Names come
 from the source. There are no numbered wrappers and no baked-in ASTs. Code

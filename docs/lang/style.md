@@ -1,8 +1,5 @@
 # Style language
 
-Status: stable. The canon of the language is this spec. Tests check the parser
-and codegen against it. The examples at the end are test fixtures.
-
 The reason for the limits is in
 [architecture.md, "Layout and styles"](../dev/architecture.md#layout-and-styles).
 

@@ -28,9 +28,6 @@ dependency is also decided by benefit, not by permission.
 
 ## Pipeline
 
-The emitter is parked until the hand-written references share one structure.
-This pipeline is the contract for their generated counterparts.
-
 ```sh
 app.brul ─ SFC splitter ─> markup | style | script
   markup ─ parser ─> AST ─ codegen ─> Rust module ─> widgets, bindings, structures
@@ -50,8 +47,7 @@ signals ─> effect ─> bindings and structures ─> brul-gui ─> frame
 
 ## Decisions
 
-This page holds only the current state. A decision changes in the same commit as
-its code. Git keeps the edit history and earlier options.
+See [documentation rules](../README.md#rules).
 
 ### Layout and styles
 
@@ -254,14 +250,10 @@ Windows-only DirectComposition, which drops other platforms.
 
 ### Build and windows
 
-A generated application's `build.rs` makes one call to the emitter. That call is
-parked with it. It writes `view.rs`, a `bc_<stem>` module for each included
-`.brul` file, and its `<script>` source as a sibling `.script` file into
-`OUT_DIR`. The build includes them in the binary.
-
-Kit components were ordinary `.brul` files imported by file path. They are
-parked with the emitter. `brul-kit` keeps the hand-written editor attach and
-canvas input primitives that the facade uses.
+A generated application's `build.rs` makes one call to the emitter. It writes
+`view.rs`, a `bc_<stem>` module for each included `.brul` file, and its
+`<script>` source as a sibling `.script` file into `OUT_DIR`. The build includes
+them in the binary.
 
 `main.rs` starts generated code through `brul::run_generated`. Initial values
 arrive as seed objects. Window actions arrive as host commands marked with
@@ -449,8 +441,7 @@ Why: expensive operations are `Text` reshaping and redraw, not the effect walk
 itself. Comparing at the boundary is cheaper and sufficient.
 
 Why: a foreign core pulls in owners, contexts, and `Arc<RwLock>`. That is
-overhead for features BRUL does not use. `alien-signals` and `reactive_graph`
-are sources of good practice, not an API template.
+overhead for features BRUL does not use.
 
 Rejected: `reactive_graph` from Leptos. Also rejected: `sycamore-reactive`,
 which uses lifetimes tied to another framework and has unstable releases. Also
@@ -459,7 +450,7 @@ fit a frame flush. Also rejected: Dioxus signals, which are not a standalone
 crate.
 
 The semantics are the contract of `brul-reactive`: crate-doc and doc tests, not
-prose here. List diff updates in the style of `SignalVec` come after MVP.
+prose here.
 
 ### Parsers and tooling
 
@@ -476,13 +467,6 @@ either direction.
 
 Why: pest is good for the regular structure of blocks. The languages need error
 recovery and exact positions.
-
-Deferred: ready-made LSP, formatter, and linter come after the languages
-stabilize in practice. Their foundation is not deferred. The AST is built
-without execution. Nodes have positions. The spec is the contract.
-
-The format for codegen and LSP is not chosen: ungrammar, tree-sitter, or ANTLR.
-The criterion is that one description builds both the parser and the LSP.
 
 Norm: [lang/](../lang/README.md).
 
@@ -514,20 +498,3 @@ Rejected: HTML tags, which mix meaning and presentation. Also rejected: a
 TypeScript subset, which adds work for component handlers.
 
 Norm: [lang/](../lang/README.md).
-
-### MVP boundaries
-
-The goal is the framework. Its requirements and maturity criteria are in
-[product.md](product.md).
-
-The MVP platform is Windows. The architecture does not close other platforms.
-There are no dates. The order of steps matters more.
-
-These items do not block MVP: a ready-made LSP, formatter, and linter (their
-foundation is a requirement, see product.md), animations, SVG, scroll polishing,
-and a second window.
-
-Why: daily use is the only check that a framework works and not just looks good
-in examples.
-
-Deferred: all items from the "does not block" list, after MVP.

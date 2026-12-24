@@ -1,8 +1,5 @@
 # Script language
 
-Status: stable. The canon of the language is this spec. Tests check the parser
-and the generator against it. The examples at the end are test fixtures.
-
 The principles are in
 [architecture.md, "DSL limits"](../dev/architecture.md#dsl-limits).
 
