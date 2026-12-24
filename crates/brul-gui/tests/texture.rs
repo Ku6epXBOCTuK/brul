@@ -1,6 +1,6 @@
 use brul_gui::{Color, Texture, TextureError};
 
-const PNG: &[u8] = include_bytes!("fixtures/tint.png");
+const PNG: &[u8] = brul_test_fixtures::TINT_PNG;
 
 #[test]
 fn decodes_png_to_rgba() {

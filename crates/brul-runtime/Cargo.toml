@@ -13,5 +13,8 @@ brul-syntax = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
+[dev-dependencies]
+brul-test-fixtures = { workspace = true }
+
 [lints]
 workspace = true

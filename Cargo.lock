@@ -314,6 +314,7 @@ dependencies = [
  "brul-script",
  "brul-style",
  "brul-syntax",
+ "brul-test-fixtures",
  "brul-video",
  "brul-webview",
  "brul-window",
@@ -398,6 +399,7 @@ dependencies = [
  "brul-reactive",
  "brul-style",
  "brul-style-gen",
+ "brul-test-fixtures",
  "cosmic-text",
  "fontdb",
  "image",
@@ -477,6 +479,7 @@ dependencies = [
  "brul-reactive",
  "brul-script",
  "brul-syntax",
+ "brul-test-fixtures",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -533,6 +536,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "brul-test-fixtures"
+version = "0.1.0"
+
+[[package]]
 name = "brul-video"
 version = "0.1.0"
 dependencies = [
@@ -573,6 +580,7 @@ dependencies = [
  "brul-gui",
  "brul-ident",
  "brul-reactive",
+ "brul-test-fixtures",
  "brul-window-config",
  "image",
  "objc2-core-graphics",

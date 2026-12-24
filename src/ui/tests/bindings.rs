@@ -194,10 +194,8 @@ pub(super) fn an_image_binding_reaches_the_tree_through_ui() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
 
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/crates/brul-gui/tests/fixtures/tint.png"
-    );
+    let path = brul_test_fixtures::tint_png_path();
+    let path = path.to_str().expect("fixture path");
     let (component, built, structures, queue) = generated_built(
         image_view,
         NAMES,

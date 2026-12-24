@@ -29,6 +29,7 @@ objc2-core-graphics = "0.3.2"
 softbuffer = { workspace = true }
 
 [dev-dependencies]
+brul-test-fixtures = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

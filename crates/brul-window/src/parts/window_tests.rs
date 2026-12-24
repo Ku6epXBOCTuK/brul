@@ -261,10 +261,10 @@ fn a_window_is_created_hidden_and_shown_with_its_first_frame() {
 
 #[test]
 fn a_configured_icon_reaches_the_window_attributes() {
-    let png = include_bytes!("../../../brul-gui/tests/fixtures/tint.png");
+    let png = brul_test_fixtures::TINT_PNG;
     let config = WindowConfig {
         settings: WindowSettings {
-            icon: Some(Arc::from(&png[..])),
+            icon: Some(Arc::from(png)),
             ..WindowSettings::default()
         },
         ..WindowConfig::default()

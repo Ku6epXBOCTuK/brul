@@ -29,10 +29,8 @@ fn context_with_queue(
 
 #[test]
 fn an_image_binding_loads_the_file_once() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../brul-gui/tests/fixtures/tint.png"
-    );
+    let path = brul_test_fixtures::tint_png_path();
+    let path = path.to_str().expect("fixture path");
     let (binding, textures) = image_binding(Value::Image(path.into()));
     let first = evaluate(&binding, &textures);
     let second = evaluate(&binding, &textures);
@@ -47,12 +45,7 @@ fn an_image_binding_loads_the_file_once() {
 
 #[test]
 fn an_image_binding_decodes_an_embedded_resource() {
-    let bytes = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../brul-gui/tests/fixtures/tint.png"
-    ))
-    .unwrap();
-    let (binding, textures) = image_binding(Value::image_bytes(&bytes));
+    let (binding, textures) = image_binding(Value::image_bytes(brul_test_fixtures::TINT_PNG));
 
     let Write::Image(Some(image)) = evaluate(&binding, &textures) else {
         panic!("the fixture must decode");

@@ -31,6 +31,7 @@ brul-lang-gen = { workspace = true }
 
 [dev-dependencies]
 brul-capability = { workspace = true }
+brul-test-fixtures = { workspace = true }
 criterion = { workspace = true, features = ["cargo_bench_support"] }
 syn = { workspace = true }
 
@@ -105,6 +106,7 @@ brul-style = { path = 'crates/brul-style' }
 brul-style-gen = { path = 'crates/brul-style-gen' }
 brul-style-schema = { path = 'crates/brul-style-schema' }
 brul-syntax = { path = 'crates/brul-syntax' }
+brul-test-fixtures = { path = 'crates/brul-test-fixtures' }
 brul-video = { path = 'crates/brul-video' }
 brul-webview = { path = 'crates/brul-webview' }
 brul-window = { path = 'crates/brul-window' }
