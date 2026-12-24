@@ -1,42 +1,29 @@
 use crate::{
-    Converter, FieldDefault, FieldSpec, FieldType, PatchBinding, PatchField, PatchTarget,
-    ShadowPart, Side, Side::*, SidesType, StyleOwner, TweenKind,
+    FieldDefault, FieldSpec, FieldType, PatchBinding, PatchField, PatchTarget, ShadowPart, Side,
+    Side::*, StyleOwner, TweenKind,
 };
 
-pub const fn patch(name: &'static str, order: u16, converter: Converter) -> PatchField {
+pub const fn patch(name: &'static str, order: u16) -> PatchField {
     PatchField {
         name,
         order,
         target: PatchTarget::This,
-        converter,
     }
 }
 
-pub const fn side_patch(
-    name: &'static str,
-    order: u16,
-    side: Side,
-    converter: Converter,
-) -> PatchField {
+pub const fn side_patch(name: &'static str, order: u16, side: Side) -> PatchField {
     PatchField {
         name,
         order,
         target: PatchTarget::Side(side),
-        converter,
     }
 }
 
-pub const fn sub_patch(
-    name: &'static str,
-    order: u16,
-    part: ShadowPart,
-    converter: Converter,
-) -> PatchField {
+pub const fn sub_patch(name: &'static str, order: u16, part: ShadowPart) -> PatchField {
     PatchField {
         name,
         order,
         target: PatchTarget::Shadow(part),
-        converter,
     }
 }
 
@@ -45,7 +32,6 @@ pub const fn scaled_patch(name: &'static str, order: u16, factor: f32) -> PatchF
         name,
         order,
         target: PatchTarget::Scaled(factor),
-        converter: Converter::Float,
     }
 }
 
@@ -83,7 +69,7 @@ fields! {
         FieldType::Dimension,
         FieldDefault::Default,
         None,
-        &[patch("width", 0, Converter::Dimension)],
+        &[patch("width", 0)],
     ),
     LAYOUT_HEIGHT: field(
         StyleOwner::Layout,
@@ -91,7 +77,7 @@ fields! {
         FieldType::Dimension,
         FieldDefault::Default,
         None,
-        &[patch("height", 1, Converter::Dimension)],
+        &[patch("height", 1)],
     ),
     LAYOUT_PADDING: field(
         StyleOwner::Layout,
@@ -99,7 +85,7 @@ fields! {
         FieldType::SidesU32,
         FieldDefault::Default,
         None,
-        &[patch("padding", 2, Converter::Sides(SidesType::Padding))],
+        &[patch("padding", 2)],
     ),
     LAYOUT_BORDER_WIDTH: field(
         StyleOwner::Layout,
@@ -110,7 +96,6 @@ fields! {
         &[patch(
             "border_width",
             3,
-            Converter::Sides(SidesType::BorderWidths),
         )],
     ),
     LAYOUT_GAP: field(
@@ -119,7 +104,7 @@ fields! {
         FieldType::U32,
         FieldDefault::Zero,
         None,
-        &[patch("gap", 4, Converter::Raw)],
+        &[patch("gap", 4)],
     ),
     LAYOUT_ROW_GAP: field(
         StyleOwner::Layout,
@@ -127,7 +112,7 @@ fields! {
         FieldType::U32,
         FieldDefault::InheritGap,
         None,
-        &[patch("row_gap", 5, Converter::Raw)],
+        &[patch("row_gap", 5)],
     ),
     LAYOUT_COLUMN_GAP: field(
         StyleOwner::Layout,
@@ -135,7 +120,7 @@ fields! {
         FieldType::U32,
         FieldDefault::InheritGap,
         None,
-        &[patch("column_gap", 6, Converter::Raw)],
+        &[patch("column_gap", 6)],
     ),
     LAYOUT_FLEX_GROW: field(
         StyleOwner::Layout,
@@ -143,7 +128,7 @@ fields! {
         FieldType::F32,
         FieldDefault::Zero,
         None,
-        &[patch("flex_grow", 7, Converter::Float)],
+        &[patch("flex_grow", 7)],
     ),
     LAYOUT_FLEX_SHRINK: field(
         StyleOwner::Layout,
@@ -151,7 +136,7 @@ fields! {
         FieldType::F32,
         FieldDefault::Zero,
         None,
-        &[patch("flex_shrink", 8, Converter::Float)],
+        &[patch("flex_shrink", 8)],
     ),
     LAYOUT_FLEX_BASIS: field(
         StyleOwner::Layout,
@@ -159,7 +144,7 @@ fields! {
         FieldType::Dimension,
         FieldDefault::Default,
         None,
-        &[patch("flex_basis", 9, Converter::Dimension)],
+        &[patch("flex_basis", 9)],
     ),
     LAYOUT_DISPLAY: field(
         StyleOwner::Layout,
@@ -167,7 +152,7 @@ fields! {
         FieldType::Display,
         FieldDefault::Default,
         None,
-        &[patch("display", 10, Converter::Display)],
+        &[patch("display", 10)],
     ),
     LAYOUT_FLEX_DIRECTION: field(
         StyleOwner::Layout,
@@ -175,7 +160,7 @@ fields! {
         FieldType::Direction,
         FieldDefault::Default,
         None,
-        &[patch("flex_direction", 11, Converter::Direction)],
+        &[patch("flex_direction", 11)],
     ),
     LAYOUT_JUSTIFY: field(
         StyleOwner::Layout,
@@ -183,7 +168,7 @@ fields! {
         FieldType::Justify,
         FieldDefault::Default,
         None,
-        &[patch("justify", 12, Converter::Justify)],
+        &[patch("justify", 12)],
     ),
     LAYOUT_ALIGN: field(
         StyleOwner::Layout,
@@ -191,7 +176,7 @@ fields! {
         FieldType::Align,
         FieldDefault::Default,
         None,
-        &[patch("align", 13, Converter::Align)],
+        &[patch("align", 13)],
     ),
     LAYOUT_GRID_TEMPLATE_COLUMNS: field(
         StyleOwner::Layout,
@@ -199,7 +184,7 @@ fields! {
         FieldType::TrackList,
         FieldDefault::Default,
         None,
-        &[patch("grid_template_columns", 14, Converter::Tracks)],
+        &[patch("grid_template_columns", 14)],
     ),
     LAYOUT_GRID_TEMPLATE_ROWS: field(
         StyleOwner::Layout,
@@ -207,7 +192,7 @@ fields! {
         FieldType::TrackList,
         FieldDefault::Default,
         None,
-        &[patch("grid_template_rows", 15, Converter::Tracks)],
+        &[patch("grid_template_rows", 15)],
     ),
     LAYOUT_GRID_COLUMN: field(
         StyleOwner::Layout,
@@ -215,7 +200,7 @@ fields! {
         FieldType::GridLine,
         FieldDefault::Default,
         None,
-        &[patch("grid_column", 16, Converter::GridLine)],
+        &[patch("grid_column", 16)],
     ),
     LAYOUT_GRID_ROW: field(
         StyleOwner::Layout,
@@ -223,7 +208,7 @@ fields! {
         FieldType::GridLine,
         FieldDefault::Default,
         None,
-        &[patch("grid_row", 17, Converter::GridLine)],
+        &[patch("grid_row", 17)],
     ),
     LAYOUT_GRID_AUTO_FLOW: field(
         StyleOwner::Layout,
@@ -231,7 +216,7 @@ fields! {
         FieldType::GridAutoFlow,
         FieldDefault::Default,
         None,
-        &[patch("grid_auto_flow", 18, Converter::AutoFlow)],
+        &[patch("grid_auto_flow", 18)],
     ),
     LAYOUT_GRID_TEMPLATE_AREAS: field(
         StyleOwner::Layout,
@@ -239,7 +224,7 @@ fields! {
         FieldType::AreaTemplate,
         FieldDefault::Default,
         None,
-        &[patch("grid_template_areas", 19, Converter::AreaTemplate)],
+        &[patch("grid_template_areas", 19)],
     ),
     LAYOUT_GRID_AREA: field(
         StyleOwner::Layout,
@@ -247,7 +232,7 @@ fields! {
         FieldType::String,
         FieldDefault::Default,
         None,
-        &[patch("grid_area", 20, Converter::String)],
+        &[patch("grid_area", 20)],
     ),
     LAYOUT_ANCHOR_SIDE: field(
         StyleOwner::Layout,
@@ -255,7 +240,7 @@ fields! {
         FieldType::AnchorSide,
         FieldDefault::Default,
         None,
-        &[patch("anchor_side", 21, Converter::AnchorSide)],
+        &[patch("anchor_side", 21)],
     ),
     LAYOUT_ANCHOR_GAP: field(
         StyleOwner::Layout,
@@ -263,7 +248,7 @@ fields! {
         FieldType::I32,
         FieldDefault::Zero,
         None,
-        &[patch("anchor_gap", 22, Converter::Raw)],
+        &[patch("anchor_gap", 22)],
     ),
     LAYOUT_ANCHOR_ALIGN: field(
         StyleOwner::Layout,
@@ -271,7 +256,7 @@ fields! {
         FieldType::AnchorAlign,
         FieldDefault::Default,
         None,
-        &[patch("anchor_align", 23, Converter::AnchorAlign)],
+        &[patch("anchor_align", 23)],
     ),
     LAYOUT_ANCHOR_FLIP: field(
         StyleOwner::Layout,
@@ -279,7 +264,7 @@ fields! {
         FieldType::Bool,
         FieldDefault::True,
         None,
-        &[patch("anchor_flip", 24, Converter::Raw)],
+        &[patch("anchor_flip", 24)],
     ),
     WIDGET_BACKGROUND: field(
         StyleOwner::Widget,
@@ -287,7 +272,7 @@ fields! {
         FieldType::Paint,
         FieldDefault::Default,
         Some(TweenKind::Paint),
-        &[patch("background", 0, Converter::Paint)],
+        &[patch("background", 0)],
     ),
     WIDGET_BORDER: field(
         StyleOwner::Widget,
@@ -296,10 +281,10 @@ fields! {
         FieldDefault::TransparentSides,
         Some(TweenKind::Color),
         &[
-            side_patch("border_left", 1, Left, Converter::Color),
-            side_patch("border_top", 2, Top, Converter::Color),
-            side_patch("border_right", 3, Right, Converter::Color),
-            side_patch("border_bottom", 4, Bottom, Converter::Color),
+            side_patch("border_left", 1, Left),
+            side_patch("border_top", 2, Top),
+            side_patch("border_right", 3, Right),
+            side_patch("border_bottom", 4, Bottom),
         ],
     ),
     WIDGET_TEXT: field(
@@ -308,7 +293,7 @@ fields! {
         FieldType::Color,
         FieldDefault::ThemeText,
         Some(TweenKind::Color),
-        &[patch("text", 5, Converter::Color)],
+        &[patch("text", 5)],
     ),
     WIDGET_TINT: field(
         StyleOwner::Widget,
@@ -316,7 +301,7 @@ fields! {
         FieldType::OptionColor,
         FieldDefault::None,
         Some(TweenKind::OptionColor),
-        &[patch("tint", 6, Converter::Color)],
+        &[patch("tint", 6)],
     ),
     WIDGET_OPACITY: field(
         StyleOwner::Widget,
@@ -324,7 +309,7 @@ fields! {
         FieldType::F32,
         FieldDefault::One,
         Some(TweenKind::Float),
-        &[patch("opacity", 7, Converter::Float)],
+        &[patch("opacity", 7)],
     ),
     WIDGET_VERTICAL_ALIGN: field(
         StyleOwner::Widget,
@@ -332,7 +317,7 @@ fields! {
         FieldType::VerticalAlign,
         FieldDefault::Default,
         None,
-        &[patch("vertical_align", 8, Converter::VerticalAlign)],
+        &[patch("vertical_align", 8)],
     ),
     WIDGET_CLIP: field(
         StyleOwner::Widget,
@@ -340,7 +325,7 @@ fields! {
         FieldType::Bool,
         FieldDefault::Default,
         None,
-        &[patch("clip", 9, Converter::Raw)],
+        &[patch("clip", 9)],
     ),
     WIDGET_SHADOW: field(
         StyleOwner::Widget,
@@ -349,10 +334,10 @@ fields! {
         FieldDefault::Default,
         Some(TweenKind::Color),
         &[
-            sub_patch("shadow", 10, ShadowPart::Color, Converter::Color),
-            sub_patch("shadow_x", 13, ShadowPart::X, Converter::Raw),
-            sub_patch("shadow_y", 14, ShadowPart::Y, Converter::Raw),
-            sub_patch("shadow_blur", 15, ShadowPart::Blur, Converter::Raw),
+            sub_patch("shadow", 10, ShadowPart::Color),
+            sub_patch("shadow_x", 13, ShadowPart::X),
+            sub_patch("shadow_y", 14, ShadowPart::Y),
+            sub_patch("shadow_blur", 15, ShadowPart::Blur),
         ],
     ),
     WIDGET_BORDER_RADIUS: field(
@@ -361,7 +346,7 @@ fields! {
         FieldType::U32,
         FieldDefault::Zero,
         None,
-        &[patch("border_radius", 11, Converter::Raw)],
+        &[patch("border_radius", 11)],
     ),
     WIDGET_SCROLL: field(
         StyleOwner::Widget,
@@ -369,7 +354,7 @@ fields! {
         FieldType::Bool,
         FieldDefault::Default,
         None,
-        &[patch("scroll", 12, Converter::Raw)],
+        &[patch("scroll", 12)],
     ),
     WIDGET_CURSOR: field(
         StyleOwner::Widget,
@@ -377,7 +362,7 @@ fields! {
         FieldType::Cursor,
         FieldDefault::Default,
         None,
-        &[patch("cursor", 16, Converter::Cursor)],
+        &[patch("cursor", 16)],
     ),
     TEXT_FAMILY: field(
         StyleOwner::Text,
@@ -385,7 +370,7 @@ fields! {
         FieldType::OptionString,
         FieldDefault::WindowFont,
         None,
-        &[patch("family", 3, Converter::String)],
+        &[patch("family", 3)],
     ),
     TEXT_FONT_SIZE: field(
         StyleOwner::Text,
@@ -393,7 +378,7 @@ fields! {
         FieldType::F32,
         FieldDefault::FontSize,
         None,
-        &[patch("size", 2, Converter::Float)],
+        &[patch("size", 2)],
     ),
     TEXT_LINE_HEIGHT: field(
         StyleOwner::Text,
@@ -409,7 +394,7 @@ fields! {
         FieldType::U16,
         FieldDefault::Weight,
         None,
-        &[patch("weight", 0, Converter::Raw)],
+        &[patch("weight", 0)],
     ),
     TEXT_ALIGN: field(
         StyleOwner::Text,
@@ -417,7 +402,7 @@ fields! {
         FieldType::TextAlign,
         FieldDefault::Default,
         None,
-        &[patch("align", 1, Converter::TextAlign)],
+        &[patch("align", 1)],
     ),
     TRANSITION_BACKGROUND: field(
         StyleOwner::Transition,
@@ -425,7 +410,7 @@ fields! {
         FieldType::Duration,
         FieldDefault::None,
         None,
-        &[patch("background", 0, Converter::Duration)],
+        &[patch("background", 0)],
     ),
     TRANSITION_BORDER_LEFT: field(
         StyleOwner::Transition,
@@ -433,7 +418,7 @@ fields! {
         FieldType::Duration,
         FieldDefault::None,
         None,
-        &[patch("border_left", 1, Converter::Duration)],
+        &[patch("border_left", 1)],
     ),
     TRANSITION_BORDER_TOP: field(
         StyleOwner::Transition,
@@ -441,7 +426,7 @@ fields! {
         FieldType::Duration,
         FieldDefault::None,
         None,
-        &[patch("border_top", 2, Converter::Duration)],
+        &[patch("border_top", 2)],
     ),
     TRANSITION_BORDER_RIGHT: field(
         StyleOwner::Transition,
@@ -449,7 +434,7 @@ fields! {
         FieldType::Duration,
         FieldDefault::None,
         None,
-        &[patch("border_right", 3, Converter::Duration)],
+        &[patch("border_right", 3)],
     ),
     TRANSITION_BORDER_BOTTOM: field(
         StyleOwner::Transition,
@@ -457,7 +442,7 @@ fields! {
         FieldType::Duration,
         FieldDefault::None,
         None,
-        &[patch("border_bottom", 4, Converter::Duration)],
+        &[patch("border_bottom", 4)],
     ),
     TRANSITION_TEXT: field(
         StyleOwner::Transition,
@@ -465,7 +450,7 @@ fields! {
         FieldType::Duration,
         FieldDefault::None,
         None,
-        &[patch("text", 5, Converter::Duration)],
+        &[patch("text", 5)],
     ),
     TRANSITION_TINT: field(
         StyleOwner::Transition,
@@ -473,7 +458,7 @@ fields! {
         FieldType::Duration,
         FieldDefault::None,
         None,
-        &[patch("tint", 6, Converter::Duration)],
+        &[patch("tint", 6)],
     ),
     TRANSITION_OPACITY: field(
         StyleOwner::Transition,
@@ -481,7 +466,7 @@ fields! {
         FieldType::Duration,
         FieldDefault::None,
         None,
-        &[patch("opacity", 7, Converter::Duration)],
+        &[patch("opacity", 7)],
     ),
     TRANSITION_SHADOW: field(
         StyleOwner::Transition,
@@ -489,7 +474,7 @@ fields! {
         FieldType::Duration,
         FieldDefault::None,
         None,
-        &[patch("shadow", 8, Converter::Duration)],
+        &[patch("shadow", 8)],
     ),
 }
 

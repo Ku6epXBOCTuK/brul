@@ -1,4 +1,3 @@
-mod codegen;
 #[path = "internal/docs.rs"]
 mod docs;
 mod layout;
@@ -14,7 +13,6 @@ mod widget;
 use std::fs;
 use std::path::Path;
 
-use crate::codegen::codegen_fields;
 use crate::layout::layout_style;
 use crate::snapshot::snapshot;
 use crate::style::codegen;
@@ -33,7 +31,6 @@ pub enum Output {
     Text,
     Snapshot,
     Codegen,
-    CodegenFields,
 }
 
 pub fn generate(output: Output, out_dir: &Path) {
@@ -45,7 +42,6 @@ pub fn generate(output: Output, out_dir: &Path) {
         Output::Text => ("style_text.rs", text()),
         Output::Snapshot => ("style_snapshot.rs", snapshot()),
         Output::Codegen => ("style_kind.rs", codegen()),
-        Output::CodegenFields => ("style_fields.rs", codegen_fields()),
     };
     let parsed = syn::parse2::<syn::File>(tokens).expect("generated style code parses");
     fs::write(out_dir.join(file), prettyplease::unparse(&parsed))

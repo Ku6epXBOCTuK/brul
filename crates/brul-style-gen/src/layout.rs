@@ -3,7 +3,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 
 use crate::tokens::{default_expr, field_type};
-use crate::util::{ident, is_copy};
+use crate::util::{apply_lines, ident, is_copy};
 
 pub(crate) fn layout_style() -> TokenStream {
     let specs: Vec<_> = fields(StyleOwner::Layout).collect();
@@ -49,25 +49,7 @@ pub(crate) fn layout_style() -> TokenStream {
             }
         })
         .collect();
-    let apply: Vec<_> = specs
-        .iter()
-        .map(|spec| {
-            let name = ident(spec.name);
-            if is_copy(spec.ty) {
-                quote! {
-                    if let Some(value) = patch.#name {
-                        self.#name = value;
-                    }
-                }
-            } else {
-                quote! {
-                    if let Some(value) = &patch.#name {
-                        self.#name = value.clone();
-                    }
-                }
-            }
-        })
-        .collect();
+    let apply = apply_lines(StyleOwner::Layout);
     quote! {
         #[derive(Clone, Debug, PartialEq)]
         pub struct LayoutStyle {

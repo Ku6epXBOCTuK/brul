@@ -33,9 +33,7 @@ pub(crate) fn apply_lines(owner: StyleOwner) -> Vec<TokenStream> {
                 let value = match side {
                     #(#arms)*
                 };
-                if let Some(value) = value {
-                    self.#name[side] = value;
-                }
+                value.inspect(|&value| self.#name[side] = value);
             }
         });
     }
@@ -69,9 +67,7 @@ pub(crate) fn merge_lines(owner: StyleOwner) -> Vec<TokenStream> {
                 let (value, target) = match side {
                     #(#arms)*
                 };
-                if value.is_some() {
-                    *target = value;
-                }
+                value.inspect(|&value| *target = Some(value));
             }
         });
     }

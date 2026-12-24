@@ -1,41 +1,11 @@
 use brul_style_schema::{
-    Converter, FieldDefault, FieldSpec, FieldType, LayoutField, PatchBinding, PatchTarget,
-    PropertyKey, PropertySpec, ShorthandParser, SidesType, StatePolicy, StyleField, Target,
-    TweenKind, Type,
+    FieldDefault, FieldSpec, FieldType, LayoutField, PatchBinding, PatchTarget, PropertyKey,
+    PropertySpec, ShorthandParser, StatePolicy, StyleField, Target, TweenKind, Type,
 };
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
-use crate::util::{ident, side_ident, side_variant};
-
-pub(crate) fn converter(converter: Converter) -> Option<TokenStream> {
-    let name = match converter {
-        Converter::Raw => return None,
-        Converter::Dimension => "dimension",
-        Converter::Sides(SidesType::Padding) => "padding",
-        Converter::Sides(SidesType::BorderWidths) => "border_widths",
-        Converter::Float => "float",
-        Converter::String => "string",
-        Converter::Paint => "paint",
-        Converter::Color => "color",
-        Converter::Duration => "millis",
-        Converter::Tracks => "tracks",
-        Converter::GridLine => "grid_line",
-        Converter::AreaTemplate => "area_template",
-        Converter::Display => "display",
-        Converter::Direction => "direction",
-        Converter::Justify => "justify",
-        Converter::Align => "align",
-        Converter::AnchorSide => "anchor_side",
-        Converter::AnchorAlign => "anchor_align",
-        Converter::VerticalAlign => "vertical_align",
-        Converter::TextAlign => "text_align",
-        Converter::AutoFlow => "auto_flow",
-        Converter::Cursor => "cursor",
-    };
-    let name = ident(name);
-    Some(quote!(convert::#name))
-}
+use crate::util::{ident, is_copy, side_ident, side_variant};
 
 pub(crate) fn field_type(ty: FieldType) -> TokenStream {
     match ty {
@@ -159,44 +129,28 @@ pub(crate) fn apply_line(binding: PatchBinding) -> TokenStream {
     let target = patch_target(binding);
     match binding.patch.target {
         PatchTarget::Scaled(factor) => {
-            quote! {
-                if let Some(value) = patch.#name {
-                    self.#target = value * #factor;
-                }
-            }
+            quote!(patch.#name.inspect(|&value| self.#target = value * #factor);)
         }
-        PatchTarget::This if binding.field.ty == FieldType::OptionString => quote! {
-            if let Some(value) = &patch.#name {
-                self.#target = Some(value.clone());
-            }
-        },
-        PatchTarget::This if binding.field.ty == FieldType::OptionColor => quote! {
-            if let Some(value) = patch.#name {
-                self.#target = Some(value);
-            }
-        },
-        _ => quote! {
-            if let Some(value) = patch.#name {
-                self.#target = value;
-            }
-        },
+        PatchTarget::This if binding.field.ty == FieldType::OptionString => {
+            quote!(patch.#name.as_ref().inspect(|value| self.#target = Some((*value).clone()));)
+        }
+        PatchTarget::This if binding.field.ty == FieldType::OptionColor => {
+            quote!(patch.#name.inspect(|&value| self.#target = Some(value));)
+        }
+        _ if is_copy(binding.value_type()) => {
+            quote!(patch.#name.inspect(|&value| self.#target = value);)
+        }
+        _ => quote!(patch.#name.as_ref().inspect(|value| self.#target = (*value).clone());),
     }
 }
 
 pub(crate) fn merge_line(binding: PatchBinding) -> TokenStream {
     let name = ident(binding.patch.name);
-    if binding.value_type() == FieldType::String {
-        quote! {
-            if other.#name.is_some() {
-                self.#name = other.#name.clone();
-            }
+    match binding.field.ty {
+        ty if ty == FieldType::OptionString || !is_copy(ty) => {
+            quote!(other.#name.as_ref().inspect(|value| self.#name = Some((*value).clone()));)
         }
-    } else {
-        quote! {
-            if other.#name.is_some() {
-                self.#name = other.#name;
-            }
-        }
+        _ => quote!(other.#name.inspect(|&value| self.#name = Some(value));),
     }
 }
 

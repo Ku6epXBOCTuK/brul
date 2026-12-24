@@ -278,43 +278,11 @@ pub enum PatchTarget {
     Scaled(f32),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SidesType {
-    Padding,
-    BorderWidths,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Converter {
-    Raw,
-    Dimension,
-    Sides(SidesType),
-    Float,
-    String,
-    Paint,
-    Color,
-    Duration,
-    Tracks,
-    GridLine,
-    AreaTemplate,
-    Display,
-    Direction,
-    Justify,
-    Align,
-    AnchorSide,
-    AnchorAlign,
-    VerticalAlign,
-    TextAlign,
-    AutoFlow,
-    Cursor,
-}
-
 #[derive(Clone, Copy)]
 pub struct PatchField {
     pub name: &'static str,
     pub order: u16,
     pub target: PatchTarget,
-    pub converter: Converter,
 }
 
 #[derive(Clone, Copy)]
