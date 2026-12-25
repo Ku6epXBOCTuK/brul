@@ -3,13 +3,14 @@ use super::*;
 use crate::ThemeIndex;
 use crate::canvas::CanvasPainter;
 use crate::effect::EffectSpec;
-use crate::layout::{Dimension, LayoutBox, Layouter, Offset, ScrollOffset, Size};
+use crate::layout::{Dimension, LayoutBox, Layouter, Offset, Size};
 use crate::text::TextLayout;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use self::frame::HitScratch;
 
+mod borders;
 mod caret;
 mod edit;
 mod focus;
@@ -67,6 +68,8 @@ struct Node {
     #[cfg(debug_assertions)]
     source: Option<&'static str>,
     scroll: Option<ScrollState>,
+    parent: Option<Slot>,
+    border_mode: BorderMode,
     children: Vec<Slot>,
     transition: Option<Transition>,
     shown: WidgetStyle,
@@ -130,7 +133,7 @@ pub struct WidgetTree {
 }
 
 struct ScrollState {
-    offset: ScrollOffset,
+    offset: i32,
     extent: Option<u32>,
 }
 
@@ -427,8 +430,10 @@ impl WidgetTree {
             return false;
         }
         self.nodes[slot.index()].offset = Some(offset);
-        self.stale.insert(slot);
-        self.invalidate_layout();
+        if let Some(geometry) = self.geometry.as_mut() {
+            render::set_offset_visual(&self.nodes, slot, offset, &mut geometry.boxes);
+        }
+        self.invalidate_snapshot();
         true
     }
 
@@ -453,6 +458,16 @@ impl WidgetTree {
         self.snapshot = None;
         self.full_dirty = true;
         self.dirty.clear();
+    }
+
+    fn collapsed_ancestors(&self, mut slot: Slot, out: &mut Vec<WidgetId>) {
+        while let Some(parent) = self.nodes[slot.index()].parent {
+            let node = &self.nodes[parent.index()];
+            if node.border_mode == BorderMode::Collapsed {
+                out.push(node.id);
+            }
+            slot = parent;
+        }
     }
 
     pub fn toggle_checked(&mut self, id: WidgetId) -> Option<bool> {

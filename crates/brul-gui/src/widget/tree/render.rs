@@ -23,33 +23,25 @@ impl Pass<'_> {
         let key = slot.index() as u32;
 
         let mut keys = Vec::new();
-        let (direction, scroll, transparent) = match &node.data {
+        let (direction, transparent) = match &node.data {
             Content::View => {
                 keys.reserve(node.children.len());
                 for &child in &node.children {
                     keys.push(self.build(child)?);
                 }
-                let direction = layout_style.flex_direction;
-                let scroll = match direction {
-                    Direction::Column => node
-                        .scroll
-                        .as_ref()
-                        .map_or(ScrollOffset::ZERO, |state| state.offset),
-                    Direction::Row => ScrollOffset::ZERO,
-                };
-                (direction, scroll, false)
+                (layout_style.flex_direction, false)
             }
             Content::Structure => {
                 keys.reserve(node.children.len());
                 for &child in &node.children {
                     keys.push(self.build(child)?);
                 }
-                (Direction::Row, ScrollOffset::ZERO, true)
+                (Direction::Row, true)
             }
             Content::Text { .. }
             | Content::Image(_)
             | Content::Canvas(_)
-            | Content::PlatformView(_) => (Direction::Row, ScrollOffset::ZERO, false),
+            | Content::PlatformView(_) => (Direction::Row, false),
         };
 
         self.layouter.node(
@@ -62,7 +54,6 @@ impl Pass<'_> {
                 } else {
                     node.offset
                 },
-                scroll,
                 content: slot,
                 children: &keys,
                 transparent,
@@ -157,8 +148,92 @@ pub(super) fn max_scroll_offset(nodes: &[Node], slot: Slot, boxes: &[LayoutBox])
                 i64::from(placed.y) + i64::from(placed.height)
             })
             .max()?
-            + i64::from(state.offset.pixels())
+            + i64::from(state.offset)
     };
     let overflow = content_bottom - i64::from(viewport.y) - i64::from(viewport.height);
     i32::try_from(overflow.max(0)).ok()
+}
+
+pub(super) fn scroll_shift(nodes: &[Node], slot: Slot, previous: i32, now: i32) -> (i32, i32) {
+    let delta = now - previous;
+    match nodes[slot.index()].layout_style().flex_direction {
+        Direction::Column => (0, -delta),
+        Direction::Row => (-delta, 0),
+    }
+}
+
+pub(super) fn apply_scroll(nodes: &[Node], slot: Slot, boxes: &mut [LayoutBox]) {
+    if let Some(state) = &nodes[slot.index()].scroll
+        && state.offset != 0
+    {
+        let (dx, dy) = scroll_shift(nodes, slot, 0, state.offset);
+        shift_flow_subtree(nodes, slot, boxes, dx, dy);
+    }
+    for &child in &nodes[slot.index()].children {
+        apply_scroll(nodes, child, boxes);
+    }
+}
+
+pub(super) fn shift_scroll_subtree(
+    nodes: &[Node],
+    slot: Slot,
+    boxes: &mut [LayoutBox],
+    delta: (i32, i32),
+) {
+    shift_flow_subtree(nodes, slot, boxes, delta.0, delta.1);
+}
+
+pub(super) fn set_offset_visual(
+    nodes: &[Node],
+    slot: Slot,
+    offset: Offset,
+    boxes: &mut [LayoutBox],
+) {
+    let Some(parent) = nodes[slot.index()].parent else {
+        return;
+    };
+    let style = nodes[parent.index()].layout_style();
+    let parent_box = &boxes[parent.index()];
+    let origin = (
+        clamp_i32(
+            i64::from(parent_box.x)
+                + i64::from(style.border_width.left)
+                + i64::from(style.padding.left),
+        ),
+        clamp_i32(
+            i64::from(parent_box.y)
+                + i64::from(style.border_width.top)
+                + i64::from(style.padding.top),
+        ),
+    );
+    let target = (
+        clamp_i32(i64::from(origin.0) + i64::from(offset.x)),
+        clamp_i32(i64::from(origin.1) + i64::from(offset.y)),
+    );
+    let current = &boxes[slot.index()];
+    let delta = (target.0 - current.x, target.1 - current.y);
+    shift_subtree(nodes, slot, boxes, delta.0, delta.1);
+}
+
+fn clamp_i32(value: i64) -> i32 {
+    value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
+fn shift_subtree(nodes: &[Node], slot: Slot, boxes: &mut [LayoutBox], dx: i32, dy: i32) {
+    boxes[slot.index()].x += dx;
+    boxes[slot.index()].y += dy;
+    for &child in &nodes[slot.index()].children {
+        shift_subtree(nodes, child, boxes, dx, dy);
+    }
+}
+
+fn shift_flow_subtree(nodes: &[Node], slot: Slot, boxes: &mut [LayoutBox], dx: i32, dy: i32) {
+    for &child in &nodes[slot.index()].children {
+        if nodes[child.index()].z_order != ZOrder::Flow || nodes[child.index()].offset.is_some() {
+            continue;
+        }
+        boxes[child.index()].x += dx;
+        boxes[child.index()].y += dy;
+        shift_flow_subtree(nodes, child, boxes, dx, dy);
+    }
 }

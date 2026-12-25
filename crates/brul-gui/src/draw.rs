@@ -50,6 +50,17 @@ pub enum DrawCommand {
     Image(ImageCommand),
 }
 
+impl DrawCommand {
+    pub fn node(&self) -> usize {
+        match self {
+            Self::Shape(command) => command.node,
+            Self::Glyph(command) => command.node,
+            Self::Rect(command) => command.node,
+            Self::Image(command) => command.node,
+        }
+    }
+}
+
 pub fn draw_commands(
     snapshot: &WidgetSnapshot,
     dirty: &Dirty,
@@ -58,30 +69,58 @@ pub fn draw_commands(
     out: &mut Vec<DrawCommand>,
 ) {
     out.clear();
+    let mut positions = Vec::with_capacity(snapshot.nodes.len());
     for (index, node) in snapshot.nodes.iter().enumerate() {
-        if !node_is_dirty(dirty, node.id) || node.width == 0 || node.height == 0 {
-            continue;
+        if node_is_dirty(dirty, node.id)
+            && node.width > 0
+            && node.height > 0
+            && let Some(opacity) = opacity(node.style.opacity)
+        {
+            if !matches!(node.content, SnapshotContent::PlatformView { .. }) {
+                push_shape(index, node, opacity, out);
+            }
+            match &node.content {
+                SnapshotContent::Text { layout } => {
+                    if let Some(layout) = layout {
+                        push_glyphs(index, node, layout, 0, opacity, out);
+                    }
+                }
+                SnapshotContent::Image { image } => push_image(index, node, image, opacity, out),
+                SnapshotContent::Canvas { painter } => {
+                    if let Some(painter) = painter {
+                        push_canvas(index, node, painter.as_ref(), opacity, shaper, scale, out);
+                    }
+                }
+                SnapshotContent::View | SnapshotContent::PlatformView { .. } => {}
+            }
         }
-        let Some(opacity) = opacity(node.style.opacity) else {
+        positions.push(out.len());
+    }
+
+    let mut slices: Vec<_> = snapshot
+        .borders
+        .iter()
+        .filter(|slice| node_is_dirty(dirty, slice.owner))
+        .collect();
+    slices.sort_by_key(|slice| (slice.after, slice.node));
+    for slice in slices.into_iter().rev() {
+        let Some(owner) = snapshot.nodes.get(slice.node) else {
             continue;
         };
-        if !matches!(node.content, SnapshotContent::PlatformView { .. }) {
-            push_shape(index, node, opacity, out);
-        }
-        match &node.content {
-            SnapshotContent::Text { layout } => {
-                if let Some(layout) = layout {
-                    push_glyphs(index, node, layout, 0, opacity, out);
-                }
-            }
-            SnapshotContent::Image { image } => push_image(index, node, image, opacity, out),
-            SnapshotContent::Canvas { painter } => {
-                if let Some(painter) = painter {
-                    push_canvas(index, node, painter.as_ref(), opacity, shaper, scale, out);
-                }
-            }
-            SnapshotContent::View | SnapshotContent::PlatformView { .. } => {}
-        }
+        let Some(opacity) = opacity(owner.style.opacity) else {
+            continue;
+        };
+        let at = positions.get(slice.after).copied().unwrap_or(out.len());
+        let commands = slice.segments.iter().map(|segment| {
+            DrawCommand::Shape(ShapeCommand {
+                node: slice.after,
+                rect: segment.rect.with_fill(Paint::Color(segment.color)),
+                shadow: None,
+                draw_fill: segment.color.a > 0,
+                opacity,
+            })
+        });
+        out.splice(at..at, commands);
     }
 }
 

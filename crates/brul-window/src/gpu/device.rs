@@ -470,6 +470,7 @@ impl Gpu {
             _instance: shared.instance.clone(),
             config,
             shape_layout,
+            shape_bind_group: None,
             shape_pipeline,
             viewport_buffer,
             viewport: vec![0; 8],

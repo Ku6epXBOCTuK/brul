@@ -175,6 +175,39 @@ impl Gpu {
                 self.queue
                     .write_buffer(buffer, offset as u64, &upload.bytes);
             }
+            if self.shape_bind_group.is_none() || clip_grown || instance_grown {
+                self.shape_bind_group =
+                    Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("brul-shape-bind-group"),
+                        layout: &self.shape_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &self.viewport_buffer,
+                                    offset: 0,
+                                    size: None,
+                                }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &self.instance_buffer,
+                                    offset: 0,
+                                    size: None,
+                                }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &self.clip_buffer,
+                                    offset: 0,
+                                    size: None,
+                                }),
+                            },
+                        ],
+                    }));
+            }
             let viewport = [
                 f32::to_ne_bytes(width as f32),
                 f32::to_ne_bytes(height as f32),
@@ -354,36 +387,7 @@ impl Gpu {
             );
         }
 
-        let shape_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("brul-shape-bind-group"),
-            layout: &self.shape_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.viewport_buffer,
-                        offset: 0,
-                        size: None,
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.instance_buffer,
-                        offset: 0,
-                        size: None,
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.clip_buffer,
-                        offset: 0,
-                        size: None,
-                    }),
-                },
-            ],
-        });
+        let shape_bind_group = self.shape_bind_group.as_ref().expect("shape bind group");
         let target_frame = match &self.target {
             Target::Surface(target) => {
                 let frame = match target.get_current_texture() {
@@ -473,7 +477,7 @@ impl Gpu {
             self.draw_widgets(
                 &mut pass,
                 (shape_count, decor_count, glyph_count),
-                &shape_bind_group,
+                shape_bind_group,
                 glyph_bind_group.as_ref(),
                 &image_ranges,
                 &image_bind_groups,

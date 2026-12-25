@@ -1,7 +1,9 @@
+use super::borders::{self, BorderEdge};
 use super::*;
 use crate::canvas::CanvasPainter;
 use crate::layout::{self, LayoutBox, Size};
 use crate::rect::ClipRect;
+use crate::{Border, ResolvedBorders};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -23,6 +25,7 @@ struct SnapshotCtx<'a> {
     painters: &'a HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     clips: Vec<ClipRect>,
     nodes: &'a mut Vec<WidgetSnapshotNode>,
+    slots: &'a mut Vec<Slot>,
 }
 
 fn ordered_children<'a>(tree: &'a [Node], children: &'a [Slot]) -> impl Iterator<Item = Slot> + 'a {
@@ -44,18 +47,21 @@ pub(super) fn build_snapshot(
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
 ) -> WidgetSnapshot {
     let mut nodes = Vec::new();
+    let mut slots = Vec::new();
     let mut ctx = SnapshotCtx {
         texts,
         painters,
         clips: Vec::new(),
         nodes: &mut nodes,
+        slots: &mut slots,
     };
-    snapshot_widget(tree, root, &geometry.boxes, &mut ctx);
+    snapshot_widget(tree, root, &geometry.boxes, false, &mut ctx);
     let index = nodes
         .iter()
         .enumerate()
         .map(|(at, node)| (node.id, at))
         .collect();
+    let borders = resolved_borders(tree, &slots, &index, &geometry.boxes);
     let root_box = &geometry.boxes[root.index()];
     WidgetSnapshot {
         size: Size {
@@ -64,29 +70,38 @@ pub(super) fn build_snapshot(
         },
         nodes,
         index,
+        borders,
     }
 }
 
-fn snapshot_widget(tree: &[Node], slot: Slot, boxes: &[LayoutBox], ctx: &mut SnapshotCtx<'_>) {
+fn snapshot_widget(
+    tree: &[Node],
+    slot: Slot,
+    boxes: &[LayoutBox],
+    collapsed: bool,
+    ctx: &mut SnapshotCtx<'_>,
+) {
     let node = &tree[slot.index()];
     if !node.state.visible {
         return;
     }
     if matches!(node.data, Content::Structure) {
         for child in ordered_children(tree, &node.children) {
-            snapshot_widget(tree, child, boxes, ctx);
+            snapshot_widget(tree, child, boxes, collapsed, ctx);
         }
         return;
     }
 
     let layout_box = &boxes[slot.index()];
     let style = node.style();
+    ctx.slots.push(slot);
     ctx.nodes.push(snapshot_node(
         node,
         layout_box,
         ctx.texts,
         ctx.painters,
         &ctx.clips,
+        collapsed,
     ));
 
     let mut child_clips = ctx.clips.clone();
@@ -100,8 +115,9 @@ fn snapshot_widget(tree: &[Node], slot: Slot, boxes: &[LayoutBox], ctx: &mut Sna
         ));
     }
     let clips = std::mem::replace(&mut ctx.clips, child_clips);
+    let child_collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
     for child in ordered_children(tree, &node.children) {
-        snapshot_widget(tree, child, boxes, ctx);
+        snapshot_widget(tree, child, boxes, child_collapsed, ctx);
     }
     ctx.clips = clips;
 }
@@ -112,6 +128,7 @@ pub(super) fn snapshot_node(
     texts: &HashMap<WidgetId, ShapedText>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     clips: &[ClipRect],
+    collapsed: bool,
 ) -> WidgetSnapshotNode {
     let layout_style = node.layout_style();
     let style = node.style();
@@ -165,7 +182,11 @@ pub(super) fn snapshot_node(
         y: layout_box.y,
         width: layout_box.width,
         height: layout_box.height,
-        border: crate::Border::new(layout_style.border_width, style.border),
+        border: if collapsed {
+            Border::empty()
+        } else {
+            Border::new(layout_style.border_width, style.border)
+        },
         content_x,
         content_y,
         content_width,
@@ -175,6 +196,129 @@ pub(super) fn snapshot_node(
         content,
         effect: node.effect.clone(),
         clips: node_clips,
+    }
+}
+
+fn resolved_borders(
+    tree: &[Node],
+    slots: &[Slot],
+    index: &HashMap<WidgetId, usize>,
+    boxes: &[LayoutBox],
+) -> Vec<ResolvedBorders> {
+    let mut out = Vec::new();
+    for (at, &slot) in slots.iter().enumerate() {
+        if tree[slot.index()].border_mode != BorderMode::Collapsed {
+            continue;
+        }
+        let mut edges = Vec::new();
+        collect_edges(tree, slot, slot, boxes, &mut edges);
+        let segments = borders::resolve(&edges);
+        if segments.is_empty() {
+            continue;
+        }
+        let mut ancestor = Some(slot);
+        let owner_node = loop {
+            let current = ancestor.expect("collapsed container has a snapshot node");
+            if let Some(&at) = index.get(&tree[current.index()].id) {
+                break at;
+            }
+            ancestor = tree[current.index()].parent;
+        };
+        let after = slots
+            .iter()
+            .enumerate()
+            .skip(at + 1)
+            .filter(|&(_, &candidate)| {
+                tree[candidate.index()].z_order == ZOrder::Flow
+                    && is_descendant(tree, slot, candidate)
+            })
+            .map(|(index, _)| index)
+            .max()
+            .unwrap_or(owner_node);
+        out.push(ResolvedBorders {
+            owner: tree[slot.index()].id,
+            node: owner_node,
+            after: after.max(owner_node),
+            segments,
+        });
+    }
+    out
+}
+
+fn is_descendant(tree: &[Node], ancestor: Slot, mut slot: Slot) -> bool {
+    while let Some(parent) = tree[slot.index()].parent {
+        if parent == ancestor {
+            return true;
+        }
+        slot = parent;
+    }
+    false
+}
+
+fn collect_edges(
+    tree: &[Node],
+    slot: Slot,
+    origin: Slot,
+    boxes: &[LayoutBox],
+    out: &mut Vec<BorderEdge>,
+) {
+    let node = &tree[slot.index()];
+    if !node.state.visible || (node.border_mode == BorderMode::Collapsed && slot != origin) {
+        return;
+    }
+    if matches!(node.data, Content::Structure) {
+        for &child in &node.children {
+            collect_edges(tree, child, origin, boxes, out);
+        }
+        return;
+    }
+    if !matches!(node.data, Content::PlatformView(_)) && slot_has_own_border(tree, slot, boxes) {
+        collect_edges_from_box(tree, slot, boxes, out);
+    }
+    for &child in &node.children {
+        collect_edges(tree, child, origin, boxes, out);
+    }
+}
+
+fn slot_has_own_border(tree: &[Node], slot: Slot, boxes: &[LayoutBox]) -> bool {
+    let box_ = &boxes[slot.index()];
+    box_.width > 0 && box_.height > 0 && node_border(tree, slot).visible()
+}
+
+fn node_border(tree: &[Node], slot: Slot) -> Border {
+    let node = &tree[slot.index()];
+    Border::new(node.layout_style().border_width, node.style().border)
+}
+
+fn collect_edges_from_box(
+    tree: &[Node],
+    slot: Slot,
+    boxes: &[LayoutBox],
+    out: &mut Vec<BorderEdge>,
+) {
+    let box_ = &boxes[slot.index()];
+    let border = node_border(tree, slot);
+    let widths = border.widths;
+    let colors = border.colors;
+    let left = box_.x;
+    let top = box_.y;
+    let right = left + box_.width as i32;
+    let bottom = top + box_.height as i32;
+    let sides = [
+        (true, top, left, right, widths.top, colors.top),
+        (true, bottom, left, right, widths.bottom, colors.bottom),
+        (false, left, top, bottom, widths.left, colors.left),
+        (false, right, top, bottom, widths.right, colors.right),
+    ];
+    for (horizontal, line, start, end, width, color) in sides {
+        out.push(BorderEdge {
+            horizontal,
+            line,
+            start,
+            end,
+            width,
+            color,
+        });
     }
 }
 

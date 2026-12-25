@@ -36,7 +36,7 @@ impl WidgetTree {
             theme,
             theme_check: None,
         };
-        tree.root = tree.insert(root);
+        tree.root = tree.insert_with_source(root, None, None);
         tree
     }
 
@@ -85,15 +85,21 @@ impl WidgetTree {
     }
 
     fn insert(&mut self, widget: Widget) -> Slot {
-        self.insert_with_source(widget, None)
+        self.insert_with_source(widget, None, None)
     }
 
-    fn insert_with_source(&mut self, widget: Widget, inherited: Option<&'static str>) -> Slot {
+    fn insert_with_source(
+        &mut self,
+        widget: Widget,
+        inherited: Option<&'static str>,
+        parent: Option<Slot>,
+    ) -> Slot {
         let Widget {
             id,
             data,
             children,
             layout,
+            border_mode,
             styles,
             class_table,
             class_theme_count,
@@ -117,7 +123,7 @@ impl WidgetTree {
         let source = inherited;
         let mut slots = Vec::with_capacity(children.len());
         for child in children {
-            slots.push(self.insert_with_source(child, source));
+            slots.push(self.insert_with_source(child, source, None));
         }
         let class = static_class(self.theme, class_table, class_theme_count, &class_indices);
         let shown = {
@@ -151,6 +157,8 @@ impl WidgetTree {
             #[cfg(debug_assertions)]
             source,
             scroll: None,
+            parent,
+            border_mode,
             children: slots,
             transition: None,
             shown,
@@ -165,6 +173,11 @@ impl WidgetTree {
                 Slot((self.nodes.len() - 1) as u32)
             }
         };
+        let count = self.nodes[slot.index()].children.len();
+        for index in 0..count {
+            let child = self.nodes[slot.index()].children[index];
+            self.nodes[child.index()].parent = Some(slot);
+        }
         self.index.insert(id, slot);
         self.sync_scroll(slot);
         self.stale.insert(slot);
@@ -186,6 +199,7 @@ impl WidgetTree {
             data,
             children,
             layout: node.layout.clone(),
+            border_mode: node.border_mode,
             styles: node.styles.clone(),
             class_table: node.class_table,
             class_theme_count: node.class_theme_count,

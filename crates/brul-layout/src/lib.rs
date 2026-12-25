@@ -10,7 +10,7 @@ pub use layout::layout;
 pub use layouter::{Layouter, NodeShape};
 pub use style::{
     Align, AnchorAlign, AnchorSide, BorderWidths, Dimension, Direction, Display, GridAutoFlow,
-    Justify, LayoutBox, LayoutError, LayoutNode, LayoutPatch, LayoutStyle, Offset, Padding,
-    ScrollOffset, Size, inset_x, inset_y,
+    Justify, LayoutBox, LayoutError, LayoutNode, LayoutPatch, LayoutStyle, Offset, Padding, Size,
+    inset_x, inset_y,
 };
 pub use validate::validate;

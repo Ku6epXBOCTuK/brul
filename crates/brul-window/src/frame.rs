@@ -247,13 +247,19 @@ mod tests {
 
     fn tree() -> WidgetTree {
         WidgetTree::new(Widget::column(vec![
+            Widget::text("a")
+                .with_layout(LayoutStyle {
+                    width: Dimension::Px(20),
+                    ..LayoutStyle::default()
+                })
+                .with_id(WidgetId::new(1)),
             Widget::row(Vec::new())
                 .with_layout(LayoutStyle {
                     width: Dimension::Px(20),
                     height: Dimension::Px(20),
                     ..LayoutStyle::default()
                 })
-                .with_id(WidgetId::new(1)),
+                .with_id(WidgetId::new(2)),
         ]))
     }
 
@@ -312,21 +318,24 @@ mod tests {
         let before = tree
             .snapshot()
             .expect("snapshot")
-            .node(WidgetId::new(1))
+            .node(WidgetId::new(2))
             .expect("node")
             .y;
 
-        tree.set_offset(WidgetId::new(1), 4, 6);
+        tree.set_text(
+            WidgetId::new(1),
+            "a long line that wraps inside twenty pixels".into(),
+        );
         headless.sync(&mut tree, Duration::ZERO).expect("sync");
         assert!(!tree.layout_dirty());
         assert!(headless.take_stages().get(Stage::Layout) > Duration::ZERO);
-        assert_eq!(
+        assert!(
             tree.snapshot()
                 .expect("snapshot")
-                .node(WidgetId::new(1))
+                .node(WidgetId::new(2))
                 .expect("node")
-                .y,
-            before + 6
+                .y
+                > before
         );
         headless.render(&mut tree, Duration::ZERO).expect("render");
         assert_eq!(headless.take_stages().get(Stage::Layout), Duration::ZERO);
@@ -338,7 +347,10 @@ mod tests {
         let mut tree = tree();
         headless.render(&mut tree, Duration::ZERO).expect("render");
         headless.take_stages();
-        tree.set_offset(WidgetId::new(1), 0, 3);
+        tree.set_text(
+            WidgetId::new(1),
+            "a long line that wraps inside twenty pixels".into(),
+        );
         headless.render(&mut tree, Duration::ZERO).expect("render");
         assert!(headless.take_stages().get(Stage::Layout) > Duration::ZERO);
         assert!(!tree.layout_dirty());

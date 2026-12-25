@@ -4,6 +4,8 @@ mod anchor;
 mod border_only;
 #[path = "cases/canvas.rs"]
 mod canvas;
+#[path = "cases/collapsed_borders.rs"]
+mod collapsed_borders;
 #[path = "cases/focus.rs"]
 mod focus;
 #[path = "cases/gradient.rs"]

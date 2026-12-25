@@ -76,20 +76,28 @@ impl FrameCache {
                 .map(|node| node.id)
                 .filter(|id| !self.nodes.contains_key(id)),
         );
+        for slice in &snapshot.borders {
+            if (dirty.full || dirty.ids.contains(&slice.owner))
+                && let Some(node) = snapshot.nodes.get(slice.after)
+            {
+                ids.push(node.id);
+            }
+        }
         ids.sort_by_key(|id| snapshot.index.get(id).copied().unwrap_or(usize::MAX));
         ids.dedup();
 
+        let mut commands = Vec::new();
+        let requested = Dirty {
+            full: false,
+            ids: ids.clone(),
+        };
+        brul_gui::draw_commands(snapshot, &requested, engine, scale, &mut commands);
+
         let mut ranges = vec![ClipRange::default(); snapshot.nodes.len()];
-        for id in ids {
+        for &id in &ids {
             let Some(&index) = snapshot.index.get(&id) else {
                 continue;
             };
-            let one = Dirty {
-                full: false,
-                ids: vec![id],
-            };
-            let mut commands = Vec::new();
-            brul_gui::draw_commands(snapshot, &one, engine, scale, &mut commands);
             let current = self.nodes.get(&id).copied().unwrap_or_default();
             let clips = brul_gpu::clip_instances(&snapshot.nodes[index].clips);
             let clip_slot = self.write(
@@ -102,24 +110,40 @@ impl FrameCache {
                 offset: (clip_slot.start / CLIP_INSTANCE_SIZE as usize) as u32,
                 count: clips.len() as u32,
             };
-            let shapes = brul_gpu::shape_instances(&commands, &ranges);
-            let decor = brul_gpu::decoration_instances(&commands, &ranges);
-            let textures = brul_gpu::texture_instances(&commands, engine.atlas(), &ranges);
+            self.nodes.entry(id).or_default().slots[CLIP] = clip_slot;
+        }
+
+        let mut at = 0;
+        while at < commands.len() {
+            let index = commands[at].node();
+            let end = commands[at..]
+                .iter()
+                .position(|command| command.node() != index)
+                .map_or(commands.len(), |offset| at + offset);
+            let group = &commands[at..end];
+            at = end;
+
+            let id = snapshot.nodes[index].id;
+            let current = self.nodes.get(&id).copied().unwrap_or_default();
+            let shapes = brul_gpu::shape_instances(group, &ranges);
+            let decor = brul_gpu::decoration_instances(group, &ranges);
+            let textures = brul_gpu::texture_instances(group, engine.atlas(), &ranges);
             let image = textures.images.into_iter().next().map(|batch| {
                 (
                     brul_gpu::texture_instance_bytes(&batch.instances),
                     Rc::clone(&batch.texture),
                 )
             });
-            let image_bytes = image.as_ref().map_or_else(Vec::new, |part| part.0.clone());
             let parts = [
                 (SHAPE, brul_gpu::instance_bytes(&shapes)),
                 (DECOR, brul_gpu::instance_bytes(&decor)),
                 (GLYPH, brul_gpu::texture_instance_bytes(&textures.glyphs)),
-                (IMAGE, image_bytes),
+                (
+                    IMAGE,
+                    image.as_ref().map_or_else(Vec::new, |part| part.0.clone()),
+                ),
             ];
             let mut next = current;
-            next.slots[CLIP] = clip_slot;
             for (buffer, bytes) in parts {
                 let slot = self.write(buffer, current.slots[buffer], &bytes, &mut uploads);
                 next.slots[buffer] = slot;

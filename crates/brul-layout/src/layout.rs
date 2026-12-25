@@ -1,13 +1,12 @@
 use crate::{
-    Direction, LayoutBox, LayoutError, LayoutNode, LayoutStyle, Layouter, NodeShape, Offset,
-    ScrollOffset, Size, validate,
+    Direction, LayoutBox, LayoutError, LayoutNode, LayoutStyle, Layouter, NodeShape, Offset, Size,
+    validate,
 };
 
 struct FlatNode<'a> {
     style: &'a LayoutStyle,
     direction: Direction,
     offset: Option<Offset>,
-    scroll: ScrollOffset,
     content: Size,
     children: Vec<u32>,
 }
@@ -16,18 +15,11 @@ fn flatten<'a>(node: &'a LayoutNode, nodes: &mut Vec<FlatNode<'a>>) -> Result<()
     let style = node.style();
     validate(style)?;
 
-    let (direction, offset, scroll, content, children) = match node {
-        LayoutNode::Leaf { size, .. } => (
-            Direction::Row,
-            node.offset(),
-            ScrollOffset::ZERO,
-            *size,
-            Vec::new(),
-        ),
+    let (direction, offset, content, children) = match node {
+        LayoutNode::Leaf { size, .. } => (Direction::Row, node.offset(), *size, Vec::new()),
         LayoutNode::Container {
             direction,
             children,
-            scroll_offset,
             ..
         } => {
             let mut keys = Vec::with_capacity(children.len());
@@ -35,20 +27,13 @@ fn flatten<'a>(node: &'a LayoutNode, nodes: &mut Vec<FlatNode<'a>>) -> Result<()
                 flatten(child, nodes)?;
                 keys.push(nodes.len() as u32);
             }
-            (
-                *direction,
-                node.offset(),
-                *scroll_offset,
-                Size::default(),
-                keys,
-            )
+            (*direction, node.offset(), Size::default(), keys)
         }
     };
     nodes.push(FlatNode {
         style,
         direction,
         offset,
-        scroll,
         content,
         children,
     });
@@ -70,7 +55,6 @@ pub fn layout(root: &LayoutNode, viewport: Size) -> Result<LayoutBox, LayoutErro
                 style: node.style,
                 direction: node.direction,
                 offset: node.offset,
-                scroll: node.scroll,
                 content: node.content,
                 children: &node.children,
                 transparent: false,

@@ -35,6 +35,7 @@ pub(crate) struct Gpu {
     _instance: wgpu::Instance,
     pub(crate) config: wgpu::SurfaceConfiguration,
     shape_layout: wgpu::BindGroupLayout,
+    shape_bind_group: Option<wgpu::BindGroup>,
     shape_pipeline: wgpu::RenderPipeline,
     viewport_buffer: wgpu::Buffer,
     viewport: Vec<u8>,

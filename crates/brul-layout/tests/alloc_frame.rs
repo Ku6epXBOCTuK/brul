@@ -2,8 +2,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use brul_layout::{
-    Dimension, Direction, LayoutBox, LayoutNode, LayoutStyle, Layouter, NodeShape, Offset,
-    ScrollOffset, Size,
+    Dimension, Direction, LayoutBox, LayoutNode, LayoutStyle, Layouter, NodeShape, Offset, Size,
 };
 
 struct Counting;
@@ -44,7 +43,6 @@ struct Shape {
     style: LayoutStyle,
     direction: Direction,
     offset: Option<Offset>,
-    scroll: ScrollOffset,
     content: Size,
     children: Vec<u32>,
 }
@@ -60,7 +58,6 @@ fn flatten(node: &LayoutNode, shapes: &mut Vec<Shape>, key: u32) -> u32 {
                 style: style.clone(),
                 direction: Direction::Row,
                 offset: *offset,
-                scroll: ScrollOffset::ZERO,
                 content: *size,
                 children: Vec::new(),
             });
@@ -71,7 +68,7 @@ fn flatten(node: &LayoutNode, shapes: &mut Vec<Shape>, key: u32) -> u32 {
             direction,
             children,
             offset,
-            scroll_offset,
+            ..
         } => {
             let mut next = key;
             let mut keys = Vec::with_capacity(children.len());
@@ -83,7 +80,6 @@ fn flatten(node: &LayoutNode, shapes: &mut Vec<Shape>, key: u32) -> u32 {
                 style: style.clone(),
                 direction: *direction,
                 offset: *offset,
-                scroll: *scroll_offset,
                 content: Size::default(),
                 children: keys,
             });
@@ -138,7 +134,6 @@ fn a_repeated_layout_frame_does_not_allocate() {
                     style: &shape.style,
                     direction: shape.direction,
                     offset: shape.offset,
-                    scroll: shape.scroll,
                     content: shape.content,
                     children: &shape.children,
                     transparent: false,

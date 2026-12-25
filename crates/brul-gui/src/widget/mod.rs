@@ -28,7 +28,9 @@ pub use brul_event::{
 };
 pub use brul_ident::{FunctionName, TimerOwner};
 pub use event::{CaretArea, Dirty, DispatchEvent, EventTarget, RawUiEvent, UiEvent, WidgetError};
-pub use snapshot::{SnapshotContent, WidgetSnapshot, WidgetSnapshotNode};
+pub use snapshot::{
+    BorderSegment, ResolvedBorders, SnapshotContent, WidgetSnapshot, WidgetSnapshotNode,
+};
 pub use state::StateId;
 pub use style::{Class, Layers, StyleSet, StyleState, Transitions, WidgetStyle, WidgetStylePatch};
 pub use text::TextStyleSet;
@@ -124,11 +126,19 @@ pub enum ZOrder {
     Overlay,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BorderMode {
+    #[default]
+    Inset,
+    Collapsed,
+}
+
 pub struct Widget {
     id: WidgetId,
     data: Content,
     children: Vec<Widget>,
     layout: LayoutStyle,
+    border_mode: BorderMode,
     styles: StyleSet,
     class_table: Option<fn() -> &'static [Class]>,
     class_theme_count: usize,
@@ -216,6 +226,11 @@ impl Widget {
         Self::column(children).with_z_order(ZOrder::Overlay)
     }
 
+    pub fn with_border_mode(mut self, mode: BorderMode) -> Self {
+        self.border_mode = mode;
+        self
+    }
+
     pub fn effect(mut self, effect: EffectSpec) -> Self {
         self.effect = Some(effect);
         self
@@ -273,6 +288,7 @@ impl Widget {
             data,
             children: Vec::new(),
             layout: LayoutStyle::default(),
+            border_mode: BorderMode::default(),
             styles: StyleSet::default(),
             class_table: None,
             class_theme_count: 1,

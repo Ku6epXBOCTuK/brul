@@ -53,7 +53,6 @@ fn a_repeat_pass_reuses_layout_buffers() {
                     style: &style,
                     direction: Direction::Row,
                     offset: None,
-                    scroll: ScrollOffset::ZERO,
                     content: Counted {
                         id: key,
                         clones: Rc::clone(&clones),
@@ -109,7 +108,6 @@ fn a_clean_tree_is_not_measured_again() {
                 style: &child_style,
                 direction: Direction::Row,
                 offset: None,
-                scroll: ScrollOffset::ZERO,
                 content: Probe {
                     id: 1,
                     calls: Rc::clone(&calls),
@@ -126,7 +124,6 @@ fn a_clean_tree_is_not_measured_again() {
                 style: &root_style,
                 direction: Direction::Column,
                 offset: None,
-                scroll: ScrollOffset::ZERO,
                 content: Probe {
                     id: 0,
                     calls: Rc::clone(&calls),

@@ -2,7 +2,7 @@ use super::*;
 use crate::*;
 
 #[test]
-fn one_shot_forwards_insets_scroll_and_offset() {
+fn one_shot_forwards_insets_and_offset() {
     let viewport = Size {
         width: 200,
         height: 120,
@@ -20,18 +20,6 @@ fn one_shot_forwards_insets_scroll_and_offset() {
         });
     let placed = layout(&absolute, viewport).expect("layout");
     assert_eq!((placed.children[0].x, placed.children[0].y), (17, 9));
-
-    let flowing = |scroll| {
-        LayoutNode::row(vec![LayoutNode::leaf(10, 10), LayoutNode::leaf(10, 10)])
-            .with_style(LayoutStyle {
-                width: Dimension::Px(200),
-                ..LayoutStyle::default()
-            })
-            .with_scroll(scroll)
-    };
-    let plain = layout(&flowing(ScrollOffset::ZERO), viewport).expect("layout");
-    let shifted = layout(&flowing(ScrollOffset::new(7)), viewport).expect("layout");
-    assert_eq!(plain.children[1].x - shifted.children[1].x, 7);
 }
 
 fn columns(grow: f32, basis: Dimension) -> LayoutNode {

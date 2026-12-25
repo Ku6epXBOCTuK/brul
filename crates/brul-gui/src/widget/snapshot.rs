@@ -1,9 +1,11 @@
 use super::*;
+use crate::Color;
 use crate::canvas::CanvasPainter;
 use crate::effect::EffectSpec;
 use crate::image::Image;
 use crate::layout::Size;
 use crate::rect::ClipRect;
+use crate::rect::Rect;
 use crate::text::TextLayout;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,6 +15,21 @@ pub struct WidgetSnapshot {
     pub size: Size,
     pub nodes: Vec<WidgetSnapshotNode>,
     pub index: HashMap<WidgetId, usize>,
+    pub borders: Vec<ResolvedBorders>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BorderSegment {
+    pub rect: Rect,
+    pub color: Color,
+}
+
+#[derive(Clone, Debug)]
+pub struct ResolvedBorders {
+    pub owner: WidgetId,
+    pub node: usize,
+    pub after: usize,
+    pub segments: Vec<BorderSegment>,
 }
 
 impl WidgetSnapshot {

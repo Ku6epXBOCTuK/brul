@@ -5,13 +5,12 @@ use taffy::{
 };
 
 use crate::taffy::taffy_style;
-use crate::{Direction, LayoutBox, LayoutStyle, Offset, ScrollOffset, Size};
+use crate::{Direction, LayoutBox, LayoutStyle, Offset, Size};
 
 pub struct NodeShape<'a, C> {
     pub style: &'a LayoutStyle,
     pub direction: Direction,
     pub offset: Option<Offset>,
-    pub scroll: ScrollOffset,
     pub content: C,
     pub children: &'a [u32],
     pub transparent: bool,
@@ -26,7 +25,6 @@ struct Entry<C> {
     layout: LayoutStyle,
     direction: Direction,
     offset: Option<Offset>,
-    scroll: ScrollOffset,
     content: C,
     children: Vec<u32>,
     out_of_flow: bool,
@@ -97,7 +95,6 @@ impl<C: PartialEq + Clone> Layouter<C> {
         }
 
         if let Some(entry) = entries.get_mut(&key) {
-            entry.scroll = shape.scroll;
             entry.out_of_flow = shape.out_of_flow;
             entry.constrained = shape.constrained;
             if entry.children.as_slice() != shape.children {
@@ -147,7 +144,6 @@ impl<C: PartialEq + Clone> Layouter<C> {
                 layout: shape.style.clone(),
                 direction: shape.direction,
                 offset: shape.offset,
-                scroll: shape.scroll,
                 content,
                 children: shape.children.to_vec(),
                 out_of_flow: shape.out_of_flow,
@@ -276,8 +272,6 @@ impl<C> Layouter<C> {
         let origin = Placement {
             frame: (0, 0),
             origin: (0, 0),
-            direction: Direction::Row,
-            scroll: 0,
         };
         self.collect_entry(root, 0, 0, origin, boxes);
     }
@@ -315,8 +309,6 @@ impl<C> Layouter<C> {
                                 + i64::from(entry.layout.padding.top),
                         ),
                     ),
-                    direction: entry.direction,
-                    scroll: entry.scroll.pixels(),
                 }
             }
             None => placement,
@@ -332,14 +324,7 @@ impl<C> Layouter<C> {
                     Some(node) => {
                         let placed = self.tree.layout(node).expect("layout tree");
                         let location = (placed.location.x as i32, placed.location.y as i32);
-                        child_position(
-                            own.direction,
-                            own.scroll,
-                            own.frame,
-                            own.origin,
-                            child.offset,
-                            location,
-                        )
+                        child_position(own.frame, own.origin, child.offset, location)
                     }
                     None => (own.frame.0, own.frame.1),
                 }
@@ -378,8 +363,6 @@ impl<C> Layouter<C> {
 struct Placement {
     frame: (i32, i32),
     origin: (i32, i32),
-    direction: Direction,
-    scroll: i32,
 }
 
 impl<C: PartialEq + Clone> Default for Layouter<C> {
@@ -389,8 +372,6 @@ impl<C: PartialEq + Clone> Default for Layouter<C> {
 }
 
 fn child_position(
-    direction: Direction,
-    scroll: i32,
     frame: (i32, i32),
     origin: (i32, i32),
     offset: Option<Offset>,
@@ -401,15 +382,10 @@ fn child_position(
             clamp_i32(i64::from(origin.0) + i64::from(offset.x)),
             clamp_i32(i64::from(origin.1) + i64::from(offset.y)),
         ),
-        None => {
-            let mut x = clamp_i32(i64::from(frame.0) + i64::from(location.0));
-            let mut y = clamp_i32(i64::from(frame.1) + i64::from(location.1));
-            match direction {
-                Direction::Row => x = clamp_i32(i64::from(x) - i64::from(scroll)),
-                Direction::Column => y = clamp_i32(i64::from(y) - i64::from(scroll)),
-            }
-            (x, y)
-        }
+        None => (
+            clamp_i32(i64::from(frame.0) + i64::from(location.0)),
+            clamp_i32(i64::from(frame.1) + i64::from(location.1)),
+        ),
     }
 }
 

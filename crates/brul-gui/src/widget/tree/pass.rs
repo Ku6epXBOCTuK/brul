@@ -1,5 +1,5 @@
 use super::frame::{build_snapshot, snapshot_node};
-use super::render::{Pass, measure_text};
+use super::render::{Pass, apply_scroll, measure_text};
 use super::style::Transition;
 use super::*;
 use crate::Rect;
@@ -71,6 +71,7 @@ impl WidgetTree {
             return Err(error);
         }
         self.layouter.collect_into(key, &mut boxes);
+        apply_scroll(&self.nodes, self.root, &mut boxes);
         resolve_anchors(&self.nodes, self.root, &mut boxes, viewport);
 
         self.geometry = Some(Geometry {
@@ -162,6 +163,13 @@ impl WidgetTree {
         let Some(geometry) = self.geometry.as_ref() else {
             return false;
         };
+        if self
+            .nodes
+            .iter()
+            .any(|node| node.border_mode == BorderMode::Collapsed)
+        {
+            return false;
+        }
         let Some(snapshot) = self.snapshot.as_mut() else {
             return false;
         };
@@ -183,6 +191,7 @@ impl WidgetTree {
                 &self.texts,
                 &self.painters,
                 &clips,
+                false,
             );
             let old = &snapshot.nodes[at];
             if !old.same_child_clip(&fresh) {
@@ -221,6 +230,7 @@ impl WidgetTree {
             let Some(&slot) = self.index.get(&id) else {
                 continue;
             };
+            self.collapsed_ancestors(slot, &mut stack);
             for child in &self.nodes[slot.index()].children {
                 stack.push(self.nodes[child.index()].id);
             }

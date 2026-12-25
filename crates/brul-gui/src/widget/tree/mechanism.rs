@@ -70,7 +70,7 @@ impl WidgetTree {
             && (node.style().scroll || (self.root_scroll && slot == self.root));
         if scrollable && node.scroll.is_none() {
             self.nodes[slot.index()].scroll = Some(ScrollState {
-                offset: ScrollOffset::ZERO,
+                offset: 0,
                 extent: None,
             });
         } else if !scrollable {
@@ -89,7 +89,21 @@ impl WidgetTree {
     pub fn scroll_offset(&self, id: WidgetId) -> i32 {
         self.node(id)
             .and_then(|node| node.scroll.as_ref())
-            .map_or(0, |state| state.offset.pixels())
+            .map_or(0, |state| state.offset)
+    }
+
+    fn shift_scroll(&mut self, slot: Slot, previous: i32) {
+        let now = self.nodes[slot.index()]
+            .scroll
+            .as_ref()
+            .map_or(0, |state| state.offset);
+        if now != previous {
+            if let Some(geometry) = self.geometry.as_mut() {
+                let delta = render::scroll_shift(&self.nodes, slot, previous, now);
+                render::shift_scroll_subtree(&self.nodes, slot, &mut geometry.boxes, delta);
+            }
+            self.invalidate_snapshot();
+        }
     }
 
     pub fn set_scroll_extent(&mut self, id: WidgetId, extent: Option<u32>) -> bool {
@@ -107,14 +121,15 @@ impl WidgetTree {
             .geometry
             .as_ref()
             .and_then(|geometry| render::max_scroll_offset(&self.nodes, slot, &geometry.boxes));
-        let Some(state) = self.nodes[slot.index()].scroll.as_mut() else {
-            return false;
-        };
+        let state = self.nodes[slot.index()]
+            .scroll
+            .as_mut()
+            .expect("scroll state");
+        let previous = state.offset;
         if let Some(max) = max {
             state.offset = state.offset.clamp(0, max);
         }
-        self.stale.insert(slot);
-        self.invalidate_layout();
+        self.shift_scroll(slot, previous);
         true
     }
 
@@ -125,22 +140,23 @@ impl WidgetTree {
         let Some(slot) = self.index.get(&id).copied() else {
             return false;
         };
-        let Some(geometry) = self.geometry.as_ref() else {
-            return false;
-        };
-        let Some(max) = render::max_scroll_offset(&self.nodes, slot, &geometry.boxes) else {
+        let Some(max) = self
+            .geometry
+            .as_ref()
+            .and_then(|geometry| render::max_scroll_offset(&self.nodes, slot, &geometry.boxes))
+        else {
             return false;
         };
         let Some(state) = self.nodes[slot.index()].scroll.as_mut() else {
             return false;
         };
+        let previous = state.offset;
         let next = state.offset.saturating_add(dy).clamp(0, max);
-        if next == state.offset {
+        if next == previous {
             return false;
         }
         state.offset = next;
-        self.stale.insert(slot);
-        self.invalidate_layout();
+        self.shift_scroll(slot, previous);
         true
     }
 

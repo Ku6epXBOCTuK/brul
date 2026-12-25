@@ -121,12 +121,12 @@ pub use texture::{
 };
 pub use theme::{ThemeChannel, ThemeIndex, ThemeSwitch};
 pub use widget::{
-    Anchor, CaretArea, Class, ClipboardData, Dirty, DispatchEvent, DragRegion, EditBuffer,
-    EditError, Event, EventKind, EventSet, EventTarget, FunctionName, ImeApplyOutcome, ImeKind,
-    KeyCode, KeyModifiers, KeyPress, Layers, LineBreakMode, NamedKey, PhysicalKeyCode,
-    PlatformViewId, PlatformViewSpec, Position, RawEvent, RawEventSet, RawKind, RawUiEvent,
-    SnapshotContent, StateId, StyleSet, StyleState, TextStylePatch, TextStyleSet, TimerOwner,
-    Transitions, UiEvent, Widget, WidgetError, WidgetId, WidgetKind, WidgetSnapshot,
-    WidgetSnapshotNode, WidgetState, WidgetStyle, WidgetStylePatch, WidgetTree, ZOrder, apply_ime,
-    normalize_paste,
+    Anchor, BorderMode, BorderSegment, CaretArea, Class, ClipboardData, Dirty, DispatchEvent,
+    DragRegion, EditBuffer, EditError, Event, EventKind, EventSet, EventTarget, FunctionName,
+    ImeApplyOutcome, ImeKind, KeyCode, KeyModifiers, KeyPress, Layers, LineBreakMode, NamedKey,
+    PhysicalKeyCode, PlatformViewId, PlatformViewSpec, Position, RawEvent, RawEventSet, RawKind,
+    RawUiEvent, ResolvedBorders, SnapshotContent, StateId, StyleSet, StyleState, TextStylePatch,
+    TextStyleSet, TimerOwner, Transitions, UiEvent, Widget, WidgetError, WidgetId, WidgetKind,
+    WidgetSnapshot, WidgetSnapshotNode, WidgetState, WidgetStyle, WidgetStylePatch, WidgetTree,
+    ZOrder, apply_ime, normalize_paste,
 };

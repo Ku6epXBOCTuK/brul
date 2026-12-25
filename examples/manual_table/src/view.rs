@@ -290,14 +290,14 @@ pub fn view(
         ..LayoutStyle::default()
     });
 
-    let header = Widget::row(Column::ALL.into_iter().map(header_widget).collect()).with_layout(
-        LayoutStyle {
+    let header = Widget::row(Column::ALL.into_iter().map(header_widget).collect())
+        .with_border_mode(brul::gui::BorderMode::Collapsed)
+        .with_layout(LayoutStyle {
             width: Dimension::Px(USABLE_WIDTH),
             height: Dimension::Px(HEADER_HEIGHT),
             align: Align::Stretch,
             ..LayoutStyle::default()
-        },
-    );
+        });
 
     let mut children = Vec::with_capacity(SLOTS + 1);
     for slot in 0..SLOTS {
@@ -320,6 +320,7 @@ pub fn view(
     children.push(editor_widget());
     let body = Widget::column(children)
         .with_id(ID_BODY)
+        .with_border_mode(brul::gui::BorderMode::Collapsed)
         .with_layout(LayoutStyle {
             width: Dimension::Px(USABLE_WIDTH),
             height: Dimension::Px(BODY_HEIGHT),
