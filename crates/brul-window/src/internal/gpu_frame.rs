@@ -1,8 +1,7 @@
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use brul_gpu::{CLIP_INSTANCE_SIZE, ClipInstance, INSTANCE_SIZE, TEXTURE_INSTANCE_SIZE};
-use brul_gui::{Dirty, Scene, TextEngine, Texture, WidgetId};
+use brul_gui::{Dirty, Scene, TextEngine, Texture};
 use bytemuck::cast_slice;
 
 fn same_texture(left: &Option<Rc<Texture>>, right: &Option<Rc<Texture>>) -> bool {
@@ -34,7 +33,17 @@ struct Slot {
 
 #[derive(Clone, Copy, Default)]
 struct ItemSlots {
-    slots: [Slot; 5],
+    parts: [Slot; 4],
+}
+
+impl ItemSlots {
+    fn part(&self, buffer: usize) -> Slot {
+        self.parts[buffer - SHAPE]
+    }
+
+    fn set_part(&mut self, buffer: usize, slot: Slot) {
+        self.parts[buffer - SHAPE] = slot;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,29 +96,24 @@ impl FrameCache {
         if dirty.is_full() || self.slots.len() != scene.items.len() {
             return self.rebuild(scene, engine, scale);
         }
-        let dirty_ids: HashSet<WidgetId> = dirty.ids().into_iter().collect();
         let mut commands = Vec::new();
         brul_gui::draw_commands(scene, dirty, engine, scale, &mut commands);
         let mut groups = Vec::new();
-        let mut cursor = 0;
-        for (at, item) in scene.items.iter().enumerate() {
-            if !dirty_ids.contains(&item.owner)
-                && !(item.is_segment() && dirty_ids.contains(&item.id))
-            {
-                continue;
-            }
-            let end = commands[cursor..]
+        let mut at = 0;
+        while at < commands.len() {
+            let item = commands[at].item();
+            let end = commands[at..]
                 .iter()
-                .position(|command| command.item() != at)
-                .map_or(commands.len(), |offset| cursor + offset);
-            groups.push((at, &commands[cursor..end]));
-            cursor = end;
+                .position(|command| command.item() != item)
+                .map_or(commands.len(), |offset| at + offset);
+            groups.push((item, &commands[at..end]));
+            at = end;
         }
         if groups.is_empty() {
             return Vec::new();
         }
         let mut fresh = Vec::with_capacity(groups.len());
-        for (at, group) in groups {
+        for &(at, group) in &groups {
             let mut bytes = ItemBytes::new(at);
             let shapes = brul_gpu::shape_instances(group);
             let decor = brul_gpu::decoration_instances(group);
@@ -122,7 +126,7 @@ impl FrameCache {
                 bytes.texture = Some(batch.texture);
             }
             if (SHAPE..=IMAGE)
-                .any(|buffer| bytes.parts[buffer].len() != self.slots[at].slots[buffer].len)
+                .any(|buffer| bytes.parts[buffer].len() != self.slots[at].part(buffer).len)
                 || !same_texture(&bytes.texture, &self.textures[at])
             {
                 return self.rebuild(scene, engine, scale);
@@ -130,15 +134,16 @@ impl FrameCache {
             fresh.push(bytes);
         }
         let mut ranges: [Option<(usize, usize)>; 5] = [None; 5];
+        let mut clips: Vec<_> = groups
+            .iter()
+            .flat_map(|(_, group)| group.iter().map(|command| command.clip()))
+            .collect();
+        clips.sort_by_key(|clip| (clip.offset, clip.count));
+        clips.dedup();
         let mut scratch_clip = Vec::new();
-        for bytes in &fresh {
-            let clip = scene.items[bytes.item].clip;
+        for clip in clips {
             let start = clip.offset as usize * SIZES[CLIP];
             let end = start + clip.count as usize * SIZES[CLIP];
-            self.slots[bytes.item].slots[CLIP] = Slot {
-                start,
-                len: end - start,
-            };
             if !ranges[CLIP].is_some_and(|(from, to)| from <= start && end <= to) {
                 scratch_clip.clear();
                 let instances = brul_gpu::clip_instances(scene.clip_rects(clip));
@@ -154,7 +159,7 @@ impl FrameCache {
         for bytes in &fresh {
             let at = bytes.item;
             for buffer in SHAPE..=IMAGE {
-                let slot = self.slots[at].slots[buffer];
+                let slot = self.slots[at].part(buffer);
                 if slot.len > 0 {
                     self.buffers[buffer][slot.start..slot.start + slot.len]
                         .copy_from_slice(&bytes.parts[buffer]);
@@ -196,13 +201,6 @@ impl FrameCache {
                 .map_or(commands.len(), |offset| at + offset);
             let group = &commands[at..end];
             at = end;
-            let clip = scene.items[item].clip;
-            let clip_start = clip.offset as usize * SIZES[CLIP];
-            let clip_len = clip.count as usize * SIZES[CLIP];
-            self.slots[item].slots[CLIP] = Slot {
-                start: clip_start,
-                len: clip_len,
-            };
             let shapes = brul_gpu::shape_instances(group);
             let decor = brul_gpu::decoration_instances(group);
             let textures = brul_gpu::texture_instances(group, engine.atlas());
@@ -232,10 +230,13 @@ impl FrameCache {
     fn append(&mut self, buffer: usize, bytes: &[u8], item: usize) {
         let start = self.buffers[buffer].len();
         self.buffers[buffer].extend_from_slice(bytes);
-        self.slots[item].slots[buffer] = Slot {
-            start,
-            len: bytes.len(),
-        };
+        self.slots[item].set_part(
+            buffer,
+            Slot {
+                start,
+                len: bytes.len(),
+            },
+        );
     }
 
     fn refresh_image_ranges(&mut self) {
@@ -244,7 +245,7 @@ impl FrameCache {
             .iter()
             .zip(&self.textures)
             .filter_map(|(slots, texture)| {
-                let slot = slots.slots[IMAGE];
+                let slot = slots.part(IMAGE);
                 (slot.len > 0).then(|| {
                     (
                         (slot.start / SIZES[IMAGE]) as u32,
@@ -279,7 +280,7 @@ mod tests {
     use brul_gui::{
         BorderColors, BorderMode, BorderWidths, CanvasPainter, CanvasSpec, Color, Dimension,
         LayoutStyle, PaintCommand, PaintCtx, PaintRect, Size, SnapshotContent, StyleSet,
-        StyleState, Widget, WidgetStyle, WidgetStylePatch, WidgetTree, draw_commands,
+        StyleState, Widget, WidgetId, WidgetStyle, WidgetStylePatch, WidgetTree, draw_commands,
     };
 
     struct ClipProbe;
@@ -504,6 +505,52 @@ mod tests {
         tree.take_dirty();
         assert!(tree.set_text(sibling_id, "changed".into()));
         tree.reshape_text(&mut engine);
+        let scene = tree.snapshot().expect("snapshot").clone();
+        let dirty = tree.take_dirty();
+        cache.update(&scene, &mut engine, &dirty, 1.0);
+        let (full, _) = rebuilt(&scene, &mut engine, 1.0);
+        assert_same_buffers(&cache, &full);
+    }
+
+    #[test]
+    fn scrolling_canvas_rows_updates_clip_instances_in_incremental_frames() {
+        let row_ids = [WidgetId::new(11), WidgetId::new(12)];
+        let rows: Vec<Widget> = row_ids
+            .iter()
+            .map(|&id| {
+                Widget::canvas(CanvasSpec::new())
+                    .with_id(id)
+                    .with_layout(fixed(40, 20))
+            })
+            .collect();
+        let root = Widget::column(rows)
+            .with_id(WidgetId::new(10))
+            .with_layout(fixed(40, 30))
+            .with_styles(StyleSet::new(WidgetStyle {
+                clip: true,
+                scroll: true,
+                ..WidgetStyle::default()
+            }));
+        let mut tree = WidgetTree::new(root);
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 40,
+                height: 30,
+            },
+            1.0,
+        )
+        .expect("layout");
+        for &id in &row_ids {
+            tree.set_painter(id, Rc::new(ClipProbe));
+        }
+        let initial = tree.snapshot().expect("snapshot").clone();
+        let (mut cache, _) = rebuilt(&initial, &mut engine, 1.0);
+        tree.take_dirty();
+
+        assert!(tree.set_offset(row_ids[0], 0, -10));
+        assert!(tree.set_offset(row_ids[1], 0, 10));
         let scene = tree.snapshot().expect("snapshot").clone();
         let dirty = tree.take_dirty();
         cache.update(&scene, &mut engine, &dirty, 1.0);
