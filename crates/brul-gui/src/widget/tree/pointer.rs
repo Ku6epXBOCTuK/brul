@@ -1,4 +1,5 @@
 use super::frame::{HitScratch, collect_hit, common_prefix};
+use super::mechanism::StateChange;
 use super::*;
 use crate::Cursor;
 
@@ -88,12 +89,10 @@ impl WidgetTree {
         if common != old.len() || common != new.len() {
             for &slot in old[common..].iter().rev() {
                 let id = self.nodes[slot.index()].id;
-                self.retarget(slot);
                 events.push(DispatchEvent::raw(id, RawEvent::pointer_leave()));
             }
             for &slot in &new[common..] {
                 let id = self.nodes[slot.index()].id;
-                self.retarget(slot);
                 events.push(DispatchEvent::raw(id, RawEvent::pointer_enter()));
             }
         }
@@ -116,7 +115,6 @@ impl WidgetTree {
             let node = &self.nodes[slot.index()];
             let id = node.id;
             let region = node.drag_region;
-            self.retarget(slot);
             events.push(DispatchEvent::raw(id, RawEvent::press(x, y, modifiers)));
             if dragging || blocked {
                 continue;
@@ -144,7 +142,6 @@ impl WidgetTree {
         let modifiers = self.modifiers;
         for &slot in pressed.iter().rev() {
             let id = self.nodes[slot.index()].id;
-            self.retarget(slot);
             events.push(DispatchEvent::raw(id, RawEvent::release(x, y, modifiers)));
         }
         self.hit_scratch.active = path;
@@ -160,44 +157,13 @@ impl WidgetTree {
 
         for &slot in hovered.iter().rev() {
             let id = self.nodes[slot.index()].id;
-            self.retarget(slot);
             events.push(DispatchEvent::raw(id, RawEvent::pointer_leave()));
         }
         for &slot in pressed.iter().rev() {
             let id = self.nodes[slot.index()].id;
-            self.retarget(slot);
             events.push(DispatchEvent::raw(id, RawEvent::pointer_cancel()));
         }
         events
-    }
-
-    pub(super) fn update_state(
-        &mut self,
-        id: WidgetId,
-        update: impl FnOnce(&mut WidgetState),
-    ) -> bool {
-        let (changed, hit_changed) = {
-            let Some(state) = self.node_mut(id).map(|node| &mut node.state) else {
-                return false;
-            };
-            let before = *state;
-            update(state);
-            (
-                *state != before,
-                state.disabled != before.disabled || state.visible != before.visible,
-            )
-        };
-        if !changed {
-            return false;
-        }
-        if hit_changed {
-            self.hover_dirty = true;
-        }
-        if let Some(&slot) = self.index.get(&id) {
-            self.retarget(slot);
-        }
-        self.mark_dirty(id);
-        true
     }
 
     pub fn mark_dirty(&mut self, id: WidgetId) {
@@ -208,15 +174,17 @@ impl WidgetTree {
         let hovered = std::mem::take(&mut self.hovered);
         let pressed = std::mem::take(&mut self.pressed);
         for slot in hovered {
-            if let Some(node) = self.nodes.get_mut(slot.index()) {
-                node.state.hovered = false;
-                node.shown = node.styles.resolve(node.state);
+            if let Some(node) = self.nodes.get(slot.index()) {
+                self.set_state(node.id, StateChange::Immediate, |state| {
+                    state.hovered = false
+                });
             }
         }
         for slot in pressed {
-            if let Some(node) = self.nodes.get_mut(slot.index()) {
-                node.state.pressed = false;
-                node.shown = node.styles.resolve(node.state);
+            if let Some(node) = self.nodes.get(slot.index()) {
+                self.set_state(node.id, StateChange::Immediate, |state| {
+                    state.pressed = false
+                });
             }
         }
     }

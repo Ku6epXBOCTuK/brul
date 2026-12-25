@@ -1,6 +1,40 @@
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(super) enum StateChange {
+    Animated,
+    Immediate,
+}
+
 impl WidgetTree {
+    pub(super) fn set_state(
+        &mut self,
+        id: WidgetId,
+        change: StateChange,
+        update: impl FnOnce(&mut WidgetState),
+    ) -> bool {
+        let Some(&slot) = self.index.get(&id) else {
+            return false;
+        };
+        let mut changed = false;
+        let mut hit_changed = false;
+        self.update_visual(slot, change, |node| {
+            let before = node.state;
+            update(&mut node.state);
+            changed = node.state != before;
+            hit_changed =
+                node.state.disabled != before.disabled || node.state.visible != before.visible;
+        });
+        if !changed {
+            return false;
+        }
+        if hit_changed {
+            self.hover_dirty = true;
+        }
+        self.mark_dirty(id);
+        true
+    }
+
     pub fn focused_id(&self) -> Option<WidgetId> {
         self.focused()
     }
@@ -57,11 +91,11 @@ impl WidgetTree {
     }
 
     pub fn set_hovered(&mut self, id: WidgetId, hovered: bool) -> bool {
-        self.update_state(id, |state| state.hovered = hovered)
+        self.set_state(id, StateChange::Animated, |state| state.hovered = hovered)
     }
 
     pub fn set_pressed(&mut self, id: WidgetId, pressed: bool) -> bool {
-        self.update_state(id, |state| state.pressed = pressed)
+        self.set_state(id, StateChange::Animated, |state| state.pressed = pressed)
     }
 
     pub(super) fn sync_scroll(&mut self, slot: Slot) {

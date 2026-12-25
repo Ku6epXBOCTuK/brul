@@ -1,3 +1,4 @@
+use super::mechanism::StateChange;
 use super::*;
 
 impl WidgetTree {
@@ -147,12 +148,12 @@ impl WidgetTree {
             return;
         }
         if let Some(previous) = self.focused_slot() {
-            self.nodes[previous.index()].state.focused = false;
-            self.mark_dirty(self.nodes[previous.index()].id);
+            let id = self.nodes[previous.index()].id;
+            self.set_state(id, StateChange::Animated, |state| state.focused = false);
         }
         if let Some(next) = slot {
-            self.nodes[next.index()].state.focused = true;
-            self.mark_dirty(self.nodes[next.index()].id);
+            let id = self.nodes[next.index()].id;
+            self.set_state(id, StateChange::Animated, |state| state.focused = true);
         }
         self.focused = slot.map(|slot| self.nodes[slot.index()].id);
     }

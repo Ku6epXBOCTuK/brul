@@ -1,4 +1,5 @@
 use super::frame::{build_scene, patch_geometry, patch_visual};
+use super::mechanism::StateChange;
 use super::render::{Pass, apply_scroll, measure_text};
 use super::style::Transition;
 use super::*;
@@ -268,7 +269,7 @@ impl WidgetTree {
     }
 
     pub fn animating(&self) -> bool {
-        self.active_transitions > 0 || self.external_animating || self.animated_effects()
+        !self.transitioning.is_empty() || self.external_animating || self.animated_effects()
     }
 
     fn animated_effects(&self) -> bool {
@@ -321,14 +322,10 @@ impl WidgetTree {
                 let Some(transition) = node.transition.as_mut() else {
                     continue;
                 };
-                let active = transition.advance(delta);
-                if !active {
-                    node.transition = None;
-                }
-                (node.id, active)
+                (node.id, transition.advance(delta))
             };
             if !active {
-                self.active_transitions -= 1;
+                self.set_transition(Slot(index as u32), None);
             }
             running |= active;
             self.mark_dirty(id);
@@ -336,28 +333,41 @@ impl WidgetTree {
         running || !changed.is_empty() || self.external_animating
     }
 
-    pub(super) fn retarget(&mut self, slot: Slot) {
-        let styles = self.nodes[slot.index()].styles();
-        let state = self.nodes[slot.index()].state;
-        let durations = styles.transitions();
-        let target = styles.resolve(state);
-        let from = match self.nodes[slot.index()].transition.take() {
-            Some(transition) if transition.to != target => {
-                self.active_transitions -= 1;
-                transition.style()
-            }
-            Some(transition) => {
-                self.set_transition(slot, Some(transition));
-                return;
-            }
-            None => self.nodes[slot.index()].shown,
-        };
-        self.nodes[slot.index()].shown = target;
-        if durations.is_empty() {
-            return;
+    pub(super) fn set_transition(&mut self, slot: Slot, transition: Option<Transition>) {
+        if transition.is_some() {
+            self.transitioning.insert(slot);
+        } else {
+            self.transitioning.remove(&slot);
         }
-        let transition = (from != target).then(|| Transition::new(from, target, durations));
+        self.nodes[slot.index()].transition = transition;
+    }
+
+    pub(super) fn update_visual(
+        &mut self,
+        slot: Slot,
+        change: StateChange,
+        update: impl FnOnce(&mut Node),
+    ) -> WidgetStyle {
+        let previous = self.nodes[slot.index()].style();
+        update(&mut self.nodes[slot.index()]);
+        let styles = self.nodes[slot.index()].styles();
+        let target = styles.resolve(self.nodes[slot.index()].state);
+        let active = self.nodes[slot.index()].transition.as_ref();
+        let from = match (change, active) {
+            (StateChange::Animated, Some(active)) if active.to == target => return target,
+            (StateChange::Animated, Some(active)) => active.style(),
+            (StateChange::Animated, None) | (StateChange::Immediate, _) => previous,
+        };
+        let transition = match change {
+            StateChange::Immediate => None,
+            StateChange::Animated => {
+                let durations = styles.transitions();
+                (from != target && !durations.is_empty())
+                    .then(|| Transition::new(from, target, durations))
+            }
+        };
         self.set_transition(slot, transition);
+        target
     }
 }
 

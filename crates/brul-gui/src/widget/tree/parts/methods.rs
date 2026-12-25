@@ -1,3 +1,4 @@
+use super::mechanism::StateChange;
 use super::*;
 fn same_class_table(
     a: Option<fn() -> &'static [Class]>,
@@ -46,7 +47,7 @@ impl WidgetTree {
             stale: HashSet::new(),
             rebuild: true,
             layout_dirty: true,
-            active_transitions: 0,
+            transitioning: HashSet::new(),
             external_animating: false,
             layouter: Layouter::new(),
             theme,
@@ -141,13 +142,7 @@ impl WidgetTree {
         for child in children {
             slots.push(self.insert_with_source(child, source, None));
         }
-        let (class, shown) = self.resolve_shown(
-            &styles,
-            state,
-            class_table,
-            class_theme_count,
-            &class_indices,
-        );
+        let class = static_class(self.theme, class_table, class_theme_count, &class_indices);
         let node = Node {
             id,
             data,
@@ -176,7 +171,6 @@ impl WidgetTree {
             border_mode,
             children: slots,
             transition: None,
-            shown,
         };
         let slot = match self.free.pop() {
             Some(slot) => {
@@ -199,29 +193,13 @@ impl WidgetTree {
         slot
     }
 
-    fn resolve_shown(
-        &self,
-        styles: &StyleSet,
-        state: WidgetState,
-        class_table: Option<fn() -> &'static [Class]>,
-        class_theme_count: usize,
-        class_indices: &[usize],
-    ) -> (Option<Class>, WidgetStyle) {
-        let class = static_class(self.theme, class_table, class_theme_count, class_indices);
-        let mut applied = styles.clone();
-        if let Some(class) = &class {
-            applied.apply_layers(&class.style, class.transitions);
-        }
-        (class, applied.resolve(state))
-    }
-
     fn extract(&mut self, slot: Slot) -> Widget {
         let children = std::mem::take(&mut self.nodes[slot.index()].children);
         let children = children
             .into_iter()
             .map(|child| self.extract(child))
             .collect();
-        self.release_transition(slot);
+        self.set_transition(slot, None);
         let node = &mut self.nodes[slot.index()];
         // NOTE: the slot is freed and refilled by insert, so the placeholder never reaches a snapshot
         let data = std::mem::replace(&mut node.data, Content::View);
@@ -267,7 +245,7 @@ impl WidgetTree {
         for child in children {
             self.remove(child);
         }
-        self.release_transition(slot);
+        self.set_transition(slot, None);
         self.index.remove(&self.nodes[slot.index()].id);
         self.free.push(slot);
     }
@@ -295,28 +273,6 @@ impl WidgetTree {
         self.index.get(&id).map(|slot| &self.nodes[slot.index()])
     }
 
-    pub(super) fn node_mut(&mut self, id: WidgetId) -> Option<&mut Node> {
-        let slot = *self.index.get(&id)?;
-        Some(&mut self.nodes[slot.index()])
-    }
-
-    pub(super) fn set_transition(&mut self, slot: Slot, transition: Option<Transition>) {
-        let was_active = self.nodes[slot.index()].transition.is_some();
-        let is_active = transition.is_some();
-        match (was_active, is_active) {
-            (false, true) => self.active_transitions += 1,
-            (true, false) => self.active_transitions -= 1,
-            _ => {}
-        }
-        self.nodes[slot.index()].transition = transition;
-    }
-
-    fn release_transition(&mut self, slot: Slot) {
-        if self.nodes[slot.index()].transition.take().is_some() {
-            self.active_transitions -= 1;
-        }
-    }
-
     pub fn set_root_scroll(&mut self, scroll: bool) {
         self.root_scroll = scroll;
         self.sync_scroll(self.root);
@@ -329,7 +285,7 @@ impl WidgetTree {
         self.ime_caret_areas.clear();
         self.free.clear();
         self.stale.clear();
-        self.active_transitions = 0;
+        self.transitioning.clear();
         self.geometry = None;
         self.clear_interaction();
         self.root = self.insert(root);
@@ -430,9 +386,8 @@ impl WidgetTree {
             || node.anchor != widget.anchor
             || node.focusable != widget.focusable
             || node.modal != widget.modal;
-        let (class, shown) = self.resolve_shown(
-            &widget.styles,
-            widget.state,
+        let class = static_class(
+            self.theme,
             widget.class_table,
             widget.class_theme_count,
             &widget.class_indices,
@@ -455,8 +410,7 @@ impl WidgetTree {
         if changed {
             paint.push(id);
         }
-        {
-            let node = &mut self.nodes[slot.index()];
+        self.update_visual(slot, StateChange::Animated, |node| {
             node.data = widget.data;
             node.layout = widget.layout;
             node.border_mode = widget.border_mode;
@@ -473,13 +427,12 @@ impl WidgetTree {
             node.z_order = widget.z_order;
             node.modal = widget.modal;
             node.effect = widget.effect;
-            node.shown = shown;
             #[cfg(debug_assertions)]
             {
                 node.name = widget.name;
                 node.source = widget.source;
             }
-        }
+        });
         if changed {
             self.sync_scroll(slot);
         }

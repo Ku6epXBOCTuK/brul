@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use self::frame::HitScratch;
+use self::mechanism::StateChange;
 
 mod borders;
 mod caret;
@@ -72,7 +73,6 @@ struct Node {
     border_mode: BorderMode,
     children: Vec<Slot>,
     transition: Option<Transition>,
-    shown: WidgetStyle,
 }
 
 impl Node {
@@ -130,7 +130,7 @@ pub struct WidgetTree {
     stale: HashSet<Slot>,
     rebuild: bool,
     layout_dirty: bool,
-    active_transitions: usize,
+    transitioning: HashSet<Slot>,
     external_animating: bool,
     layouter: Layouter<Slot>,
     theme: ThemeIndex,
@@ -249,15 +249,15 @@ impl WidgetTree {
     }
 
     pub fn set_checked(&mut self, id: WidgetId, checked: bool) -> bool {
-        self.update_state(id, |state| state.checked = checked)
+        self.set_state(id, StateChange::Animated, |state| state.checked = checked)
     }
 
     pub fn set_selected(&mut self, id: WidgetId, selected: bool) -> bool {
-        self.update_state(id, |state| state.selected = selected)
+        self.set_state(id, StateChange::Animated, |state| state.selected = selected)
     }
 
     pub fn set_disabled(&mut self, id: WidgetId, disabled: bool) -> bool {
-        self.update_state(id, |state| state.disabled = disabled)
+        self.set_state(id, StateChange::Animated, |state| state.disabled = disabled)
     }
 
     pub fn set_theme_check(&mut self, check: fn(ThemeIndex) -> bool) {
@@ -347,19 +347,24 @@ impl WidgetTree {
             class = dynamic;
         }
         let class = class.filter(|class| !class.is_empty());
-        let node = &mut self.nodes[slot.index()];
-        if node.class == class {
-            return false;
-        }
-        let old = node.class.clone();
-        let layout = node.layout_style();
-        let old_text = old
-            .as_ref()
-            .map(|class| class.text.clone())
-            .unwrap_or_default();
-        let style = node.style();
-        node.class = class;
-        let fresh = node.style();
+        let (layout, old_text, style) = {
+            let node = &self.nodes[slot.index()];
+            if node.class == class {
+                return false;
+            }
+            (
+                node.layout_style(),
+                node.class
+                    .as_ref()
+                    .map(|class| class.text.clone())
+                    .unwrap_or_default(),
+                node.style(),
+            )
+        };
+        let target = self.update_visual(slot, StateChange::Animated, |node| {
+            node.class = class;
+        });
+        let node = &self.nodes[slot.index()];
         let relayout = node.layout_style() != layout
             || node
                 .class
@@ -367,7 +372,7 @@ impl WidgetTree {
                 .map(|class| class.text.clone())
                 .unwrap_or_default()
                 != old_text
-            || !style.relayout().same_layout(&fresh.relayout());
+            || !style.relayout().same_layout(&target.relayout());
         self.sync_scroll(slot);
         if relayout {
             self.stale.insert(slot);
@@ -375,8 +380,7 @@ impl WidgetTree {
             self.invalidate_layout();
             return true;
         }
-        self.retarget(slot);
-        if style.clip != fresh.clip {
+        if style.clip != target.clip {
             self.invalidate_snapshot();
         } else {
             self.mark_dirty(id);
@@ -385,7 +389,7 @@ impl WidgetTree {
     }
 
     pub fn set_visible(&mut self, id: WidgetId, visible: bool) -> bool {
-        if !self.update_state(id, |state| state.visible = visible) {
+        if !self.set_state(id, StateChange::Animated, |state| state.visible = visible) {
             return false;
         }
         self.sync_modal_focus();
@@ -553,15 +557,8 @@ impl WidgetTree {
     }
 
     pub fn toggle_checked(&mut self, id: WidgetId) -> Option<bool> {
-        let checked = {
-            let node = self.node_mut(id)?;
-            node.state.checked = !node.state.checked;
-            node.state.checked
-        };
-        if let Some(&slot) = self.index.get(&id) {
-            self.retarget(slot);
-        }
-        self.mark_dirty(id);
+        let checked = !self.node(id)?.state.checked;
+        self.set_state(id, StateChange::Animated, |state| state.checked = checked);
         Some(checked)
     }
 }
