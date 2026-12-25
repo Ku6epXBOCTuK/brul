@@ -140,6 +140,20 @@ impl Dirty {
     }
 }
 
+impl std::ops::AddAssign<Dirty> for Dirty {
+    fn add_assign(&mut self, other: Dirty) {
+        if other.full {
+            self.full = true;
+            self.ids.clear();
+            return;
+        }
+        if self.full {
+            return;
+        }
+        self.ids.extend(other.ids);
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum WidgetError {
     #[error("widget tree is not laid out yet")]

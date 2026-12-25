@@ -104,6 +104,7 @@ pub fn run<S: DisplayCase>(output: Option<&Path>) -> Result<Vec<Capture>, Displa
         let mut headless = Headless::new(spec.config, size)?;
         let tree = spec.tree;
         headless.layout(&mut tree.borrow_mut())?;
+        headless.render(&mut tree.borrow_mut(), Duration::ZERO)?;
         let mut frame = Vec::new();
 
         for action in &meta.actions {

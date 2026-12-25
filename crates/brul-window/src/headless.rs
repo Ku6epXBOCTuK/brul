@@ -17,6 +17,7 @@ pub struct Headless {
     renderer: Renderer,
     elapsed: Duration,
     frames: u32,
+    pending: Dirty,
 }
 
 impl Headless {
@@ -44,6 +45,7 @@ impl Headless {
             renderer: Renderer::Gpu(Box::new(gpu)),
             elapsed: Duration::ZERO,
             frames: 0,
+            pending: Dirty::default(),
         })
     }
 
@@ -52,17 +54,18 @@ impl Headless {
             .map_err(WindowError::Widgets)
     }
 
-    pub fn sync(&mut self, tree: &mut WidgetTree, advance: Duration) -> Result<Dirty, WindowError> {
+    pub fn sync(&mut self, tree: &mut WidgetTree, advance: Duration) -> Result<(), WindowError> {
         self.elapsed += advance;
         tree.advance(advance);
-        self.layout(tree)?;
-        let dirty = tree.take_dirty();
-        tree.snapshot().map_err(WindowError::Widgets)?;
-        Ok(dirty)
+        if !tree.has_layout() || tree.layout_dirty() {
+            self.layout(tree)?;
+        }
+        self.pending += tree.take_dirty();
+        Ok(())
     }
 
     pub fn render(&mut self, tree: &mut WidgetTree, advance: Duration) -> Result<(), WindowError> {
-        let dirty = self.sync(tree, advance)?;
+        self.sync(tree, advance)?;
         let snapshot = tree.snapshot().map_err(WindowError::Widgets)?;
         let effects = Effects::default();
         let context = FrameContext {
@@ -72,10 +75,11 @@ impl Headless {
             effects: &effects,
             scale: 1.0,
         };
-        let paint = if dirty.is_empty() {
+        let pending = std::mem::take(&mut self.pending);
+        let paint = if self.frames == 0 {
             Dirty::all()
         } else {
-            dirty
+            pending
         };
         let started = Instant::now();
         self.renderer

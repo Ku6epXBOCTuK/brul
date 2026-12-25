@@ -1,11 +1,11 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use brul_gpu::{TEXTURE_INSTANCE_SIZE, texture_instance_bytes, texture_instances};
+use brul_gpu::{ClipRange, TEXTURE_INSTANCE_SIZE, texture_instance_bytes, texture_instances};
 use brul_gui::{
-    Advance, ClipRect, Color, Dimension, Dirty, DrawCommand, ExternalTexture, Image, LayoutStyle,
-    Revision, Size, SnapshotContent, StyleSet, TextEngine, Texture, TextureSnapshot, Vector,
-    Widget, WidgetStyle, WidgetTree, draw_commands,
+    Advance, Color, Dimension, Dirty, DrawCommand, ExternalTexture, Image, LayoutStyle, Revision,
+    Size, SnapshotContent, StyleSet, TextEngine, Texture, TextureSnapshot, Vector, Widget,
+    WidgetStyle, WidgetTree, draw_commands,
 };
 
 fn layout(widget: Widget) -> (TextEngine, brul_gui::WidgetSnapshot) {
@@ -48,11 +48,7 @@ fn glyphs_become_mask_instances_tinted_with_the_text_color() {
         }));
     let (engine, snapshot) = layout(text);
 
-    let batches = texture_instances(
-        &draw(&snapshot, &Dirty::all()),
-        engine.atlas(),
-        &brul_gpu::ClipSet::default(),
-    );
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &[]);
 
     assert!(!batches.glyphs.is_empty());
     assert!(batches.images.is_empty());
@@ -66,17 +62,19 @@ fn glyphs_become_mask_instances_tinted_with_the_text_color() {
 }
 
 #[test]
-fn a_clip_range_reaches_the_texture_instances() {
+fn an_absolute_clip_range_reaches_the_texture_instances() {
     let text = Widget::text("A").with_layout(fixed(32, 16));
-    let (engine, mut snapshot) = layout(text);
-    snapshot.nodes[0].clips = vec![ClipRect::new(1, 2, 30, 40, 5)];
-    let clips = brul_gpu::clip_set(&snapshot, &Dirty::all());
+    let (engine, snapshot) = layout(text);
+    let ranges = [ClipRange {
+        offset: 4,
+        count: 1,
+    }];
 
-    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &clips);
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &ranges);
 
     assert!(!batches.glyphs.is_empty());
     for instance in &batches.glyphs {
-        assert_eq!(instance.params[2], 0.0);
+        assert_eq!(instance.params[2], 4.0);
         assert_eq!(instance.params[3], 1.0);
     }
 }
@@ -93,11 +91,7 @@ fn a_tinted_image_is_one_color_instance_with_full_uv() {
         }));
     let (engine, snapshot) = layout(image);
 
-    let batches = texture_instances(
-        &draw(&snapshot, &Dirty::all()),
-        engine.atlas(),
-        &brul_gpu::ClipSet::default(),
-    );
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &[]);
 
     assert!(batches.glyphs.is_empty());
     assert_eq!(batches.images.len(), 1);
@@ -124,11 +118,7 @@ fn a_texture_tint_is_combined_with_the_style_tint() {
         }));
     let (engine, snapshot) = layout(image);
 
-    let batches = texture_instances(
-        &draw(&snapshot, &Dirty::all()),
-        engine.atlas(),
-        &brul_gpu::ClipSet::default(),
-    );
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &[]);
 
     assert_eq!(
         batches.images[0].instances[0].tint,
@@ -150,11 +140,7 @@ fn an_svg_is_rasterized_on_cpu_and_kept_untinted() {
         }));
     let (engine, snapshot) = layout(image);
 
-    let batches = texture_instances(
-        &draw(&snapshot, &Dirty::all()),
-        engine.atlas(),
-        &brul_gpu::ClipSet::default(),
-    );
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &[]);
 
     assert_eq!(batches.images.len(), 1);
     assert_eq!(batches.images[0].texture.width(), 24);
@@ -175,11 +161,7 @@ fn images_sharing_a_texture_share_one_batch() {
     ]);
     let (engine, snapshot) = layout(column);
 
-    let batches = texture_instances(
-        &draw(&snapshot, &Dirty::all()),
-        engine.atlas(),
-        &brul_gpu::ClipSet::default(),
-    );
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &[]);
 
     assert_eq!(batches.images.len(), 1);
     assert_eq!(batches.images[0].instances.len(), 2);
@@ -195,11 +177,7 @@ fn zero_opacity_and_zero_sized_nodes_produce_no_instances() {
         }));
     let (engine, snapshot) = layout(hidden);
 
-    let batches = texture_instances(
-        &draw(&snapshot, &Dirty::all()),
-        engine.atlas(),
-        &brul_gpu::ClipSet::default(),
-    );
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &[]);
 
     assert!(batches.glyphs.is_empty());
     assert!(batches.images.is_empty());
@@ -216,7 +194,7 @@ fn a_dirty_filter_builds_only_changed_glyphs() {
         .find(|node| matches!(node.content, SnapshotContent::Text { .. }))
         .expect("text")
         .id;
-    let clips = brul_gpu::ClipSet::default();
+    let ranges = [];
     let none = Dirty {
         full: false,
         ids: Vec::new(),
@@ -226,8 +204,8 @@ fn a_dirty_filter_builds_only_changed_glyphs() {
         ids: vec![text_id],
     };
 
-    let none_batches = texture_instances(&draw(&snapshot, &none), engine.atlas(), &clips);
-    let text_batches = texture_instances(&draw(&snapshot, &only_text), engine.atlas(), &clips);
+    let none_batches = texture_instances(&draw(&snapshot, &none), engine.atlas(), &ranges);
+    let text_batches = texture_instances(&draw(&snapshot, &only_text), engine.atlas(), &ranges);
 
     assert!(none_batches.glyphs.is_empty());
     assert!(!text_batches.glyphs.is_empty());
@@ -241,11 +219,7 @@ fn instance_bytes_have_one_entry_per_instance() {
     let texture = Texture::from_rgba(1, 1, &[255; 4]).expect("texture");
     let image = Widget::image(texture).with_layout(fixed(8, 8));
     let (engine, snapshot) = layout(image);
-    let batches = texture_instances(
-        &draw(&snapshot, &Dirty::all()),
-        engine.atlas(),
-        &brul_gpu::ClipSet::default(),
-    );
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &[]);
 
     let bytes = texture_instance_bytes(&batches.images[0].instances);
     assert_eq!(bytes.len() as u64, TEXTURE_INSTANCE_SIZE);
@@ -288,11 +262,7 @@ fn an_external_rgba_frame_keeps_the_sample_mode() {
     let image = Widget::image(texture).with_layout(fixed(16, 16));
     let (engine, snapshot) = layout(image);
 
-    let batches = texture_instances(
-        &draw(&snapshot, &Dirty::all()),
-        engine.atlas(),
-        &brul_gpu::ClipSet::default(),
-    );
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &[]);
 
     assert_eq!(batches.images[0].instances[0].params[0], 1.0);
 }
@@ -303,11 +273,7 @@ fn an_external_yuv_frame_uses_the_conversion_mode() {
     let image = Widget::image(texture).with_layout(fixed(16, 16));
     let (engine, snapshot) = layout(image);
 
-    let batches = texture_instances(
-        &draw(&snapshot, &Dirty::all()),
-        engine.atlas(),
-        &brul_gpu::ClipSet::default(),
-    );
+    let batches = texture_instances(&draw(&snapshot, &Dirty::all()), engine.atlas(), &[]);
 
     assert_eq!(batches.images[0].instances[0].params[0], 2.0);
 }

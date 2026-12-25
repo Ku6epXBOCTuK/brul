@@ -153,11 +153,12 @@ where
             let mut tree = self.tree.borrow_mut();
             let snapshot = tree.snapshot()?;
             self.platform.sync(snapshot, surface.scale_factor())?;
-            let paint = if dirty.is_empty() {
-                Dirty::all()
-            } else {
-                dirty
-            };
+            let full = rebuild
+                || !self.presented
+                || animated
+                || crate::perf::measuring()
+                || capture_pending;
+            let paint = if full { Dirty::all() } else { dirty };
             let context = FrameContext {
                 clock,
                 effects: &effects,

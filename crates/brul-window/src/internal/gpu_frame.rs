@@ -79,6 +79,7 @@ impl FrameCache {
         ids.sort_by_key(|id| snapshot.index.get(id).copied().unwrap_or(usize::MAX));
         ids.dedup();
 
+        let mut ranges = vec![ClipRange::default(); snapshot.nodes.len()];
         for id in ids {
             let Some(&index) = snapshot.index.get(&id) else {
                 continue;
@@ -89,28 +90,21 @@ impl FrameCache {
             };
             let mut commands = Vec::new();
             brul_gui::draw_commands(snapshot, &one, engine, scale, &mut commands);
-            let set = brul_gpu::clip_set(snapshot, &one);
-            let mut shapes = brul_gpu::shape_instances(&commands, &set);
-            let mut decor = brul_gpu::decoration_instances(&commands, &set);
-            let mut textures = brul_gpu::texture_instances(&commands, engine.atlas(), &set);
             let current = self.nodes.get(&id).copied().unwrap_or_default();
-            let range = ClipRange {
-                offset: (self.buffers[CLIP].len() / CLIP_INSTANCE_SIZE as usize) as u32,
-                count: set.ranges[index].count,
+            let clips = brul_gpu::clip_instances(&snapshot.nodes[index].clips);
+            let clip_slot = self.write(
+                CLIP,
+                current.slots[CLIP],
+                &brul_gpu::clip_bytes(&clips),
+                &mut uploads,
+            );
+            ranges[index] = ClipRange {
+                offset: (clip_slot.start / CLIP_INSTANCE_SIZE as usize) as u32,
+                count: clips.len() as u32,
             };
-            for shape in shapes.iter_mut().chain(decor.iter_mut()) {
-                shape.padding[1] = range.offset as f32;
-                shape.padding[2] = range.count as f32;
-            }
-            for instance in textures.glyphs.iter_mut().chain(
-                textures
-                    .images
-                    .iter_mut()
-                    .flat_map(|batch| batch.instances.iter_mut()),
-            ) {
-                instance.params[2] = range.offset as f32;
-                instance.params[3] = range.count as f32;
-            }
+            let shapes = brul_gpu::shape_instances(&commands, &ranges);
+            let decor = brul_gpu::decoration_instances(&commands, &ranges);
+            let textures = brul_gpu::texture_instances(&commands, engine.atlas(), &ranges);
             let image = textures.images.into_iter().next().map(|batch| {
                 (
                     brul_gpu::texture_instance_bytes(&batch.instances),
@@ -119,15 +113,15 @@ impl FrameCache {
             });
             let image_bytes = image.as_ref().map_or_else(Vec::new, |part| part.0.clone());
             let parts = [
-                brul_gpu::clip_bytes(&set.clips),
-                brul_gpu::instance_bytes(&shapes),
-                brul_gpu::instance_bytes(&decor),
-                brul_gpu::texture_instance_bytes(&textures.glyphs),
-                image_bytes,
+                (SHAPE, brul_gpu::instance_bytes(&shapes)),
+                (DECOR, brul_gpu::instance_bytes(&decor)),
+                (GLYPH, brul_gpu::texture_instance_bytes(&textures.glyphs)),
+                (IMAGE, image_bytes),
             ];
             let mut next = current;
-            for (buffer, bytes) in parts.iter().enumerate() {
-                let slot = self.write(buffer, current.slots[buffer], bytes, &mut uploads);
+            next.slots[CLIP] = clip_slot;
+            for (buffer, bytes) in parts {
+                let slot = self.write(buffer, current.slots[buffer], &bytes, &mut uploads);
                 next.slots[buffer] = slot;
             }
             if let Some((_, texture)) = image {
@@ -234,7 +228,7 @@ mod tests {
     use super::*;
     use brul_gui::{
         ClipRect, Color, Dimension, LayoutStyle, Paint, Shadow, Size, StyleSet, StyleState,
-        TextEngine, Widget, WidgetStyle, WidgetStylePatch, WidgetTree,
+        TextEngine, Widget, WidgetSnapshot, WidgetStyle, WidgetStylePatch, WidgetTree,
     };
 
     fn snapshot() -> WidgetSnapshot {
@@ -276,21 +270,7 @@ mod tests {
 
         cache.update(&snapshot, &mut engine, &Dirty::all(), 1.0);
 
-        let id = snapshot.nodes[1].id;
-        let one = Dirty {
-            full: false,
-            ids: vec![id],
-        };
-        let clips = brul_gpu::clip_set(&snapshot, &one);
-        let mut engine = TextEngine::new();
-        let mut commands = Vec::new();
-        brul_gui::draw_commands(&snapshot, &one, &mut engine, 1.0, &mut commands);
-        let shapes = brul_gpu::shape_instances(&commands, &clips);
-        let slot = cache.nodes[&id].slots[SHAPE];
-        let bytes = &cache.buffer(SHAPE)[slot.start..slot.start + INSTANCE_SIZE as usize];
-        assert_eq!(bytes, brul_gpu::instance_bytes(&shapes[..1]));
-        let clip_slot = cache.nodes[&id].slots[CLIP];
-        assert_eq!(clip_slot.start, 0);
+        assert_clip_ranges(&cache, &snapshot, &mut engine);
     }
 
     #[test]
@@ -453,5 +433,142 @@ mod tests {
             && upload.offset == changed
             && !upload.bytes.is_empty()));
         assert!(uploads.iter().all(|upload| upload.buffer != CLIP));
+    }
+
+    fn assert_clip_ranges(cache: &FrameCache, snapshot: &WidgetSnapshot, engine: &mut TextEngine) {
+        let mut ranges = vec![ClipRange::default(); snapshot.nodes.len()];
+        for (index, node) in snapshot.nodes.iter().enumerate() {
+            let clips = brul_gpu::clip_instances(&node.clips);
+            let expected_clips = brul_gpu::clip_bytes(&clips);
+            let clip_slot = cache.nodes[&node.id].slots[CLIP];
+            assert_eq!(
+                &cache.buffer(CLIP)[clip_slot.start..clip_slot.start + expected_clips.len()],
+                expected_clips.as_slice()
+            );
+            ranges[index] = ClipRange {
+                offset: (clip_slot.start / CLIP_INSTANCE_SIZE as usize) as u32,
+                count: clips.len() as u32,
+            };
+            let one = Dirty {
+                full: false,
+                ids: vec![node.id],
+            };
+            let mut commands = Vec::new();
+            brul_gui::draw_commands(snapshot, &one, engine, 1.0, &mut commands);
+            let shapes = brul_gpu::shape_instances(&commands, &ranges);
+            let decor = brul_gpu::decoration_instances(&commands, &ranges);
+            let textures = brul_gpu::texture_instances(&commands, engine.atlas(), &ranges);
+            let parts = [
+                (SHAPE, brul_gpu::instance_bytes(&shapes)),
+                (DECOR, brul_gpu::instance_bytes(&decor)),
+                (GLYPH, brul_gpu::texture_instance_bytes(&textures.glyphs)),
+            ];
+            for (buffer, expected) in parts {
+                let slot = cache.nodes[&node.id].slots[buffer];
+                assert_eq!(
+                    &cache.buffer(buffer)[slot.start..slot.start + expected.len()],
+                    expected.as_slice(),
+                    "node {:?} buffer {buffer} clip offset {}",
+                    node.id,
+                    ranges[index].offset
+                );
+            }
+        }
+    }
+
+    fn slots_bytes(cache: &FrameCache, id: WidgetId) -> Vec<Vec<u8>> {
+        cache.nodes[&id]
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(buffer, slot)| {
+                let end = slot.start + slot.cap * SIZES[buffer] as usize;
+                cache.buffer(buffer)[slot.start..end].to_vec()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_incremental_frame_keeps_clip_ranges_in_reused_slots() {
+        let mut before = snapshot();
+        before.nodes[0].clips = vec![ClipRect::new(0, 0, 10, 10, 0)];
+        before.nodes[1].clips = vec![ClipRect::new(1, 2, 3, 4, 0)];
+        let mut after = before.clone();
+        after.nodes[1].style.background = Paint::Color(Color::rgb(0, 0, 255));
+        after.nodes[1].clips = vec![ClipRect::new(2, 3, 4, 5, 0)];
+        let mut engine = TextEngine::new();
+        let mut cache = FrameCache::default();
+
+        cache.update(&before, &mut engine, &Dirty::all(), 1.0);
+        let clip_start = cache.nodes[&after.nodes[1].id].slots[CLIP].start;
+        assert!(clip_start > 0);
+
+        cache.update(
+            &after,
+            &mut engine,
+            &Dirty {
+                full: false,
+                ids: vec![after.nodes[1].id],
+            },
+            1.0,
+        );
+
+        assert_eq!(
+            cache.nodes[&after.nodes[1].id].slots[CLIP].start,
+            clip_start
+        );
+        assert_clip_ranges(&cache, &after, &mut engine);
+    }
+
+    #[test]
+    fn a_full_update_over_an_existing_cache_keeps_clip_ranges() {
+        let mut before = snapshot();
+        before.nodes[0].clips = vec![ClipRect::new(0, 0, 10, 10, 0)];
+        before.nodes[1].clips = vec![ClipRect::new(1, 2, 3, 4, 0)];
+        let mut after = before.clone();
+        after.nodes[1].style.background = Paint::Color(Color::rgb(0, 0, 255));
+        let mut engine = TextEngine::new();
+        let mut cache = FrameCache::default();
+        cache.update(&before, &mut engine, &Dirty::all(), 1.0);
+
+        cache.update(&after, &mut engine, &Dirty::all(), 1.0);
+
+        assert_clip_ranges(&cache, &after, &mut engine);
+    }
+
+    #[test]
+    fn an_incremental_frame_matches_a_fresh_full_frame() {
+        let mut before = snapshot();
+        before.nodes[0].clips = vec![ClipRect::new(0, 0, 10, 10, 0)];
+        before.nodes[1].clips = vec![ClipRect::new(1, 2, 3, 4, 0)];
+        let mut after = before.clone();
+        after.nodes[1].style.background = Paint::Color(Color::rgb(0, 0, 255));
+        after.nodes[1].style.shadow = Shadow {
+            color: Color::rgba(0, 0, 0, 128),
+            blur: 1,
+            ..Shadow::default()
+        };
+        let mut engine = TextEngine::new();
+        let mut incremental = FrameCache::default();
+        incremental.update(&before, &mut engine, &Dirty::all(), 1.0);
+        incremental.update(
+            &after,
+            &mut engine,
+            &Dirty {
+                full: false,
+                ids: vec![after.nodes[1].id],
+            },
+            1.0,
+        );
+        let mut full = FrameCache::default();
+        full.update(&after, &mut engine, &Dirty::all(), 1.0);
+
+        for node in &after.nodes {
+            assert_eq!(
+                slots_bytes(&incremental, node.id),
+                slots_bytes(&full, node.id)
+            );
+        }
+        assert_clip_ranges(&incremental, &after, &mut engine);
     }
 }

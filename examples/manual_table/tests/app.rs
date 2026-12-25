@@ -83,6 +83,11 @@ fn scenarios_project_observable_state() {
 }
 
 #[test]
+fn incremental_captures_match_full_frame_fixtures() {
+    run::<Scene>(None).expect("headless fixture comparison");
+}
+
+#[test]
 fn capture_cli_matches_reference_dimensions() {
     let dir = std::env::temp_dir().join(format!("manual-table-cli-{}", std::process::id()));
     let output = Command::new(env!("CARGO_BIN_EXE_manual_table"))

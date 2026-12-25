@@ -1,8 +1,6 @@
 use std::rc::Rc;
 
-use brul_gui::{
-    Atlas, Color, Dirty, DrawCommand, Gradient, Paint, Texture, WidgetId, WidgetSnapshot,
-};
+use brul_gui::{Atlas, ClipRect, Color, DrawCommand, Gradient, Paint, Texture};
 
 pub mod effect;
 
@@ -79,37 +77,19 @@ pub struct ClipRange {
     pub count: u32,
 }
 
-#[derive(Debug, Default)]
-pub struct ClipSet {
-    pub clips: Vec<ClipInstance>,
-    pub ranges: Vec<ClipRange>,
-}
-
-pub fn clip_set(snapshot: &WidgetSnapshot, dirty: &Dirty) -> ClipSet {
-    let mut set = ClipSet {
-        ranges: vec![ClipRange::default(); snapshot.nodes.len()],
-        ..ClipSet::default()
-    };
-    for (index, node) in snapshot.nodes.iter().enumerate() {
-        if !node_is_dirty(dirty, node.id) {
-            continue;
-        }
-        let offset = set.clips.len() as u32;
-        for clip in &node.clips {
-            set.clips.push(ClipInstance {
-                bounds: [
-                    clip.x as f32,
-                    clip.y as f32,
-                    clip.width as f32,
-                    clip.height as f32,
-                ],
-                radius: [clip.radius as f32, 0.0, 0.0, 0.0],
-            });
-        }
-        let count = set.clips.len() as u32 - offset;
-        set.ranges[index] = ClipRange { offset, count };
-    }
-    set
+pub fn clip_instances(clips: &[ClipRect]) -> Vec<ClipInstance> {
+    clips
+        .iter()
+        .map(|clip| ClipInstance {
+            bounds: [
+                clip.x as f32,
+                clip.y as f32,
+                clip.width as f32,
+                clip.height as f32,
+            ],
+            radius: [clip.radius as f32, 0.0, 0.0, 0.0],
+        })
+        .collect()
 }
 
 pub fn clip_bytes(clips: &[ClipInstance]) -> Vec<u8> {
@@ -124,7 +104,7 @@ pub fn clip_bytes(clips: &[ClipInstance]) -> Vec<u8> {
     bytes
 }
 
-pub fn shape_instances(commands: &[DrawCommand], clips: &ClipSet) -> Vec<ShapeInstance> {
+pub fn shape_instances(commands: &[DrawCommand], ranges: &[ClipRange]) -> Vec<ShapeInstance> {
     let mut shapes = Vec::new();
     for command in commands {
         let DrawCommand::Shape(shape) = command else {
@@ -137,7 +117,7 @@ pub fn shape_instances(commands: &[DrawCommand], clips: &ClipSet) -> Vec<ShapeIn
             rect.width as f32,
             rect.height as f32,
         ];
-        let clip = clip_range(clips, shape.node);
+        let clip = clip_at(ranges, shape.node);
         if let Some(shadow) = shape.shadow {
             shapes.push(ShapeInstance {
                 bounds,
@@ -195,7 +175,7 @@ pub fn shape_instances(commands: &[DrawCommand], clips: &ClipSet) -> Vec<ShapeIn
 pub fn texture_instances(
     commands: &[DrawCommand],
     atlas: &Atlas,
-    clips: &ClipSet,
+    ranges: &[ClipRange],
 ) -> TextureBatches {
     let mut glyphs = Vec::new();
     let mut images: Vec<TextureBatch> = Vec::new();
@@ -207,7 +187,7 @@ pub fn texture_instances(
                     Some(color) => (rgba(color), 0.0),
                     None => ([1.0; 4], 1.0),
                 };
-                let clip = clip_range(clips, glyph.node);
+                let clip = clip_at(ranges, glyph.node);
                 glyphs.push(TextureInstance {
                     bounds: [
                         glyph.x as f32,
@@ -226,7 +206,7 @@ pub fn texture_instances(
                 });
             }
             DrawCommand::Image(image) => {
-                let clip = clip_range(clips, image.node);
+                let clip = clip_at(ranges, image.node);
                 let batch = match images
                     .iter_mut()
                     .find(|batch| Rc::ptr_eq(&batch.texture, &image.texture))
@@ -254,7 +234,7 @@ pub fn texture_instances(
     TextureBatches { glyphs, images }
 }
 
-pub fn decoration_instances(commands: &[DrawCommand], clips: &ClipSet) -> Vec<ShapeInstance> {
+pub fn decoration_instances(commands: &[DrawCommand], ranges: &[ClipRange]) -> Vec<ShapeInstance> {
     let mut shapes = Vec::new();
     for command in commands {
         let DrawCommand::Rect(decoration) = command else {
@@ -265,7 +245,7 @@ pub fn decoration_instances(commands: &[DrawCommand], clips: &ClipSet) -> Vec<Sh
             decoration.rect,
             decoration.color,
             decoration.opacity,
-            clip_range(clips, decoration.node),
+            clip_at(ranges, decoration.node),
         );
     }
     shapes
@@ -339,12 +319,8 @@ pub fn texture_instance_bytes(instances: &[TextureInstance]) -> Vec<u8> {
     bytes
 }
 
-fn clip_range(clips: &ClipSet, index: usize) -> ClipRange {
-    clips.ranges.get(index).copied().unwrap_or_default()
-}
-
-fn node_is_dirty(dirty: &Dirty, id: WidgetId) -> bool {
-    dirty.full || dirty.ids.contains(&id)
+fn clip_at(ranges: &[ClipRange], index: usize) -> ClipRange {
+    ranges.get(index).copied().unwrap_or_default()
 }
 
 fn rgba(color: Color) -> [f32; 4] {
