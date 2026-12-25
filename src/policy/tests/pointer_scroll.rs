@@ -112,6 +112,47 @@ pub(super) fn pointer_cancel_clears_pressed_without_clicking() {
 }
 
 #[test]
+pub(super) fn scroll_refreshes_hover_through_the_pointer_policy() {
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let first = Widget::text("one").with_layout(fixed(80, 80));
+    let first_id = first.id();
+    let second = Widget::text("two").with_layout(fixed(80, 80));
+    let second_id = second.id();
+    let list = Widget::column(vec![first, second])
+        .with_layout(fixed(80, 80))
+        .with_styles(StyleSet::new(WidgetStyle {
+            clip: true,
+            scroll: true,
+            ..WidgetStyle::default()
+        }));
+    let list_id = list.id();
+    let root = Widget::column(vec![list]).with_layout(fixed(80, 100));
+    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
+    let mut ui = assemble_laid_out(
+        root,
+        vec![pointer(&component)],
+        Size {
+            width: 80,
+            height: 100,
+        },
+    );
+
+    let events = ui
+        .tree
+        .borrow_mut()
+        .pointer_raw_moved(10, 10)
+        .expect("move");
+    ui.dispatch(&events).expect("dispatch move");
+    assert!(ui.tree.borrow().hovered(first_id));
+
+    assert!(ui.tree.borrow_mut().scroll_by(list_id, 80));
+    ui.settle().expect("settle");
+    assert!(!ui.tree.borrow().hovered(first_id));
+    assert!(ui.tree.borrow().hovered(second_id));
+}
+
+#[test]
 pub(super) fn pointer_enter_and_leave_update_hover() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();

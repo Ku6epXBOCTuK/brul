@@ -440,3 +440,47 @@ fn set_image_replaces_the_texture_and_relayouts() {
 
     assert_eq!((node.width, node.height), (2, 3));
 }
+
+#[test]
+fn scroll_refreshes_hover_to_the_widget_under_the_pointer() {
+    let first = Widget::column(Vec::new()).with_layout(fixed(20, 20));
+    let first_id = first.id();
+    let second = Widget::column(Vec::new()).with_layout(fixed(20, 20));
+    let second_id = second.id();
+    let list = Widget::column(vec![first, second])
+        .with_layout(fixed(20, 20))
+        .with_styles(StyleSet::new(WidgetStyle {
+            clip: true,
+            scroll: true,
+            ..WidgetStyle::default()
+        }));
+    let list_id = list.id();
+    let root = Widget::column(vec![list]).with_layout(fixed(20, 20));
+    let mut tree = WidgetTree::new(root);
+    let mut engine = TextEngine::new();
+
+    tree.layout(
+        &mut engine,
+        Size {
+            width: 20,
+            height: 20,
+        },
+        1.0,
+    )
+    .expect("layout");
+
+    let moved = tree.pointer_raw_moved(10, 10).expect("move");
+    assert!(moved.contains(&DispatchEvent::raw(first_id, RawEvent::pointer_enter())));
+    assert!(tree.scroll_by(list_id, 20));
+    assert_eq!(tree.hit(10, 10).expect("hit"), Some(second_id));
+
+    let refreshed = tree.refresh_hover();
+    assert!(refreshed.contains(&DispatchEvent::raw(first_id, RawEvent::pointer_leave())));
+    assert!(refreshed.contains(&DispatchEvent::raw(second_id, RawEvent::pointer_enter())));
+    assert!(tree.refresh_hover().is_empty());
+    assert!(tree.pointer_raw_moved(10, 10).expect("move").is_empty());
+
+    let left = tree.pointer_raw_leave();
+    assert!(left.contains(&DispatchEvent::raw(second_id, RawEvent::pointer_leave())));
+    assert!(tree.refresh_hover().is_empty());
+}

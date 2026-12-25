@@ -29,6 +29,8 @@ impl WidgetTree {
             last_patch: None,
             texts: HashMap::new(),
             hovered: Vec::new(),
+            pointer: None,
+            hover_dirty: false,
             pressed: Vec::new(),
             hit_scratch: HitScratch::default(),
             focused: None,

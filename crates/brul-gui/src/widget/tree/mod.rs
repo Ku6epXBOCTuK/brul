@@ -113,6 +113,8 @@ pub struct WidgetTree {
     last_patch: Option<Dirty>,
     texts: HashMap<WidgetId, ShapedText>,
     hovered: Vec<Slot>,
+    pointer: Option<(i32, i32)>,
+    hover_dirty: bool,
     pressed: Vec<Slot>,
     hit_scratch: HitScratch,
     focused: Option<WidgetId>,
@@ -480,6 +482,7 @@ impl WidgetTree {
     fn invalidate_snapshot(&mut self) {
         self.scene = None;
         self.rebuild = true;
+        self.hover_dirty = true;
         self.geometry_dirty.clear();
         self.visual_dirty.clear();
         self.pending = Dirty::all();
@@ -488,6 +491,7 @@ impl WidgetTree {
     }
 
     fn mark_geometry(&mut self, shifted: &[Slot]) {
+        self.hover_dirty = true;
         if self.rebuild {
             return;
         }

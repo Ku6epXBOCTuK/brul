@@ -46,7 +46,40 @@ impl WidgetTree {
 
     pub fn pointer_raw_moved(&mut self, x: i32, y: i32) -> Result<Vec<DispatchEvent>, WidgetError> {
         self.hit_path(x, y)?;
+        self.pointer = Some((x, y));
+        self.hover_dirty = false;
         self.collect_active_path();
+        let mut events = self.hover_diff();
+
+        if !self.pressed.is_empty() {
+            let modifiers = self.modifiers;
+            for &slot in self.pressed.iter().rev() {
+                let id = self.nodes[slot.index()].id;
+                events.push(DispatchEvent::raw(
+                    id,
+                    RawEvent::pointer_move(x, y, modifiers),
+                ));
+            }
+        }
+        Ok(events)
+    }
+
+    pub fn refresh_hover(&mut self) -> Vec<DispatchEvent> {
+        if !self.hover_dirty {
+            return Vec::new();
+        }
+        self.hover_dirty = false;
+        let Some((x, y)) = self.pointer else {
+            return Vec::new();
+        };
+        if self.hit_path(x, y).is_err() {
+            return Vec::new();
+        }
+        self.collect_active_path();
+        self.hover_diff()
+    }
+
+    fn hover_diff(&mut self) -> Vec<DispatchEvent> {
         let old = std::mem::take(&mut self.hovered);
         let new = std::mem::take(&mut self.hit_scratch.active);
         let common = common_prefix(&old, &new);
@@ -66,18 +99,7 @@ impl WidgetTree {
         }
         self.hovered = new;
         self.hit_scratch.active = old;
-
-        if !self.pressed.is_empty() {
-            let modifiers = self.modifiers;
-            for &slot in self.pressed.iter().rev() {
-                let id = self.nodes[slot.index()].id;
-                events.push(DispatchEvent::raw(
-                    id,
-                    RawEvent::pointer_move(x, y, modifiers),
-                ));
-            }
-        }
-        Ok(events)
+        events
     }
 
     pub fn pointer_raw_down(&mut self, x: i32, y: i32) -> Result<Vec<DispatchEvent>, WidgetError> {
@@ -130,6 +152,8 @@ impl WidgetTree {
     }
 
     pub fn pointer_raw_leave(&mut self) -> Vec<DispatchEvent> {
+        self.pointer = None;
+        self.hover_dirty = false;
         let hovered = std::mem::take(&mut self.hovered);
         let pressed = std::mem::take(&mut self.pressed);
         let mut events = Vec::with_capacity(hovered.len() + pressed.len());
@@ -152,16 +176,22 @@ impl WidgetTree {
         id: WidgetId,
         update: impl FnOnce(&mut WidgetState),
     ) -> bool {
-        let changed = {
+        let (changed, hit_changed) = {
             let Some(state) = self.node_mut(id).map(|node| &mut node.state) else {
                 return false;
             };
             let before = *state;
             update(state);
-            *state != before
+            (
+                *state != before,
+                state.disabled != before.disabled || state.visible != before.visible,
+            )
         };
         if !changed {
             return false;
+        }
+        if hit_changed {
+            self.hover_dirty = true;
         }
         if let Some(&slot) = self.index.get(&id) {
             self.retarget(slot);

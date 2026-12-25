@@ -42,9 +42,7 @@ pub struct TableApp {
     cell_editor: Option<(RowId, Column, Editor)>,
     focus: Focus,
     last_editor: TextKind,
-    hover: Option<Control>,
     pressed: Option<Button>,
-    pointer: Option<(i32, i32)>,
     title_painter: Option<PainterSlot>,
     note_painter: Option<PainterSlot>,
     cell_painters: Vec<Option<PainterSlot>>,
@@ -62,11 +60,17 @@ pub fn attach(context: &CapabilityContext) -> Result<(), ViewError> {
 }
 
 pub fn raw_event(context: &CapabilityContext, event: &RawUiEvent) -> HookResult {
-    let wheel = matches!(event.event, RawEvent::Wheel { .. });
+    let forward = matches!(
+        event.event,
+        RawEvent::PointerEnter {}
+            | RawEvent::PointerLeave {}
+            | RawEvent::PointerMove { .. }
+            | RawEvent::Wheel { .. }
+    );
     if let Some(state) = context.get_state::<TableApp>() {
         state.borrow_mut().handle(context, event);
     }
-    Ok(if wheel {
+    Ok(if forward {
         Dispatch::CONTINUE
     } else {
         Dispatch::stop()
@@ -95,9 +99,7 @@ impl TableApp {
             cell_editor: None,
             focus: Focus::Note,
             last_editor: TextKind::Note,
-            hover: None,
             pressed: None,
-            pointer: None,
             title_painter: None,
             note_painter: None,
             cell_painters: (0..SLOTS * Column::ALL.len()).map(|_| None).collect(),
@@ -420,30 +422,8 @@ impl TableApp {
     fn handle(&mut self, context: &CapabilityContext, event: &RawUiEvent) {
         let scroll = Self::body_scroll(context);
         match &event.event {
-            RawEvent::PointerMove { x, y, .. } => {
-                self.pointer = Some((*x, *y));
-                self.hover = self.hovered_control(scroll, *x, *y);
-                self.pressed = self.hover.and_then(|control| match control {
-                    Control::Button(button) => Some(button),
-                    _ => None,
-                });
-            }
-            RawEvent::PointerEnter {} => {
-                let control = match event.target {
-                    brul::gui::EventTarget::Widget(id) => control_of(id),
-                    _ => Control::None,
-                };
-                self.hover = match control {
-                    Control::Button(button) if !self.button_enabled(button) => None,
-                    Control::None => self.hover,
-                    other => Some(other),
-                };
-                self.pointer = self.control_point(scroll, self.hover);
-            }
             RawEvent::Press { x, y, .. } => {
-                self.pointer = Some((*x, *y));
-                let control = self.hovered_control(scroll, *x, *y);
-                self.hover = control;
+                let control = self.control_at(scroll, *x, *y);
                 self.pressed = match control {
                     Some(Control::Button(button)) if self.button_enabled(button) => Some(button),
                     _ => None,
@@ -467,35 +447,28 @@ impl TableApp {
                         self.commit_editor();
                         self.model.sort_by(column);
                     }
-                    Some(Control::Cell { slot, column }) => {
-                        if let Some(row) = self.model.row_at_view(Self::first_row(scroll) + slot) {
-                            let editing = self
-                                .cell_editor
-                                .as_ref()
-                                .is_some_and(|(current, col, _)| *current == row && *col == column);
-                            if editing {
-                                if column.editable() {
-                                    self.last_editor = TextKind::Cell(row, column);
-                                    self.pointer_caret(
-                                        context,
-                                        cell_id(slot, column.index()),
-                                        *x,
-                                        *y,
-                                    );
-                                }
-                            } else {
-                                self.commit_editor();
-                                let was_focused = self.focus == Focus::Cell { row, column };
-                                self.set_focus(Focus::Cell { row, column });
-                                if was_focused && column.editable() {
-                                    self.start_editor(row, column);
-                                    self.pointer_caret(
-                                        context,
-                                        cell_id(slot, column.index()),
-                                        *x,
-                                        *y,
-                                    );
-                                }
+                    Some(Control::Cell { row, column }) => {
+                        let editing = self
+                            .cell_editor
+                            .as_ref()
+                            .is_some_and(|(current, col, _)| *current == row && *col == column);
+                        if editing {
+                            if column.editable()
+                                && let Some(slot) = self.cell_slot(row, scroll)
+                            {
+                                self.last_editor = TextKind::Cell(row, column);
+                                self.pointer_caret(context, cell_id(slot, column.index()), *x, *y);
+                            }
+                        } else {
+                            self.commit_editor();
+                            let was_focused = self.focus == Focus::Cell { row, column };
+                            self.set_focus(Focus::Cell { row, column });
+                            if was_focused
+                                && column.editable()
+                                && let Some(slot) = self.cell_slot(row, scroll)
+                            {
+                                self.start_editor(row, column);
+                                self.pointer_caret(context, cell_id(slot, column.index()), *x, *y);
                             }
                         }
                     }
@@ -505,8 +478,7 @@ impl TableApp {
                 }
             }
             RawEvent::Release { x, y, .. } => {
-                self.pointer = Some((*x, *y));
-                let released = self.hovered_control(scroll, *x, *y);
+                let released = self.control_at(scroll, *x, *y);
                 if let Some(button) = self.pressed.take()
                     && released == Some(Control::Button(button))
                 {
@@ -514,15 +486,10 @@ impl TableApp {
                 }
             }
             RawEvent::PointerLeave {} | RawEvent::PointerCancel {} => {
-                self.pointer = None;
-                self.hover = None;
                 self.pressed = None;
             }
             RawEvent::Wheel { .. } => {
                 self.commit_editor();
-                self.hover = self
-                    .pointer
-                    .and_then(|(x, y)| self.hovered_control(scroll, x, y));
             }
             RawEvent::Key { key, modifiers } => self.handle_key(context, key, *modifiers),
             RawEvent::Ime { kind } => {
@@ -531,38 +498,12 @@ impl TableApp {
             RawEvent::Paste { text } => {
                 let _ = self.handle_editor_event(context, &RawEvent::paste(text.clone()));
             }
-            _ => {}
+            _ => return,
         }
         let _ = self.project(context);
     }
 
-    fn control_point(&self, scroll: i32, control: Option<Control>) -> Option<(i32, i32)> {
-        match control? {
-            Control::Title => Some((12 + TITLE_WIDTH as i32 / 2, 12 + TOP_HEIGHT as i32 / 2)),
-            Control::Note => Some((
-                12 + USABLE_WIDTH as i32 / 2,
-                NOTE_Y + NOTE_HEIGHT as i32 / 2,
-            )),
-            Control::Button(button) => {
-                let (x, y, w, h) = button_rect(button);
-                Some((x + w as i32 / 2, y + h as i32 / 2))
-            }
-            Control::Header(column) => Some((
-                COLUMN_X[column.index()] + COLUMN_WIDTHS[column.index()] as i32 / 2,
-                HEADER_Y + HEADER_HEIGHT as i32 / 2,
-            )),
-            Control::Cell { slot, column } => {
-                let top = BODY_Y - scroll.rem_euclid(ROW_HEIGHT as i32);
-                Some((
-                    COLUMN_X[column.index()] + COLUMN_WIDTHS[column.index()] as i32 / 2,
-                    top + slot as i32 * ROW_HEIGHT as i32 + ROW_HEIGHT as i32 / 2,
-                ))
-            }
-            _ => None,
-        }
-    }
-
-    fn hovered_control(&self, scroll: i32, x: i32, y: i32) -> Option<Control> {
+    fn control_at(&self, scroll: i32, x: i32, y: i32) -> Option<Control> {
         for button in Button::ALL {
             if !self.button_enabled(button) {
                 continue;
@@ -591,8 +532,11 @@ impl TableApp {
             let top = BODY_Y - scroll.rem_euclid(ROW_HEIGHT as i32);
             let slot = (y - top) / ROW_HEIGHT as i32;
             if (0..SLOTS as i32).contains(&slot) {
+                let row = self
+                    .model
+                    .row_at_view(Self::first_row(scroll) + slot as usize)?;
                 return Some(Control::Cell {
-                    slot: slot as usize,
+                    row,
                     column: column_at(x),
                 });
             }
@@ -834,25 +778,6 @@ impl TableApp {
             if let Some(element) = context.element_for(button_id(button.index())) {
                 element.set_disabled(!self.button_enabled(button));
                 element.set_pressed(self.pressed == Some(button));
-                element.set_hovered(self.hover == Some(Control::Button(button)));
-            }
-        }
-        if let Some(element) = context.element_for(ID_TITLE) {
-            element.set_hovered(self.hover == Some(Control::Title));
-        }
-        if let Some(element) = context.element_for(ID_NOTE) {
-            element.set_hovered(self.hover == Some(Control::Note));
-        }
-        for slot in 0..SLOTS {
-            for column in Column::ALL {
-                if let Some(element) = context.element_for(cell_id(slot, column.index())) {
-                    element.set_hovered(self.hover == Some(Control::Cell { slot, column }));
-                }
-            }
-        }
-        for column in Column::ALL {
-            if let Some(element) = context.element_for(header_id(column.index())) {
-                element.set_hovered(self.hover == Some(Control::Header(column)));
             }
         }
 

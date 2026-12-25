@@ -5,8 +5,9 @@ use brul::gui::{
     StyleState, TextAlign, TextStyle, VerticalAlign, Widget, WidgetStyle, WidgetStylePatch,
 };
 use brul::policy::{
-    __BRUL_ATTACH_SCROLL, __brul_attach_scroll_apply, __brul_attach_scroll_cleanup,
-    __brul_attach_scroll_raw_event,
+    __BRUL_ATTACH_POINTER, __BRUL_ATTACH_SCROLL, __brul_attach_pointer_apply,
+    __brul_attach_pointer_cleanup, __brul_attach_pointer_raw_event, __brul_attach_scroll_apply,
+    __brul_attach_scroll_cleanup, __brul_attach_scroll_raw_event,
 };
 use brul::{
     Backend, Background, Built, Capability, ComponentHandle, Dispatch, Dyn, HookResult, Hooks,
@@ -268,6 +269,18 @@ pub fn view(
         cleanup: crate::app::cleanup,
         events: brul::EventSet::empty(),
         raw_events: RawEventSet::from_kinds(RawKind::ALL),
+    }))?;
+    build.capability(Capability::hooks(Hooks {
+        target: EventTarget::Window,
+        state: StateId::source("brul", "pointer"),
+        component: Rc::clone(component),
+        params: Vec::new(),
+        apply: __brul_attach_pointer_apply,
+        event: ignore_event,
+        raw_event: __brul_attach_pointer_raw_event,
+        cleanup: __brul_attach_pointer_cleanup,
+        events: __BRUL_ATTACH_POINTER.events,
+        raw_events: __BRUL_ATTACH_POINTER.raw_events,
     }))?;
 
     let buttons = Button::ALL.into_iter().map(button_widget).collect();

@@ -1,6 +1,6 @@
 use brul::gui::{Color, VerticalAlign, WidgetId};
 
-use crate::model::Column;
+use crate::model::{Column, RowId};
 
 pub const WIDTH: u32 = 1000;
 pub const HEIGHT: u32 = 700;
@@ -123,36 +123,8 @@ pub enum Control {
     Note,
     Button(Button),
     Header(Column),
-    Cell { slot: usize, column: Column },
-    Body,
+    Cell { row: RowId, column: Column },
     None,
-}
-
-pub fn control_of(id: WidgetId) -> Control {
-    let n = id.get();
-    if n == ID_TITLE.get() {
-        return Control::Title;
-    }
-    if n == ID_NOTE.get() {
-        return Control::Note;
-    }
-    if (ID_BUTTON_BASE..ID_BUTTON_BASE + 5).contains(&n) {
-        return Control::Button(Button::ALL[(n - ID_BUTTON_BASE) as usize]);
-    }
-    if (ID_HEADER_BASE..ID_HEADER_BASE + 4).contains(&n) {
-        return Control::Header(Column::ALL[(n - ID_HEADER_BASE) as usize]);
-    }
-    if n == ID_BODY.get() || (ID_SLOT_BASE..ID_SLOT_BASE + SLOTS as u32).contains(&n) {
-        return Control::Body;
-    }
-    if (ID_CELL_BASE..ID_CELL_BASE + (SLOTS * 4) as u32).contains(&n) {
-        let index = (n - ID_CELL_BASE) as usize;
-        return Control::Cell {
-            slot: index / 4,
-            column: Column::ALL[index % 4],
-        };
-    }
-    Control::None
 }
 
 pub fn button_rect(button: Button) -> (i32, i32, u32, u32) {

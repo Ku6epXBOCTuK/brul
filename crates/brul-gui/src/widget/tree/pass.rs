@@ -82,6 +82,7 @@ impl WidgetTree {
         self.stale.clear();
         self.scene = None;
         self.rebuild = true;
+        self.hover_dirty = true;
         self.layout_dirty = false;
         self.geometry_dirty.clear();
         self.visual_dirty.clear();

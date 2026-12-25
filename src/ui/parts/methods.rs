@@ -128,6 +128,7 @@ impl Ui {
                     Some(Rc::clone(&handled)),
                 );
                 let dispatch = invoke(&owner.hooks, &context, event)?;
+                self.drain_hover();
                 if dispatch.is_handled() {
                     handled.set(true);
                 }
@@ -138,6 +139,15 @@ impl Ui {
             }
         }
         Ok(result)
+    }
+
+    fn drain_hover(&self) {
+        for event in self.tree.borrow_mut().refresh_hover() {
+            match event {
+                DispatchEvent::Raw(raw) => self.queue.push(raw),
+                DispatchEvent::Semantic(semantic) => self.queue.push(semantic),
+            }
+        }
     }
 
     fn dispatch_event(&self, event: &UiEvent) -> Result<(), RunError> {
@@ -201,6 +211,8 @@ impl Ui {
 
     pub fn settle(&mut self) -> Result<(), RunError> {
         self.pump_events()?;
+        self.drain_hover();
+        self.pump_events()?;
         let requests = std::mem::take(&mut *self.requests.borrow_mut());
         if requests.is_empty() {
             return Ok(());
@@ -222,6 +234,8 @@ impl Ui {
         if changed {
             self.rebind(staged);
         }
+        self.drain_hover();
+        self.pump_events()?;
         Ok(())
     }
 }

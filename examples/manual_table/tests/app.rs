@@ -11,7 +11,7 @@ use brul_app_test::{DisplayCase, run};
 use brul_display_test::{Action, apply_action};
 use brul_window::NoopPlatformBackendFactory;
 use manual_table::capture::Scene;
-use manual_table::layout::{BODY_HEIGHT, BODY_Y, HEIGHT, ROW_HEIGHT, WIDTH, cell_id};
+use manual_table::layout::{BODY_HEIGHT, BODY_Y, HEIGHT, ROW_HEIGHT, SLOTS, WIDTH, cell_id};
 use manual_table::model::{Column, TableModel};
 
 const MAX_SCROLL: i64 = 100_000 * 34 - 424;
@@ -302,6 +302,84 @@ fn cell_navigation_scrolls_selected_cell_into_view() {
         0.0,
     );
     assert_eq!(focused, cell_id(0, Column::Title.index()));
+}
+
+fn assert_hover_matches_cursor(tree: &Rc<RefCell<WidgetTree>>, x: i32, y: i32) {
+    let tree = tree.borrow();
+    let hit = tree.hit(x, y).expect("hit");
+    assert!(hit.is_some(), "cursor outside the window");
+    for slot in 0..SLOTS {
+        for column in Column::ALL {
+            let id = cell_id(slot, column.index());
+            assert_eq!(
+                tree.hovered(id),
+                hit == Some(id),
+                "hover mismatch at {id:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn hover_follows_the_cursor_when_keyboard_navigation_scrolls() {
+    let (mut runtime, tree, mut headless) = setup();
+    let (x, y) = (40, BODY_Y + ROW_HEIGHT as i32 + ROW_HEIGHT as i32 / 2);
+    for action in [
+        Action::Hover(x, y),
+        Action::Press(x, y),
+        Action::Release(x, y),
+    ] {
+        step(&mut runtime, &tree, &mut headless, action);
+    }
+    assert_hover_matches_cursor(&tree, x, y);
+
+    for code in [
+        KeyCode::Named(NamedKey::End),
+        KeyCode::Named(NamedKey::PageUp),
+        KeyCode::Named(NamedKey::ArrowDown),
+        KeyCode::Named(NamedKey::Home),
+    ] {
+        step(
+            &mut runtime,
+            &tree,
+            &mut headless,
+            Action::Key(
+                KeyPress {
+                    code,
+                    physical: None,
+                },
+                KeyModifiers::default(),
+            ),
+        );
+        assert_hover_matches_cursor(&tree, x, y);
+    }
+}
+
+#[test]
+fn hover_clears_when_the_cursor_leaves_the_body_before_scrolling() {
+    let (mut runtime, tree, mut headless) = setup();
+    let (x, y) = (40, BODY_Y + ROW_HEIGHT as i32 / 2);
+    for action in [
+        Action::Hover(x, y),
+        Action::Press(x, y),
+        Action::Release(x, y),
+        Action::Hover(120, 80),
+        Action::Key(
+            KeyPress {
+                code: KeyCode::Named(NamedKey::End),
+                physical: None,
+            },
+            KeyModifiers::default(),
+        ),
+    ] {
+        step(&mut runtime, &tree, &mut headless, action);
+    }
+    let tree = tree.borrow();
+    for slot in 0..SLOTS {
+        for column in Column::ALL {
+            assert!(!tree.hovered(cell_id(slot, column.index())));
+        }
+    }
 }
 
 #[test]
