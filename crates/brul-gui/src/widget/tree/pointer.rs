@@ -171,11 +171,7 @@ impl WidgetTree {
     }
 
     pub fn mark_dirty(&mut self, id: WidgetId) {
-        if !self.full_dirty {
-            self.dirty.insert(id);
-        }
-        self.pending.push(id);
-        self.snapshot_stale = true;
+        self.mark_visual(id);
     }
 
     pub(super) fn clear_interaction(&mut self) {

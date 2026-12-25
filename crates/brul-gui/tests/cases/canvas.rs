@@ -70,7 +70,7 @@ fn tree(root: Widget) -> WidgetTree {
     tree
 }
 
-fn draw(snapshot: &brul_gui::WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> {
+fn draw(snapshot: &brul_gui::Scene, dirty: &Dirty) -> Vec<DrawCommand> {
     let mut engine = TextEngine::new();
     let mut commands = Vec::new();
     draw_commands(snapshot, dirty, &mut engine, 1.0, &mut commands);
@@ -89,7 +89,7 @@ fn painter_commands_get_node_index_and_opacity() {
 
     match commands.as_slice() {
         [DrawCommand::Rect(command)] => {
-            assert_eq!(command.node, 1);
+            assert_eq!(command.item, 1);
             assert_eq!(command.rect, [0, 0, 32, 24]);
             assert_eq!(command.color, Color::rgb(255, 0, 0));
             assert_eq!(command.opacity, 0.5);
@@ -124,11 +124,11 @@ fn canvas_clips_painter_output_to_content() {
 
     let snapshot = tree.snapshot().expect("snapshot");
     let node = snapshot
-        .nodes
+        .items
         .iter()
         .find(|node| node.id == id)
         .expect("canvas");
-    assert_eq!(node.clips.len(), 1);
+    assert_eq!(snapshot.clip_rects(node.clip).len(), 1);
     assert!(matches!(
         node.content,
         SnapshotContent::Canvas { painter: Some(_) }
@@ -146,7 +146,7 @@ fn painted_canvas_is_dirty_only_when_marked() {
     assert!(dirty.ids().contains(&id));
 
     let snapshot = tree.snapshot().expect("snapshot");
-    let commands = draw(snapshot, &Dirty::Empty);
+    let commands = draw(snapshot, &Dirty::default());
     assert!(commands.is_empty());
 
     let commands = draw(snapshot, &Dirty::from_ids(vec![id]));

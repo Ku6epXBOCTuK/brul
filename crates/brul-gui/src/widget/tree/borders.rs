@@ -1,4 +1,5 @@
 use crate::{BorderSegment, Color, Rect};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct BorderEdge {
@@ -25,19 +26,23 @@ struct Line {
 }
 
 fn claim(edges: &[BorderEdge], horizontal: bool) -> Vec<Line> {
-    let mut groups: Vec<(i32, Vec<BorderEdge>)> = Vec::new();
+    let mut groups: HashMap<i32, (usize, Vec<BorderEdge>)> = HashMap::new();
     for &edge in edges.iter().filter(|edge| edge.horizontal == horizontal) {
         if edge.end <= edge.start || edge.width == 0 || edge.color.a == 0 {
             continue;
         }
-        match groups.iter_mut().find(|(line, _)| *line == edge.line) {
-            Some((_, group)) => group.push(edge),
-            None => groups.push((edge.line, vec![edge])),
-        }
+        let order = groups.len();
+        groups
+            .entry(edge.line)
+            .or_insert((order, Vec::new()))
+            .1
+            .push(edge);
     }
 
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_unstable_by_key(|(_, (order, _))| *order);
     let mut lines = Vec::new();
-    for (line, group) in groups {
+    for (line, (_, group)) in groups {
         let mut points = Vec::new();
         for edge in &group {
             points.push(edge.start);

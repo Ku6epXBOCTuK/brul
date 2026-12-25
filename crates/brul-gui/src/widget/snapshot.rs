@@ -7,15 +7,15 @@ use crate::layout::Size;
 use crate::rect::ClipRect;
 use crate::rect::Rect;
 use crate::text::TextLayout;
+use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-#[derive(Clone)]
-pub struct WidgetSnapshot {
-    pub size: Size,
-    pub nodes: Vec<WidgetSnapshotNode>,
-    pub index: HashMap<WidgetId, usize>,
-    pub borders: Vec<ResolvedBorders>,
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Pod, Zeroable)]
+#[repr(C)]
+pub struct ClipRange {
+    pub offset: u32,
+    pub count: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,17 +24,39 @@ pub struct BorderSegment {
     pub color: Color,
 }
 
-#[derive(Clone, Debug)]
-pub struct ResolvedBorders {
-    pub owner: WidgetId,
-    pub node: usize,
-    pub after: usize,
-    pub segments: Vec<BorderSegment>,
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ClipNode {
+    pub parent: Option<usize>,
+    pub rect: ClipRect,
+    pub range: ClipRange,
 }
 
-impl WidgetSnapshot {
-    pub fn node(&self, id: WidgetId) -> Option<&WidgetSnapshotNode> {
-        self.index.get(&id).map(|&at| &self.nodes[at])
+#[derive(Clone)]
+pub struct Scene {
+    pub size: Size,
+    pub items: Vec<SceneItem>,
+    pub index: HashMap<WidgetId, usize>,
+    pub(crate) clips: Vec<ClipRect>,
+    pub(crate) clip_nodes: Vec<ClipNode>,
+    pub(crate) clip_node_index: HashMap<(WidgetId, bool), usize>,
+    pub(crate) segments: HashMap<WidgetId, Vec<usize>>,
+}
+
+impl Scene {
+    pub fn item(&self, id: WidgetId) -> Option<&SceneItem> {
+        self.index.get(&id).map(|&at| &self.items[at])
+    }
+
+    pub fn all_clip_rects(&self) -> &[ClipRect] {
+        &self.clips
+    }
+
+    pub fn clip_rects(&self, range: ClipRange) -> &[ClipRect] {
+        let start = (range.offset as usize).min(self.clips.len());
+        let end = start
+            .saturating_add(range.count as usize)
+            .min(self.clips.len());
+        &self.clips[start..end]
     }
 }
 
@@ -68,8 +90,9 @@ impl SnapshotContent {
 }
 
 #[derive(Clone)]
-pub struct WidgetSnapshotNode {
+pub struct SceneItem {
     pub id: WidgetId,
+    pub owner: WidgetId,
     pub x: i32,
     pub y: i32,
     pub width: u32,
@@ -83,15 +106,12 @@ pub struct WidgetSnapshotNode {
     pub style: WidgetStyle,
     pub content: SnapshotContent,
     pub effect: Option<EffectSpec>,
-    pub clips: Vec<ClipRect>,
+    pub clip: ClipRange,
+    pub segment: Option<BorderSegment>,
 }
 
-impl WidgetSnapshotNode {
-    pub(crate) fn same_child_clip(&self, fresh: &Self) -> bool {
-        self.x == fresh.x
-            && self.y == fresh.y
-            && self.width == fresh.width
-            && self.height == fresh.height
-            && self.style.relayout() == fresh.style.relayout()
+impl SceneItem {
+    pub fn is_segment(&self) -> bool {
+        self.segment.is_some()
     }
 }

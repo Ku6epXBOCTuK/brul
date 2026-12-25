@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use brul_gpu::effect::{EffectClock, Effects};
-use brul_gui::{Dirty, Size, TextEngine, WidgetSnapshot, WidgetTree};
+use brul_gui::{Dirty, Scene, Size, TextEngine, WidgetTree};
 
 use crate::perf;
 use crate::surface::{FrameContext, Renderer, Surface};
@@ -109,7 +109,7 @@ pub(crate) struct FrameRequest<'a> {
 }
 
 pub(crate) struct Frame<'a> {
-    pub(crate) snapshot: &'a WidgetSnapshot,
+    pub(crate) snapshot: &'a Scene,
     pub(crate) paint: Dirty,
     pub(crate) clock: EffectClock,
     pub(crate) effects: &'a Effects,
@@ -163,6 +163,7 @@ impl FrameState {
                 .map_err(WindowError::Widgets)?;
             }
         }
+        tree.reshape_text(engine);
         self.pending += tree.take_dirty();
         Ok(())
     }
@@ -193,7 +194,7 @@ impl FrameState {
             Dirty::all()
         } else if dirty.is_empty() {
             if animated {
-                Dirty::Clock
+                Dirty::clock()
             } else {
                 return Ok(None);
             }
@@ -202,7 +203,8 @@ impl FrameState {
         };
         let snapshot = {
             let _mark = Mark::new(stages, Stage::Snapshot);
-            tree.snapshot().map_err(WindowError::Widgets)?
+            tree.snapshot_with_dirty(&paint)
+                .map_err(WindowError::Widgets)?
         };
         Ok(Some(Frame {
             snapshot,
@@ -309,7 +311,7 @@ mod tests {
         assert!(
             tree.snapshot()
                 .expect("snapshot")
-                .node(WidgetId::new(1))
+                .item(WidgetId::new(1))
                 .expect("node")
                 .state
                 .hovered
@@ -325,7 +327,7 @@ mod tests {
         let before = tree
             .snapshot()
             .expect("snapshot")
-            .node(WidgetId::new(2))
+            .item(WidgetId::new(2))
             .expect("node")
             .y;
 
@@ -339,7 +341,7 @@ mod tests {
         assert!(
             tree.snapshot()
                 .expect("snapshot")
-                .node(WidgetId::new(2))
+                .item(WidgetId::new(2))
                 .expect("node")
                 .y
                 > before

@@ -58,7 +58,7 @@ fn hover_tree() -> (WidgetTree, brul_gui::WidgetId) {
 fn background(tree: &mut WidgetTree, id: brul_gui::WidgetId) -> Paint {
     tree.snapshot()
         .expect("snapshot")
-        .node(id)
+        .item(id)
         .expect("view")
         .style
         .background

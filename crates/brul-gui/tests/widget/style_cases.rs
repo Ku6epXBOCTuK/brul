@@ -154,7 +154,7 @@ fn hover_switches_style_snapshot() {
     tree.set_hovered(id, true);
     {
         let snapshot = tree.snapshot().expect("snapshot");
-        let node = snapshot.node(id).expect("view");
+        let node = snapshot.item(id).expect("view");
         assert_eq!(node.style.background, hovered.background);
         assert!(node.state.hovered);
     }
@@ -165,7 +165,7 @@ fn hover_switches_style_snapshot() {
     );
     tree.set_hovered(id, false);
     let snapshot = tree.snapshot().expect("snapshot");
-    let node = snapshot.node(id).expect("view");
+    let node = snapshot.item(id).expect("view");
     assert_eq!(node.style.background, base.background);
     assert!(!node.state.hovered);
 }
@@ -283,14 +283,14 @@ fn hover_switches_the_text_variant_without_relayout() {
 
     let base = {
         let snapshot = tree.snapshot().expect("snapshot");
-        let node = snapshot.node(id).expect("text");
+        let node = snapshot.item(id).expect("text");
         text_layout(node)
     };
 
     tree.set_hovered(id, true);
     let hovered = {
         let snapshot = tree.snapshot().expect("snapshot");
-        let node = snapshot.node(id).expect("text");
+        let node = snapshot.item(id).expect("text");
         assert_eq!(node.width, 80);
         assert_eq!(node.height, 20);
         text_layout(node)
@@ -300,7 +300,7 @@ fn hover_switches_the_text_variant_without_relayout() {
     tree.set_hovered(id, false);
     let after = {
         let snapshot = tree.snapshot().expect("snapshot");
-        let node = snapshot.node(id).expect("text");
+        let node = snapshot.item(id).expect("text");
         text_layout(node)
     };
     assert_eq!(after.glyphs[0].x, base.glyphs[0].x);
@@ -335,14 +335,14 @@ fn checked_state_switches_style_and_toggles() {
     assert!(tree.set_checked(id, true));
     {
         let snapshot = tree.snapshot().expect("snapshot");
-        let node = snapshot.node(id).expect("view");
+        let node = snapshot.item(id).expect("view");
         assert!(node.state.checked);
         assert_eq!(node.style.background, checked.background);
     }
     assert_eq!(tree.toggle_checked(id), Some(false));
     let snapshot = tree.snapshot().expect("snapshot");
     assert_eq!(
-        snapshot.node(id).expect("view").style.background,
+        snapshot.item(id).expect("view").style.background,
         base.background
     );
 }
@@ -369,7 +369,7 @@ fn invisible_widget_is_not_hit_or_snapshotted() {
     .expect("layout");
 
     assert_eq!(tree.hit(5, 5).expect("hit"), Some(root_id));
-    assert!(tree.snapshot().expect("snapshot").node(child_id).is_none());
+    assert!(tree.snapshot().expect("snapshot").item(child_id).is_none());
 }
 
 #[test]
@@ -393,17 +393,17 @@ fn relayout_moves_an_untouched_branch_by_the_size_of_a_dirty_sibling() {
 
     tree.layout(&mut engine, viewport, 1.0).expect("layout");
     let before = tree.snapshot().cloned().expect("snapshot");
-    let header_before = before.node(header_id).expect("header").clone();
-    let body_before = before.node(body_id).expect("body").clone();
-    let inner_before = before.node(inner_id).expect("inner").clone();
+    let header_before = before.item(header_id).expect("header").clone();
+    let body_before = before.item(body_id).expect("body").clone();
+    let inner_before = before.item(inner_id).expect("inner").clone();
     assert!(header_before.height > 20);
 
     assert!(tree.set_text(header_id, "one".to_string()));
     tree.layout(&mut engine, viewport, 1.0).expect("relayout");
     let after = tree.snapshot().cloned().expect("snapshot");
-    let header_after = after.node(header_id).expect("header");
-    let body_after = after.node(body_id).expect("body");
-    let inner_after = after.node(inner_id).expect("inner");
+    let header_after = after.item(header_id).expect("header");
+    let body_after = after.item(body_id).expect("body");
+    let inner_after = after.item(inner_id).expect("inner");
     let shift = header_after.height as i32 - header_before.height as i32;
     assert!(shift < 0);
 
@@ -434,7 +434,7 @@ fn set_image_replaces_the_texture_and_relayouts() {
     let node = tree
         .snapshot()
         .expect("snapshot")
-        .node(id)
+        .item(id)
         .cloned()
         .expect("node");
 

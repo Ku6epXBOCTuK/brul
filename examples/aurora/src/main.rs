@@ -110,7 +110,7 @@ mod tests {
         .expect("layout");
         let snapshot = tree.snapshot().expect("snapshot");
         let panes = snapshot
-            .nodes
+            .items
             .iter()
             .filter(|node| {
                 node.effect
@@ -129,7 +129,7 @@ mod tests {
             "the grid has no second column"
         );
         assert!(
-            snapshot.nodes.iter().any(|node| node.y > pane.y),
+            snapshot.items.iter().any(|node| node.y > pane.y),
             "the grid has no second row"
         );
     }

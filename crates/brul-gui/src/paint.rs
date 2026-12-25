@@ -4,7 +4,7 @@ use crate::draw::{
 };
 use crate::rect::{ClipRect, Rect};
 use crate::widget::Dirty;
-use crate::{Color, Shadow, TextEngine, WidgetSnapshot, WidgetSnapshotNode};
+use crate::{Color, Scene, SceneItem, Shadow, TextEngine};
 
 #[derive(Clone, Debug)]
 pub struct Frame {
@@ -67,19 +67,13 @@ impl Frame {
         }
     }
 
-    pub fn paint(
-        &mut self,
-        snapshot: &WidgetSnapshot,
-        engine: &mut TextEngine,
-        dirty: &Dirty,
-        scale: f32,
-    ) {
+    pub fn paint(&mut self, snapshot: &Scene, engine: &mut TextEngine, dirty: &Dirty, scale: f32) {
         self.paint_impl(snapshot, engine, dirty, scale, true, true);
     }
 
     pub fn paint_content(
         &mut self,
-        snapshot: &WidgetSnapshot,
+        snapshot: &Scene,
         engine: &mut TextEngine,
         dirty: &Dirty,
         scale: f32,
@@ -89,7 +83,7 @@ impl Frame {
 
     fn paint_impl(
         &mut self,
-        snapshot: &WidgetSnapshot,
+        snapshot: &Scene,
         engine: &mut TextEngine,
         dirty: &Dirty,
         scale: f32,
@@ -100,7 +94,7 @@ impl Frame {
             return;
         }
 
-        let full = dirty.is_full() || dirty.ids().iter().any(|id| snapshot.node(*id).is_none());
+        let full = dirty.is_full() || dirty.ids().iter().any(|id| snapshot.item(*id).is_none());
         let clip = if full {
             Some(Clip::frame(self.width, self.height))
         } else {
@@ -123,31 +117,43 @@ impl Frame {
         draw_commands(snapshot, dirty, engine, scale, &mut commands);
         let atlas = engine.atlas();
         for command in &commands {
+            let clips = snapshot.clip_rects(command.clip());
             match command {
-                DrawCommand::Shape(shape) if shapes => self.paint_shape(snapshot, shape, clip),
-                DrawCommand::Glyph(glyph) if content => {
-                    self.paint_glyph(snapshot, glyph, atlas, clip)
+                DrawCommand::Shape(shape) if shapes => {
+                    self.paint_shape(snapshot, shape, clips, clip)
                 }
-                DrawCommand::Image(image) if content => self.paint_image(snapshot, image, clip),
-                DrawCommand::Rect(decoration) => self.paint_decoration(snapshot, decoration, clip),
+                DrawCommand::Glyph(glyph) if content => {
+                    self.paint_glyph(snapshot, glyph, clips, atlas, clip)
+                }
+                DrawCommand::Image(image) if content => self.paint_image(image, clips, clip),
+                DrawCommand::Rect(decoration) => {
+                    self.paint_decoration(snapshot, decoration, clips, clip)
+                }
                 _ => {}
             }
         }
     }
 
-    fn paint_shape(&mut self, snapshot: &WidgetSnapshot, shape: &ShapeCommand, clip: Clip) {
-        let node = &snapshot.nodes[shape.node];
+    fn paint_shape(
+        &mut self,
+        snapshot: &Scene,
+        shape: &ShapeCommand,
+        clips: &[ClipRect],
+        clip: Clip,
+    ) {
+        let node = &snapshot.items[shape.item];
         if let Some(shadow) = shape.shadow {
-            self.paint_shadow(node, &shape.rect, shadow, shape.opacity, clip);
+            self.paint_shadow(node, clips, &shape.rect, shadow, shape.opacity, clip);
         }
         if shape.draw_fill {
-            self.paint_rect(&shape.rect, shape.opacity, clip, &node.clips);
+            self.paint_rect(&shape.rect, shape.opacity, clip, clips);
         }
     }
 
     fn paint_shadow(
         &mut self,
-        node: &WidgetSnapshotNode,
+        node: &SceneItem,
+        clips: &[ClipRect],
         rect: &Rect,
         shadow: Shadow,
         opacity: f32,
@@ -159,7 +165,7 @@ impl Frame {
         for y in area.top..area.bottom {
             for x in area.left..area.right {
                 let coverage = shadow.coverage(x as i32, y as i32, rect);
-                if coverage <= 0.0 || !visible(&node.clips, x as i32, y as i32) {
+                if coverage <= 0.0 || !visible(clips, x as i32, y as i32) {
                     continue;
                 }
                 self.blend(x as i32, y as i32, shadow.color, opacity * coverage);
@@ -202,12 +208,13 @@ impl Frame {
 
     fn paint_glyph(
         &mut self,
-        snapshot: &WidgetSnapshot,
+        snapshot: &Scene,
         glyph: &GlyphCommand,
+        clips: &[ClipRect],
         atlas: &Atlas,
         clip: Clip,
     ) {
-        let node = &snapshot.nodes[glyph.node];
+        let node = &snapshot.items[glyph.item];
         let Some(clip) = node_clip(node, clip) else {
             return;
         };
@@ -217,7 +224,7 @@ impl Frame {
             for column in 0..slot.width {
                 let x = glyph.x.saturating_add(column as i32);
                 let y = glyph.y.saturating_add(row as i32);
-                if !clip.contains(i64::from(x), i64::from(y)) || !visible(&node.clips, x, y) {
+                if !clip.contains(i64::from(x), i64::from(y)) || !visible(clips, x, y) {
                     continue;
                 }
                 let index = ((slot.y + row) as usize * atlas.width() as usize
@@ -244,11 +251,12 @@ impl Frame {
 
     fn paint_decoration(
         &mut self,
-        snapshot: &WidgetSnapshot,
+        snapshot: &Scene,
         decoration: &RectCommand,
+        clips: &[ClipRect],
         clip: Clip,
     ) {
-        let node = &snapshot.nodes[decoration.node];
+        let node = &snapshot.items[decoration.item];
         let Some(clip) = node_clip(node, clip) else {
             return;
         };
@@ -257,7 +265,7 @@ impl Frame {
         let bottom = top.saturating_add(height);
         for y in top..bottom {
             for x in left..right {
-                if !clip.contains(i64::from(x), i64::from(y)) || !visible(&node.clips, x, y) {
+                if !clip.contains(i64::from(x), i64::from(y)) || !visible(clips, x, y) {
                     continue;
                 }
                 self.blend_rgba(x, y, decoration.color, decoration.opacity);
@@ -265,8 +273,7 @@ impl Frame {
         }
     }
 
-    fn paint_image(&mut self, snapshot: &WidgetSnapshot, image: &ImageCommand, clip: Clip) {
-        let node = &snapshot.nodes[image.node];
+    fn paint_image(&mut self, image: &ImageCommand, clips: &[ClipRect], clip: Clip) {
         let [left, top, raw_width, raw_height] = image.rect;
         let width = raw_width.max(0) as u32;
         let height = raw_height.max(0) as u32;
@@ -283,7 +290,7 @@ impl Frame {
         let texture = &image.texture;
         for y in area.top..area.bottom {
             for x in area.left..area.right {
-                if !visible(&node.clips, x as i32, y as i32) {
+                if !visible(clips, x as i32, y as i32) {
                     continue;
                 }
                 let source_x = ((x - i64::from(left)) as u64 * u64::from(texture.width())
@@ -398,7 +405,7 @@ fn visible(clips: &[ClipRect], x: i32, y: i32) -> bool {
     clips.iter().all(|clip| clip.contains(x, y))
 }
 
-fn node_clip(node: &WidgetSnapshotNode, clip: Clip) -> Option<Clip> {
+fn node_clip(node: &SceneItem, clip: Clip) -> Option<Clip> {
     Clip::new(
         i64::from(node.x),
         i64::from(node.y),
@@ -408,7 +415,7 @@ fn node_clip(node: &WidgetSnapshotNode, clip: Clip) -> Option<Clip> {
     .and_then(|bounds| bounds.intersect(clip))
 }
 
-fn paint_bounds(node: &WidgetSnapshotNode) -> Option<Clip> {
+fn paint_bounds(node: &SceneItem) -> Option<Clip> {
     let shadow = node.style.shadow;
     let left = i64::from(node.x);
     let top = i64::from(node.y);
@@ -425,14 +432,14 @@ fn paint_bounds(node: &WidgetSnapshotNode) -> Option<Clip> {
     )
 }
 
-fn paint_clip(node: &WidgetSnapshotNode, clip: Clip) -> Option<Clip> {
+fn paint_clip(node: &SceneItem, clip: Clip) -> Option<Clip> {
     paint_bounds(node).and_then(|bounds| bounds.intersect(clip))
 }
 
-fn dirty_region(snapshot: &WidgetSnapshot, dirty: &Dirty) -> Option<Clip> {
+fn dirty_region(snapshot: &Scene, dirty: &Dirty) -> Option<Clip> {
     let mut region: Option<Clip> = None;
     for id in dirty.ids() {
-        let Some(node) = snapshot.node(*id) else {
+        let Some(node) = snapshot.item(id) else {
             continue;
         };
         let Some(bounds) = paint_bounds(node) else {

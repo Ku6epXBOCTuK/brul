@@ -11,6 +11,7 @@ brul-event = { workspace = true }
 brul-ident = { workspace = true }
 brul-layout = { workspace = true }
 brul-style = { workspace = true }
+bytemuck = { workspace = true }
 cosmic-text = { workspace = true }
 fontdb = { workspace = true }
 image = { workspace = true, features = ["png"] }

@@ -3,8 +3,9 @@ use super::*;
 use crate::canvas::CanvasPainter;
 use crate::layout::{self, LayoutBox, Size};
 use crate::rect::ClipRect;
-use crate::{Border, ResolvedBorders};
-use std::collections::HashMap;
+use crate::widget::snapshot::ClipNode;
+use crate::{Border, BorderSegment, ClipRange, Scene, SceneItem};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct HitScratch {
@@ -20,14 +21,6 @@ impl HitScratch {
     }
 }
 
-struct SnapshotCtx<'a> {
-    texts: &'a HashMap<WidgetId, ShapedText>,
-    painters: &'a HashMap<WidgetId, Rc<dyn CanvasPainter>>,
-    clips: Vec<ClipRect>,
-    nodes: &'a mut Vec<WidgetSnapshotNode>,
-    slots: &'a mut Vec<Slot>,
-}
-
 fn ordered_children<'a>(tree: &'a [Node], children: &'a [Slot]) -> impl Iterator<Item = Slot> + 'a {
     [ZOrder::Backdrop, ZOrder::Flow, ZOrder::Overlay]
         .into_iter()
@@ -39,98 +32,175 @@ fn ordered_children<'a>(tree: &'a [Node], children: &'a [Slot]) -> impl Iterator
         })
 }
 
-pub(super) fn build_snapshot(
+struct BuildCtx<'a> {
+    tree: &'a [Node],
+    boxes: &'a [LayoutBox],
+    texts: &'a HashMap<WidgetId, ShapedText>,
+    painters: &'a HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    scene: &'a mut Scene,
+    slots: Vec<Slot>,
+    regular: usize,
+}
+
+pub(super) fn build_scene(
     tree: &[Node],
     root: Slot,
-    index: &HashMap<WidgetId, Slot>,
     geometry: &Geometry,
     texts: &HashMap<WidgetId, ShapedText>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
-) -> WidgetSnapshot {
-    let mut nodes = Vec::new();
-    let mut slots = Vec::new();
-    let mut ctx = SnapshotCtx {
-        texts,
-        painters,
-        clips: Vec::new(),
-        nodes: &mut nodes,
-        slots: &mut slots,
-    };
-    snapshot_widget(tree, root, &geometry.boxes, false, &mut ctx);
-    let snapshot_index = nodes
-        .iter()
-        .enumerate()
-        .map(|(at, node)| (node.id, at))
-        .collect();
-    let borders = resolved_borders(tree, &slots, index, &geometry.boxes);
+) -> Scene {
     let root_box = &geometry.boxes[root.index()];
-    WidgetSnapshot {
+    let mut scene = Scene {
         size: Size {
             width: root_box.width,
             height: root_box.height,
         },
-        nodes,
-        index: snapshot_index,
-        borders,
-    }
+        items: Vec::new(),
+        index: HashMap::new(),
+        clips: Vec::new(),
+        clip_nodes: Vec::new(),
+        clip_node_index: HashMap::new(),
+        segments: HashMap::new(),
+    };
+    let mut ctx = BuildCtx {
+        tree,
+        boxes: &geometry.boxes,
+        texts,
+        painters,
+        scene: &mut scene,
+        slots: Vec::new(),
+        regular: 0,
+    };
+    build_widget(&mut ctx, root, ClipRange::default(), None, false);
+    let regular = ctx.regular;
+    let slices = resolved_borders(&ctx);
+    assemble_segments(&mut ctx, regular, slices);
+    scene
 }
 
-fn snapshot_widget(
-    tree: &[Node],
+fn push_clip_node(
+    ctx: &mut BuildCtx<'_>,
+    id: WidgetId,
+    parent: Option<usize>,
+    rect: ClipRect,
+    leaf: bool,
+) -> ClipRange {
+    let at = ctx.scene.clip_nodes.len();
+    let parent_range = parent
+        .map(|index| ctx.scene.clip_nodes[index].range)
+        .unwrap_or(ClipRange {
+            offset: 0,
+            count: 0,
+        });
+    let offset = ctx.scene.clips.len() as u32;
+    for at in parent_range.offset..parent_range.offset + parent_range.count {
+        let inherited = ctx.scene.clips[at as usize];
+        ctx.scene.clips.push(inherited);
+    }
+    ctx.scene.clips.push(rect);
+    let range = ClipRange {
+        offset,
+        count: parent_range.count + 1,
+    };
+    ctx.scene.clip_nodes.push(ClipNode {
+        parent,
+        rect,
+        range,
+    });
+    ctx.scene.clip_node_index.insert((id, leaf), at);
+    range
+}
+
+fn build_widget(
+    ctx: &mut BuildCtx<'_>,
     slot: Slot,
-    boxes: &[LayoutBox],
+    clip: ClipRange,
+    parent_clip: Option<usize>,
     collapsed: bool,
-    ctx: &mut SnapshotCtx<'_>,
 ) {
-    let node = &tree[slot.index()];
+    let node = &ctx.tree[slot.index()];
     if !node.state.visible {
         return;
     }
     if matches!(node.data, Content::Structure) {
-        for child in ordered_children(tree, &node.children) {
-            snapshot_widget(tree, child, boxes, collapsed, ctx);
+        for child in ordered_children(ctx.tree, &node.children) {
+            build_widget(ctx, child, clip, parent_clip, collapsed);
         }
         return;
     }
 
-    let layout_box = &boxes[slot.index()];
+    let layout_box = &ctx.boxes[slot.index()];
     let style = node.style();
-    ctx.slots.push(slot);
-    ctx.nodes.push(snapshot_node(
+    let child_collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
+    let mut item_clip = clip;
+    if let Some(rect) = canvas_clip(node, layout_box) {
+        item_clip = push_clip_node(ctx, node.id, parent_clip, rect, true);
+    }
+    let at = ctx.scene.items.len();
+    ctx.scene.index.insert(node.id, at);
+    ctx.scene.items.push(scene_item(
         node,
         layout_box,
         ctx.texts,
         ctx.painters,
-        &ctx.clips,
-        collapsed,
+        item_clip,
+        child_collapsed,
+        None,
     ));
+    ctx.slots.push(slot);
+    ctx.regular += 1;
 
-    let mut child_clips = ctx.clips.clone();
-    if style.clip {
-        child_clips.push(ClipRect::new(
+    let (child_clip, child_parent) = if style.clip {
+        let rect = ClipRect::new(
             layout_box.x,
             layout_box.y,
             layout_box.width,
             layout_box.height,
             style.border_radius,
-        ));
+        );
+        let range = push_clip_node(ctx, node.id, parent_clip, rect, false);
+        (range, Some(ctx.scene.clip_nodes.len() - 1))
+    } else {
+        (clip, parent_clip)
+    };
+    for child in ordered_children(ctx.tree, &node.children) {
+        build_widget(ctx, child, child_clip, child_parent, child_collapsed);
     }
-    let clips = std::mem::replace(&mut ctx.clips, child_clips);
-    let child_collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
-    for child in ordered_children(tree, &node.children) {
-        snapshot_widget(tree, child, boxes, child_collapsed, ctx);
-    }
-    ctx.clips = clips;
 }
 
-pub(super) fn snapshot_node(
+fn canvas_clip(node: &Node, layout_box: &LayoutBox) -> Option<ClipRect> {
+    let layout_style = node.layout_style();
+    let x = layout_box.x.saturating_add(
+        layout_style
+            .border_width
+            .left
+            .saturating_add(layout_style.padding.left) as i32,
+    );
+    let y = layout_box.y.saturating_add(
+        layout_style
+            .border_width
+            .top
+            .saturating_add(layout_style.padding.top) as i32,
+    );
+    let width = layout_box
+        .width
+        .saturating_sub(layout::inset_x(&layout_style));
+    let height = layout_box
+        .height
+        .saturating_sub(layout::inset_y(&layout_style));
+    (matches!(node.data, Content::Canvas(_)) && width > 0 && height > 0)
+        .then(|| ClipRect::new(x, y, width, height, 0))
+}
+
+fn scene_item(
     node: &Node,
     layout_box: &LayoutBox,
     texts: &HashMap<WidgetId, ShapedText>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
-    clips: &[ClipRect],
+    clip: ClipRange,
     collapsed: bool,
-) -> WidgetSnapshotNode {
+    segment: Option<BorderSegment>,
+) -> SceneItem {
     let layout_style = node.layout_style();
     let style = node.style();
     let content_x = layout_box.x.saturating_add(
@@ -151,16 +221,6 @@ pub(super) fn snapshot_node(
     let content_height = layout_box
         .height
         .saturating_sub(layout::inset_y(&layout_style));
-    let mut node_clips = clips.to_vec();
-    if matches!(node.data, Content::Canvas(_)) && content_width > 0 && content_height > 0 {
-        node_clips.push(ClipRect::new(
-            content_x,
-            content_y,
-            content_width,
-            content_height,
-            0,
-        ));
-    }
     let content = match &node.data {
         Content::View | Content::Structure => SnapshotContent::View,
         Content::Text { .. } => SnapshotContent::Text {
@@ -176,13 +236,29 @@ pub(super) fn snapshot_node(
         },
         Content::PlatformView(spec) => SnapshotContent::PlatformView { spec: spec.clone() },
     };
-
-    WidgetSnapshotNode {
+    let bounds = segment.map_or(
+        (
+            layout_box.x,
+            layout_box.y,
+            layout_box.width,
+            layout_box.height,
+        ),
+        |segment| {
+            (
+                segment.rect.x,
+                segment.rect.y,
+                segment.rect.width,
+                segment.rect.height,
+            )
+        },
+    );
+    SceneItem {
         id: node.id,
-        x: layout_box.x,
-        y: layout_box.y,
-        width: layout_box.width,
-        height: layout_box.height,
+        owner: node.id,
+        x: bounds.0,
+        y: bounds.1,
+        width: bounds.2,
+        height: bounds.3,
         border: if collapsed {
             Border::empty()
         } else {
@@ -196,153 +272,334 @@ pub(super) fn snapshot_node(
         style,
         content,
         effect: node.effect.clone(),
-        clips: node_clips,
+        clip,
+        segment,
     }
 }
 
-fn resolved_borders(
-    tree: &[Node],
-    slots: &[Slot],
-    slot_index: &HashMap<WidgetId, Slot>,
-    boxes: &[LayoutBox],
-) -> Vec<ResolvedBorders> {
-    let order: Vec<WidgetId> = slots.iter().map(|&slot| tree[slot.index()].id).collect();
-    slots
+struct BorderSlice {
+    after: usize,
+    node: usize,
+    owner: WidgetId,
+    segments: Vec<BorderSegment>,
+}
+
+fn resolved_borders(ctx: &BuildCtx<'_>) -> Vec<BorderSlice> {
+    let tree = ctx.tree;
+    let order: Vec<WidgetId> = ctx
+        .slots
         .iter()
-        .filter(|&&slot| tree[slot.index()].border_mode == BorderMode::Collapsed)
-        .filter_map(|&slot| resolve_collapsed_borders(tree, slot, slot_index, &order, boxes))
+        .map(|&slot| tree[slot.index()].id)
+        .collect();
+    ctx.slots
+        .iter()
+        .enumerate()
+        .filter(|&(_, &slot)| tree[slot.index()].border_mode == BorderMode::Collapsed)
+        .filter_map(|(node, &slot)| {
+            let mut edges = Vec::new();
+            collect_edges(tree, slot, slot, ctx.boxes, &mut edges);
+            let segments = borders::resolve(&edges);
+            if segments.is_empty() {
+                return None;
+            }
+            let mut ancestor = Some(slot);
+            let owner_node = loop {
+                let current = ancestor?;
+                if let Some(at) = order.iter().position(|&id| id == tree[current.index()].id) {
+                    break at;
+                }
+                ancestor = tree[current.index()].parent;
+            };
+            let after = order
+                .iter()
+                .enumerate()
+                .skip(owner_node + 1)
+                .filter(|&(_, &id)| {
+                    let Some(&at) = ctx.scene.index.get(&id) else {
+                        return false;
+                    };
+                    let candidate = ctx.slots[at];
+                    tree[candidate.index()].z_order == ZOrder::Flow
+                        && is_descendant(tree, slot, candidate)
+                })
+                .map(|(at, _)| at)
+                .max()
+                .unwrap_or(owner_node);
+            Some(BorderSlice {
+                after: after.max(owner_node),
+                node,
+                owner: order[owner_node],
+                segments,
+            })
+        })
         .collect()
 }
 
-pub(super) fn resolve_collapsed_borders(
+fn assemble_segments(ctx: &mut BuildCtx<'_>, regular: usize, mut slices: Vec<BorderSlice>) {
+    slices.sort_by_key(|slice| (slice.after, slice.node));
+    let scene = &mut ctx.scene;
+    let mut built = Vec::with_capacity(regular);
+    built.append(&mut scene.items);
+    let mut buckets: Vec<Vec<SceneItem>> = vec![Vec::new(); regular + 1];
+    for slice in &slices {
+        let at = slice.after.min(regular);
+        let owner_at = scene
+            .index
+            .get(&slice.owner)
+            .copied()
+            .unwrap_or(at.saturating_sub(1).min(regular - 1));
+        let style = built[owner_at].style;
+        let clip = built[at.min(regular - 1)].clip;
+        let id = built[at.min(regular - 1)].id;
+        for segment in &slice.segments {
+            buckets[at].push(SceneItem {
+                id,
+                owner: slice.owner,
+                x: segment.rect.x,
+                y: segment.rect.y,
+                width: segment.rect.width,
+                height: segment.rect.height,
+                border: Border::empty(),
+                content_x: 0,
+                content_y: 0,
+                content_width: 0,
+                content_height: 0,
+                state: WidgetState::default(),
+                style,
+                content: SnapshotContent::View,
+                effect: None,
+                clip,
+                segment: Some(*segment),
+            });
+        }
+    }
+
+    let mut items = Vec::with_capacity(regular + buckets.iter().map(Vec::len).sum::<usize>());
+    let mut index = HashMap::new();
+    let mut segments: HashMap<WidgetId, Vec<usize>> = HashMap::new();
+    for at in 0..regular {
+        let item = built[at].clone();
+        index.insert(item.id, items.len());
+        items.push(item);
+        for segment in buckets[at].drain(..) {
+            let slot = items.len();
+            segments.entry(segment.owner).or_default().push(slot);
+            items.push(segment);
+        }
+    }
+    for segment in buckets[regular].drain(..) {
+        let slot = items.len();
+        segments.entry(segment.owner).or_default().push(slot);
+        items.push(segment);
+    }
+    scene.items = items;
+    scene.index = index;
+    scene.segments = segments;
+}
+
+pub(super) fn patch_geometry(
+    scene: &mut Scene,
     tree: &[Node],
-    slot: Slot,
     slot_index: &HashMap<WidgetId, Slot>,
-    order: &[WidgetId],
     boxes: &[LayoutBox],
-) -> Option<ResolvedBorders> {
-    let mut edges = Vec::new();
-    collect_edges(tree, slot, slot, boxes, &mut edges);
-    let segments = borders::resolve(&edges);
-    if segments.is_empty() {
-        return None;
-    }
-    let mut ancestor = Some(slot);
-    let owner_node = loop {
-        let current = ancestor?;
-        if let Some(at) = order.iter().position(|&id| id == tree[current.index()].id) {
-            break at;
+    texts: &HashMap<WidgetId, ShapedText>,
+    painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    changed: &HashSet<WidgetId>,
+) -> bool {
+    let slots = topmost_slots(tree, slot_index, changed);
+    for &slot in &slots {
+        if !patch_geometry_subtree(scene, tree, boxes, texts, painters, slot) {
+            return false;
         }
-        ancestor = tree[current.index()].parent;
-    };
-    let after = order
-        .iter()
-        .enumerate()
-        .skip(owner_node + 1)
-        .filter(|&(_, &id)| {
-            slot_index.get(&id).is_some_and(|&candidate| {
-                tree[candidate.index()].z_order == ZOrder::Flow
-                    && is_descendant(tree, slot, candidate)
-            })
-        })
-        .map(|(at, _)| at)
-        .max()
-        .unwrap_or(owner_node);
-    Some(ResolvedBorders {
-        owner: tree[slot.index()].id,
-        node: owner_node,
-        after: after.max(owner_node),
-        segments,
-    })
+    }
+    compile_clips(scene);
+    let owners = collapsed_owners(tree, &slots);
+    refresh_segments(scene, tree, slot_index, boxes, &owners)
 }
 
-pub(super) fn inherited_clips(
+fn patch_geometry_subtree(
+    scene: &mut Scene,
     tree: &[Node],
     boxes: &[LayoutBox],
-    snapshot: &[WidgetSnapshotNode],
+    texts: &HashMap<WidgetId, ShapedText>,
+    painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     slot: Slot,
-) -> (Vec<ClipRect>, bool) {
-    let mut ancestor = tree[slot.index()].parent;
-    let mut collapsed = false;
-    while let Some(current) = ancestor {
-        let node = &tree[current.index()];
-        if let Some(at) = snapshot.iter().position(|entry| entry.id == node.id) {
-            let style = node.style();
-            let mut clips = snapshot[at].clips.clone();
-            if style.clip {
-                let box_ = &boxes[current.index()];
-                clips.push(ClipRect::new(
-                    box_.x,
-                    box_.y,
-                    box_.width,
-                    box_.height,
-                    style.border_radius,
-                ));
-            }
-            return (clips, collapsed);
-        }
-        collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
-        ancestor = node.parent;
-    }
-    (Vec::new(), collapsed)
-}
-
-pub(super) fn ancestor_collapsed(tree: &[Node], slot: Slot) -> bool {
-    let mut ancestor = tree[slot.index()].parent;
-    let mut collapsed = false;
-    while let Some(current) = ancestor {
-        let node = &tree[current.index()];
-        collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
-        ancestor = node.parent;
-    }
-    collapsed
-}
-
-pub(super) struct PatchContext<'a> {
-    pub tree: &'a [Node],
-    pub boxes: &'a [LayoutBox],
-    pub texts: &'a HashMap<WidgetId, ShapedText>,
-    pub painters: &'a HashMap<WidgetId, Rc<dyn CanvasPainter>>,
-    pub snapshot: &'a mut WidgetSnapshot,
-}
-
-pub(super) fn patch_snapshot_subtree(
-    ctx: &mut PatchContext<'_>,
-    slot: Slot,
-    collapsed: bool,
-    clips: &[ClipRect],
-) {
-    let node = &ctx.tree[slot.index()];
+) -> bool {
+    let node = &tree[slot.index()];
     if !node.state.visible {
-        return;
+        return true;
     }
-    if matches!(node.data, Content::Structure) {
-        for child in ordered_children(ctx.tree, &node.children) {
-            patch_snapshot_subtree(ctx, child, collapsed, clips);
-        }
-        return;
-    }
-    let Some(&at) = ctx.snapshot.index.get(&node.id) else {
-        return;
-    };
-    let layout_box = &ctx.boxes[slot.index()];
     let style = node.style();
-    ctx.snapshot.nodes[at] =
-        snapshot_node(node, layout_box, ctx.texts, ctx.painters, clips, collapsed);
-    let mut child_clips = clips.to_vec();
-    if style.clip {
-        child_clips.push(ClipRect::new(
-            layout_box.x,
-            layout_box.y,
-            layout_box.width,
-            layout_box.height,
-            style.border_radius,
-        ));
+    if !matches!(node.data, Content::Structure) {
+        let Some(&at) = scene.index.get(&node.id) else {
+            return false;
+        };
+        let collapsed = ancestor_collapsed(tree, slot);
+        scene.items[at] = scene_item(
+            node,
+            &boxes[slot.index()],
+            texts,
+            painters,
+            scene.items[at].clip,
+            collapsed,
+            None,
+        );
+        if let Some(rect) = canvas_clip(node, &boxes[slot.index()]) {
+            let Some(&index) = scene.clip_node_index.get(&(node.id, true)) else {
+                return false;
+            };
+            scene.clip_nodes[index].rect = rect;
+        }
+        if style.clip
+            && let Some(&index) = scene.clip_node_index.get(&(node.id, false))
+        {
+            let box_ = &boxes[slot.index()];
+            scene.clip_nodes[index].rect =
+                ClipRect::new(box_.x, box_.y, box_.width, box_.height, style.border_radius);
+        }
     }
-    let child_collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
-    for child in ordered_children(ctx.tree, &node.children) {
-        patch_snapshot_subtree(ctx, child, child_collapsed, &child_clips);
+    for &child in &node.children {
+        if !patch_geometry_subtree(scene, tree, boxes, texts, painters, child) {
+            return false;
+        }
     }
+    true
+}
+
+pub(super) fn patch_visual(
+    scene: &mut Scene,
+    tree: &[Node],
+    slot_index: &HashMap<WidgetId, Slot>,
+    boxes: &[LayoutBox],
+    texts: &HashMap<WidgetId, ShapedText>,
+    painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    changed: &HashSet<WidgetId>,
+) -> bool {
+    for &id in changed {
+        let Some(&slot) = slot_index.get(&id) else {
+            return false;
+        };
+        let Some(&at) = scene.index.get(&id) else {
+            continue;
+        };
+        let node = &tree[slot.index()];
+        if !node.state.visible {
+            return false;
+        }
+        let clip = scene.items[at].clip;
+        scene.items[at] = scene_item(
+            node,
+            &boxes[slot.index()],
+            texts,
+            painters,
+            clip,
+            ancestor_collapsed(tree, slot),
+            None,
+        );
+    }
+    let owners = collapsed_owners(tree, &topmost_slots(tree, slot_index, changed));
+    refresh_segments(scene, tree, slot_index, boxes, &owners)
+}
+
+fn compile_clips(scene: &mut Scene) {
+    let mut clips = Vec::with_capacity(scene.clips.len());
+    for index in 0..scene.clip_nodes.len() {
+        let parent = scene.clip_nodes[index]
+            .parent
+            .map(|parent| scene.clip_nodes[parent].range);
+        let offset = clips.len() as u32;
+        let count = if let Some(range) = parent {
+            clips.extend_from_slice(
+                &scene.clips[range.offset as usize..(range.offset + range.count) as usize],
+            );
+            range.count + 1
+        } else {
+            1
+        };
+        clips.push(scene.clip_nodes[index].rect);
+        scene.clip_nodes[index].range = ClipRange { offset, count };
+    }
+    scene.clips = clips;
+}
+
+fn collapsed_owners(tree: &[Node], slots: &[Slot]) -> HashSet<WidgetId> {
+    let mut owners = HashSet::new();
+    for &slot in slots {
+        let mut current = Some(slot);
+        while let Some(at) = current {
+            let node = &tree[at.index()];
+            if node.border_mode == BorderMode::Collapsed {
+                owners.insert(node.id);
+            }
+            current = node.parent;
+        }
+    }
+    owners
+}
+
+fn refresh_segments(
+    scene: &mut Scene,
+    tree: &[Node],
+    slot_index: &HashMap<WidgetId, Slot>,
+    boxes: &[LayoutBox],
+    owners: &HashSet<WidgetId>,
+) -> bool {
+    for &owner_id in owners {
+        let Some(slots) = scene.segments.get(&owner_id).cloned() else {
+            continue;
+        };
+        let Some(&owner_slot) = slot_index.get(&owner_id) else {
+            return false;
+        };
+        let mut edges = Vec::new();
+        collect_edges(tree, owner_slot, owner_slot, boxes, &mut edges);
+        let segments = borders::resolve(&edges);
+        if segments.len() != slots.len() {
+            return false;
+        }
+        let style = scene
+            .index
+            .get(&owner_id)
+            .and_then(|&at| scene.items.get(at))
+            .map(|item| item.style);
+        for (&at, segment) in slots.iter().zip(&segments) {
+            let item = &mut scene.items[at];
+            item.segment = Some(*segment);
+            item.x = segment.rect.x;
+            item.y = segment.rect.y;
+            item.width = segment.rect.width;
+            item.height = segment.rect.height;
+            if let Some(style) = &style {
+                item.style = *style;
+            }
+        }
+    }
+    true
+}
+
+pub(super) fn topmost_slots(
+    tree: &[Node],
+    slot_index: &HashMap<WidgetId, Slot>,
+    ids: &HashSet<WidgetId>,
+) -> Vec<Slot> {
+    let slots: HashSet<Slot> = ids
+        .iter()
+        .filter_map(|id| slot_index.get(id).copied())
+        .collect();
+    slots
+        .iter()
+        .copied()
+        .filter(|&slot| {
+            let mut parent = tree[slot.index()].parent;
+            while let Some(current) = parent {
+                if slots.contains(&current) {
+                    return false;
+                }
+                parent = tree[current.index()].parent;
+            }
+            true
+        })
+        .collect()
 }
 
 fn is_descendant(tree: &[Node], ancestor: Slot, mut slot: Slot) -> bool {
@@ -500,4 +757,15 @@ pub(super) fn common_prefix(left: &[Slot], right: &[Slot]) -> usize {
         .zip(right)
         .take_while(|(left, right)| left == right)
         .count()
+}
+
+pub(super) fn ancestor_collapsed(tree: &[Node], slot: Slot) -> bool {
+    let mut ancestor = tree[slot.index()].parent;
+    let mut collapsed = false;
+    while let Some(current) = ancestor {
+        let node = &tree[current.index()];
+        collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
+        ancestor = node.parent;
+    }
+    collapsed
 }

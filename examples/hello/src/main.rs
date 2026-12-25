@@ -114,14 +114,14 @@ mod tests {
         let snapshot = tree.snapshot().expect("snapshot");
 
         let bottom = snapshot
-            .nodes
+            .items
             .iter()
             .map(|node| i64::from(node.y) + i64::from(node.height))
             .max()
             .expect("nodes");
         assert!(bottom <= 240, "the content ends at {bottom}");
         assert!(
-            snapshot.nodes.iter().any(|node| matches!(
+            snapshot.items.iter().any(|node| matches!(
                 node.content,
                 brul::gui::SnapshotContent::View
             ) && node.height == 32),

@@ -57,8 +57,8 @@
 //! let mut engine = TextEngine::new();
 //! tree.layout(&mut engine, Size { width: 160, height: 80 }, 1.0)
 //!     .expect("layout");
-//! let snapshot = tree.snapshot().expect("snapshot");
-//! assert_eq!(snapshot.nodes.len(), 2);
+//! let scene = tree.snapshot().expect("scene");
+//! assert_eq!(scene.items.len(), 2);
 //! ```
 
 #[path = "primitives/animation.rs"]
@@ -121,12 +121,12 @@ pub use texture::{
 };
 pub use theme::{ThemeChannel, ThemeIndex, ThemeSwitch};
 pub use widget::{
-    Anchor, BorderMode, BorderSegment, CaretArea, Class, ClipboardData, Dirty, DispatchEvent,
-    DragRegion, EditBuffer, EditError, Event, EventKind, EventSet, EventTarget, FunctionName,
-    ImeApplyOutcome, ImeKind, KeyCode, KeyModifiers, KeyPress, Layers, LineBreakMode, NamedKey,
-    PhysicalKeyCode, PlatformViewId, PlatformViewSpec, Position, RawEvent, RawEventSet, RawKind,
-    RawUiEvent, ResolvedBorders, SnapshotContent, StateId, StyleSet, StyleState, TextStylePatch,
-    TextStyleSet, TimerOwner, Transitions, UiEvent, Widget, WidgetError, WidgetId, WidgetKind,
-    WidgetSnapshot, WidgetSnapshotNode, WidgetState, WidgetStyle, WidgetStylePatch, WidgetTree,
-    ZOrder, apply_ime, normalize_paste,
+    Anchor, BorderMode, BorderSegment, CaretArea, Class, ClipRange, ClipboardData, Dirty,
+    DispatchEvent, DragRegion, EditBuffer, EditError, Event, EventKind, EventSet, EventTarget,
+    FunctionName, ImeApplyOutcome, ImeKind, KeyCode, KeyModifiers, KeyPress, Layers, LineBreakMode,
+    NamedKey, PhysicalKeyCode, PlatformViewId, PlatformViewSpec, Position, RawEvent, RawEventSet,
+    RawKind, RawUiEvent, Scene, SceneItem, SnapshotContent, StateId, StyleSet, StyleState,
+    TextStylePatch, TextStyleSet, TimerOwner, Transitions, UiEvent, Widget, WidgetError, WidgetId,
+    WidgetKind, WidgetState, WidgetStyle, WidgetStylePatch, WidgetTree, ZOrder, apply_ime,
+    normalize_paste,
 };

@@ -102,7 +102,7 @@ impl WidgetTree {
                 let delta = render::scroll_shift(&self.nodes, slot, previous, now);
                 let shifted =
                     render::shift_scroll_subtree(&self.nodes, slot, &mut geometry.boxes, delta);
-                self.mark_transform(&shifted);
+                self.mark_geometry(&shifted);
             } else {
                 self.invalidate_snapshot();
             }

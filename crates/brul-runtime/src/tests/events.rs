@@ -126,7 +126,7 @@ fn a_class_binding_applies_the_named_class() {
         )
         .expect("layout");
     let mut tree = tree.borrow_mut();
-    let node = tree.snapshot().expect("snapshot").node(ids[0]).cloned();
+    let node = tree.snapshot().expect("snapshot").item(ids[0]).cloned();
     assert_eq!(node.expect("node").width, 40);
 }
 

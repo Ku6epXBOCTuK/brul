@@ -29,9 +29,7 @@ pub use brul_event::{
 };
 pub use brul_ident::{FunctionName, TimerOwner};
 pub use event::{CaretArea, Dirty, DispatchEvent, EventTarget, RawUiEvent, UiEvent, WidgetError};
-pub use snapshot::{
-    BorderSegment, ResolvedBorders, SnapshotContent, WidgetSnapshot, WidgetSnapshotNode,
-};
+pub use snapshot::{BorderSegment, ClipRange, Scene, SceneItem, SnapshotContent};
 pub use state::StateId;
 pub use style::{Class, Layers, StyleSet, StyleState, Transitions, WidgetStyle, WidgetStylePatch};
 pub use text::TextStyleSet;

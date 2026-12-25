@@ -84,7 +84,7 @@ fn a_class_is_overlaid_on_the_styles_a_widget_already_has() {
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
     let node = snapshot
-        .nodes
+        .items
         .iter()
         .find(|node| node.id == id)
         .expect("styled node");
@@ -131,7 +131,7 @@ fn a_class_carries_radius_shadow_scroll_and_text_geometry() {
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
     let node = snapshot
-        .nodes
+        .items
         .iter()
         .find(|node| node.id == id)
         .expect("styled node");

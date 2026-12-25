@@ -181,7 +181,7 @@ pub(super) fn wheel_scrolls_the_nearest_scrollable_ancestor() {
     }
     let mut tree = ui.tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
-    assert!(snapshot.node(first_id).expect("first").y < 0);
+    assert!(snapshot.item(first_id).expect("first").y < 0);
 }
 
 #[test]
@@ -210,7 +210,7 @@ pub(super) fn wheel_inside_a_modal_does_not_scroll_the_content_below() {
 
     let mut tree = ui.tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
-    assert_eq!(snapshot.node(first_id).expect("first").y, 0);
+    assert_eq!(snapshot.item(first_id).expect("first").y, 0);
 }
 
 #[test]
@@ -248,7 +248,7 @@ pub(super) fn wheel_scrolls_the_root_when_root_scrolling_is_enabled() {
     }
     let mut tree = ui.tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
-    assert!(snapshot.node(child_id).expect("child").y < 0);
+    assert!(snapshot.item(child_id).expect("child").y < 0);
 }
 
 fn declared_events(source: &str) -> (EventSet, RawEventSet) {
@@ -351,7 +351,7 @@ pub(super) fn an_inner_scroll_container_wins_over_the_root() {
         .expect("relayout");
     let mut tree = ui.tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
-    assert!(snapshot.node(first_id).expect("first").y < 0);
+    assert!(snapshot.item(first_id).expect("first").y < 0);
 }
 
 #[test]
@@ -389,7 +389,7 @@ pub(super) fn a_list_inside_a_modal_layer_still_scrolls() {
         .expect("relayout");
     let mut tree = ui.tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
-    assert!(snapshot.node(first_id).expect("first").y < 0);
+    assert!(snapshot.item(first_id).expect("first").y < 0);
 }
 
 #[test]
@@ -432,5 +432,5 @@ pub(super) fn wheel_reaches_content_through_a_plain_layer() {
         .expect("relayout");
     let mut tree = ui.tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
-    assert!(snapshot.node(first_id).expect("first").y < 0);
+    assert!(snapshot.item(first_id).expect("first").y < 0);
 }

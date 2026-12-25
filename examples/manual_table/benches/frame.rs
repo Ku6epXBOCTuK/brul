@@ -227,8 +227,8 @@ fn step_scenario(probe: &mut Probe, scenario: &str, iteration: usize) -> (Durati
     match scenario {
         "stable" | "stable-idle" => {}
         "hover" => {
-            let x = if iteration % 2 == 0 { 430 } else { 520 };
-            action(probe, &Action::Hover(x, 281));
+            let y = if iteration % 2 == 0 { 281 } else { 315 };
+            action(probe, &Action::Hover(430, y));
         }
         "scroll" => {
             let dy = if iteration % 2 == 0 { -3 } else { 3 };
@@ -325,11 +325,16 @@ fn bench_case(c: &mut Criterion, rows: usize, scenario: &str, mode: RenderMode, 
         });
     });
     group.finish();
-    report.print(&format!(
+    let label = format!(
         "manual_table/{}/{scenario}/{}",
         rows,
         if with_gpu { "gpu" } else { "cpu" }
-    ));
+    );
+    let label = match mode {
+        RenderMode::Forced => label,
+        RenderMode::IfDirty => format!("{label}/incremental"),
+    };
+    report.print(&label);
 }
 
 fn bench_table(c: &mut Criterion) {
@@ -340,6 +345,7 @@ fn bench_table(c: &mut Criterion) {
         bench_case(c, rows, "stable-idle", RenderMode::IfDirty, false);
         for scenario in GPU_SCENARIOS {
             bench_case(c, rows, scenario, RenderMode::Forced, true);
+            bench_case(c, rows, scenario, RenderMode::IfDirty, true);
         }
     }
 }

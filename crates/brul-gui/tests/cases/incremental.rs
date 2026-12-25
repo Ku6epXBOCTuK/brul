@@ -1,7 +1,7 @@
 use brul_gui::{
     BorderColors, BorderMode, BorderWidths, Color, Dimension, Dirty, Frame, LayoutStyle, Paint,
-    Size, StyleSet, StyleState, TextEngine, Widget, WidgetId, WidgetSnapshot, WidgetStyle,
-    WidgetStylePatch, WidgetTree,
+    Scene, Size, StyleSet, StyleState, TextEngine, Widget, WidgetId, WidgetStyle, WidgetStylePatch,
+    WidgetTree,
 };
 
 const SIZE: Size = Size {
@@ -11,7 +11,7 @@ const SIZE: Size = Size {
 
 const LIST: WidgetId = WidgetId::new(999);
 
-fn rendered(snapshot: &WidgetSnapshot, engine: &mut TextEngine) -> Vec<u8> {
+fn rendered(snapshot: &Scene, engine: &mut TextEngine) -> Vec<u8> {
     let mut frame = Frame::new(SIZE.width, SIZE.height);
     frame.paint(snapshot, engine, &Dirty::all(), 1.0);
     frame.pixels().to_vec()
@@ -65,8 +65,8 @@ fn visual_scroll_keeps_layout_and_matches_a_fresh_frame() {
     let incremental = tree.snapshot().expect("snapshot").clone();
     let dirty = tree.take_dirty();
     assert!(
-        matches!(dirty, Dirty::Transform(_)),
-        "expected a transform frame, got {dirty:?}"
+        !dirty.geometry.is_empty() && dirty.visual.is_empty() && !dirty.rebuild,
+        "expected a geometry-only frame, got {dirty:?}"
     );
 
     assert!(tree.set_visible(ids[0], false));
@@ -86,23 +86,24 @@ fn focus_change_marks_only_the_focused_widget() {
     assert!(tree.set_focused(Some(ids[2])));
     let snapshot = tree.snapshot().expect("snapshot").clone();
     let dirty = tree.take_dirty();
-    assert_eq!(dirty, Dirty::Paint(vec![ids[2]]));
+    assert_eq!(dirty.visual, vec![ids[2]]);
+    assert!(dirty.geometry.is_empty());
 
     assert!(tree.set_focused(Some(ids[3])));
     let snapshot_after = tree.snapshot().expect("snapshot").clone();
-    assert!(!snapshot_after.node(ids[2]).expect("previous").state.focused);
-    assert!(snapshot_after.node(ids[3]).expect("next").state.focused);
+    assert!(!snapshot_after.item(ids[2]).expect("previous").state.focused);
+    assert!(snapshot_after.item(ids[3]).expect("next").state.focused);
     assert_eq!(
-        snapshot.node(ids[1]).expect("unrelated").style,
-        snapshot_after.node(ids[1]).expect("unrelated").style
+        snapshot.item(ids[1]).expect("unrelated").style,
+        snapshot_after.item(ids[1]).expect("unrelated").style
     );
     assert_ne!(
-        snapshot.node(ids[2]).expect("previous").style,
-        snapshot_after.node(ids[2]).expect("previous").style
+        snapshot.item(ids[2]).expect("previous").style,
+        snapshot_after.item(ids[2]).expect("previous").style
     );
     assert_ne!(
-        snapshot.node(ids[3]).expect("next").style,
-        snapshot_after.node(ids[3]).expect("next").style
+        snapshot.item(ids[3]).expect("next").style,
+        snapshot_after.item(ids[3]).expect("next").style
     );
     let _ = engine;
 }
@@ -145,15 +146,15 @@ fn replace_all_children_reuses_nodes_for_paint_changes() {
 
     let updated = Widget::column(vec![cell(ids[0], green), cell(ids[1], green)]).with_id(root_id);
     assert!(tree.replace_all_children(root_id, updated.into_children()));
-    assert_eq!(tree.take_dirty(), Dirty::Paint(vec![ids[0]]));
+    assert_eq!(tree.take_dirty().visual, vec![ids[0]]);
     let incremental = tree.snapshot().expect("snapshot").clone();
     assert_eq!(
-        before.node(ids[1]).expect("unchanged").style,
-        incremental.node(ids[1]).expect("unchanged").style
+        before.item(ids[1]).expect("unchanged").style,
+        incremental.item(ids[1]).expect("unchanged").style
     );
     assert_ne!(
-        before.node(ids[0]).expect("changed").style,
-        incremental.node(ids[0]).expect("changed").style
+        before.item(ids[0]).expect("changed").style,
+        incremental.item(ids[0]).expect("changed").style
     );
 
     let mut fresh = WidgetTree::new(
@@ -168,12 +169,12 @@ fn replace_all_children_reuses_nodes_for_paint_changes() {
 
     let reordered = Widget::column(vec![cell(ids[1], green), cell(ids[0], green)]).with_id(root_id);
     assert!(tree.replace_all_children(root_id, reordered.into_children()));
-    assert_eq!(tree.take_dirty(), Dirty::Rebuild);
+    assert_eq!(tree.take_dirty(), Dirty::all());
     assert!(tree.contains(ids[0]));
     assert!(tree.contains(ids[1]));
     tree.layout(&mut engine, SIZE, 1.0).expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
-    assert!(snapshot.node(ids[1]).expect("second").y < snapshot.node(ids[0]).expect("first").y);
+    assert!(snapshot.item(ids[1]).expect("second").y < snapshot.item(ids[0]).expect("first").y);
 }
 
 #[test]
@@ -220,8 +221,8 @@ fn collapsed_borders_follow_visual_scroll_without_relayout() {
     let incremental = tree.snapshot().expect("snapshot").clone();
     let dirty = tree.take_dirty();
     assert!(
-        matches!(dirty, Dirty::Transform(_)),
-        "expected a transform frame, got {dirty:?}"
+        !dirty.geometry.is_empty() && dirty.visual.is_empty() && !dirty.rebuild,
+        "expected a geometry-only frame, got {dirty:?}"
     );
 
     assert!(tree.set_visible(WidgetId::new(1), false));

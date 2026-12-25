@@ -26,12 +26,12 @@ fn effect_reaches_the_snapshot() {
     .expect("layout");
 
     let snapshot = tree.snapshot().expect("snapshot");
-    assert_eq!(snapshot.nodes.len(), 2);
+    assert_eq!(snapshot.items.len(), 2);
     assert_eq!(
-        snapshot.nodes[1].effect.as_ref().map(|e| e.name),
+        snapshot.items[1].effect.as_ref().map(|e| e.name),
         Some("cover")
     );
-    assert_eq!(snapshot.nodes[0].effect, None);
+    assert_eq!(snapshot.items[0].effect, None);
 }
 
 #[test]

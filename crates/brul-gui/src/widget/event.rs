@@ -122,72 +122,60 @@ impl RawUiEvent {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Dirty {
-    #[default]
-    Empty,
-    Clock,
-    Transform(Vec<WidgetId>),
-    Paint(Vec<WidgetId>),
-    Rebuild,
+pub struct Dirty {
+    pub geometry: Vec<WidgetId>,
+    pub visual: Vec<WidgetId>,
+    pub clock: bool,
+    pub rebuild: bool,
 }
 
 impl Dirty {
     pub fn all() -> Self {
-        Self::Rebuild
+        Self {
+            rebuild: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn clock() -> Self {
+        Self {
+            clock: true,
+            ..Self::default()
+        }
     }
 
     pub fn from_ids(ids: impl Into<Vec<WidgetId>>) -> Self {
-        let ids = ids.into();
-        if ids.is_empty() {
-            Self::Empty
-        } else {
-            Self::Paint(ids)
+        Self {
+            visual: ids.into(),
+            ..Self::default()
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        matches!(self, Self::Empty)
+        !self.rebuild && !self.clock && self.geometry.is_empty() && self.visual.is_empty()
     }
 
     pub fn is_full(&self) -> bool {
-        matches!(self, Self::Rebuild)
+        self.rebuild
     }
 
-    pub fn is_transform(&self) -> bool {
-        matches!(self, Self::Transform(_))
-    }
-
-    pub fn ids(&self) -> &[WidgetId] {
-        match self {
-            Self::Transform(ids) | Self::Paint(ids) => ids,
-            Self::Empty | Self::Clock | Self::Rebuild => &[],
-        }
+    pub fn ids(&self) -> Vec<WidgetId> {
+        let mut ids = self.geometry.clone();
+        ids.extend(self.visual.iter().copied());
+        ids
     }
 
     pub fn contains(&self, id: WidgetId) -> bool {
-        self.is_full() || self.ids().contains(&id)
+        self.rebuild || self.geometry.contains(&id) || self.visual.contains(&id)
     }
 }
 
 impl std::ops::AddAssign<Dirty> for Dirty {
     fn add_assign(&mut self, other: Dirty) {
-        *self = match (std::mem::take(self), other) {
-            (Self::Rebuild, _) | (_, Self::Rebuild) => Self::Rebuild,
-            (Self::Empty, other) => other,
-            (current, Self::Empty) => current,
-            (Self::Clock, other) => other,
-            (current, Self::Clock) => current,
-            (Self::Paint(mut ids), Self::Paint(other))
-            | (Self::Paint(mut ids), Self::Transform(other))
-            | (Self::Transform(mut ids), Self::Paint(other)) => {
-                ids.extend(other);
-                Self::Paint(ids)
-            }
-            (Self::Transform(mut ids), Self::Transform(other)) => {
-                ids.extend(other);
-                Self::Transform(ids)
-            }
-        };
+        self.geometry.extend(other.geometry);
+        self.visual.extend(other.visual);
+        self.clock |= other.clock;
+        self.rebuild |= other.rebuild;
     }
 }
 

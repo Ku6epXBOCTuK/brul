@@ -107,9 +107,10 @@ pub struct WidgetTree {
     root: Slot,
     root_scroll: bool,
     geometry: Option<Geometry>,
-    snapshot: Option<WidgetSnapshot>,
-    snapshot_stale: bool,
-    pending: Vec<WidgetId>,
+    scene: Option<Scene>,
+    scene_stale: bool,
+    pending: Dirty,
+    last_patch: Option<Dirty>,
     texts: HashMap<WidgetId, ShapedText>,
     hovered: Vec<Slot>,
     pressed: Vec<Slot>,
@@ -117,14 +118,15 @@ pub struct WidgetTree {
     focused: Option<WidgetId>,
     modal_focus: Option<WidgetId>,
     modifiers: KeyModifiers,
-    dirty: HashSet<WidgetId>,
-    transform_dirty: HashSet<WidgetId>,
+    geometry_dirty: HashSet<WidgetId>,
+    visual_dirty: HashSet<WidgetId>,
+    reshape: HashSet<Slot>,
     painters: HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     painter_tokens: HashMap<WidgetId, u64>,
     next_painter_token: u64,
     ime_caret_areas: HashMap<WidgetId, CaretArea>,
     stale: HashSet<Slot>,
-    full_dirty: bool,
+    rebuild: bool,
     layout_dirty: bool,
     active_transitions: usize,
     external_animating: bool,
@@ -372,7 +374,11 @@ impl WidgetTree {
             return true;
         }
         self.retarget(slot);
-        self.mark_dirty(id);
+        if style.clip != fresh.clip {
+            self.invalidate_snapshot();
+        } else {
+            self.mark_dirty(id);
+        }
         true
     }
 
@@ -381,9 +387,7 @@ impl WidgetTree {
             return false;
         }
         self.sync_modal_focus();
-        self.snapshot = None;
-        self.full_dirty = true;
-        self.dirty.clear();
+        self.invalidate_snapshot();
         true
     }
 
@@ -402,7 +406,12 @@ impl WidgetTree {
         }
         *current = content;
         self.stale.insert(slot);
-        self.invalidate_layout();
+        if self.fixed_content_box(slot) {
+            self.reshape.insert(slot);
+            self.mark_visual(id);
+        } else {
+            self.invalidate_layout();
+        }
         true
     }
 
@@ -418,8 +427,19 @@ impl WidgetTree {
         }
         *current = image;
         self.stale.insert(slot);
-        self.invalidate_layout();
+        if self.fixed_content_box(slot) {
+            self.mark_visual(id);
+        } else {
+            self.invalidate_layout();
+        }
         true
+    }
+
+    fn fixed_content_box(&self, slot: Slot) -> bool {
+        let layer = self.nodes[slot.index()].layout_style();
+        self.geometry.is_some()
+            && matches!(layer.width, Dimension::Px(_))
+            && matches!(layer.height, Dimension::Px(_))
     }
 
     pub fn set_offset(&mut self, id: WidgetId, x: i32, y: i32) -> bool {
@@ -433,7 +453,7 @@ impl WidgetTree {
         self.nodes[slot.index()].offset = Some(offset);
         if let Some(geometry) = self.geometry.as_mut() {
             let shifted = render::set_offset_visual(&self.nodes, slot, offset, &mut geometry.boxes);
-            self.mark_transform(&shifted);
+            self.mark_geometry(&shifted);
         } else {
             self.invalidate_snapshot();
         }
@@ -458,58 +478,62 @@ impl WidgetTree {
     }
 
     fn invalidate_snapshot(&mut self) {
-        self.snapshot = None;
-        self.full_dirty = true;
-        self.dirty.clear();
-        self.transform_dirty.clear();
+        self.scene = None;
+        self.rebuild = true;
+        self.geometry_dirty.clear();
+        self.visual_dirty.clear();
+        self.pending = Dirty::all();
+        self.last_patch = None;
+        self.scene_stale = true;
     }
 
-    fn mark_transform(&mut self, shifted: &[Slot]) {
-        if self.full_dirty {
+    fn mark_geometry(&mut self, shifted: &[Slot]) {
+        if self.rebuild {
             return;
         }
         for &slot in shifted {
-            self.transform_dirty.insert(self.nodes[slot.index()].id);
+            self.geometry_dirty.insert(self.nodes[slot.index()].id);
         }
-        self.snapshot_stale = true;
+        self.scene_stale = true;
     }
 
-    fn refresh_collapsed_borders(&mut self) {
-        let (Some(geometry), Some(snapshot)) = (self.geometry.as_ref(), self.snapshot.as_ref())
-        else {
+    fn mark_visual(&mut self, id: WidgetId) {
+        if self.rebuild {
+            return;
+        }
+        for id in self.dirty_subtree([id].into_iter().collect()) {
+            self.visual_dirty.insert(id);
+        }
+        self.scene_stale = true;
+    }
+
+    pub fn reshape_text(&mut self, engine: &mut crate::TextEngine) {
+        let reshapes = std::mem::take(&mut self.reshape);
+        if reshapes.is_empty() {
+            return;
+        }
+        let Some(geometry) = self.geometry.as_ref() else {
             return;
         };
-        let mut collapsed = Vec::new();
-        let mut seen = HashSet::new();
-        for id in &self.transform_dirty {
-            let Some(&slot) = self.index.get(id) else {
-                continue;
-            };
-            let mut current = Some(slot);
-            while let Some(at) = current {
-                let node = &self.nodes[at.index()];
-                if node.border_mode == BorderMode::Collapsed && seen.insert(node.id) {
-                    collapsed.push(at);
-                }
-                current = node.parent;
-            }
+        let scale = geometry.scale;
+        let mut boxes = Vec::with_capacity(reshapes.len());
+        for slot in reshapes {
+            let layer = self.nodes[slot.index()].layout_style();
+            let width = geometry.boxes[slot.index()]
+                .width
+                .saturating_sub(crate::layout::inset_x(&layer));
+            boxes.push((self.nodes[slot.index()].id, Some(width)));
         }
-        if collapsed.is_empty() {
-            return;
-        }
-        let order: Vec<WidgetId> = snapshot.nodes.iter().map(|node| node.id).collect();
-        let nodes = &self.nodes;
-        let slot_index = &self.index;
-        let boxes = &geometry.boxes;
-        for slice in &mut self.snapshot.as_mut().expect("snapshot").borders {
-            let Some(&slot) = slot_index.get(&slice.owner) else {
-                continue;
-            };
-            if collapsed.contains(&slot)
-                && let Some(fresh) =
-                    frame::resolve_collapsed_borders(nodes, slot, slot_index, &order, boxes)
-            {
-                *slice = fresh;
+        for (id, width) in boxes {
+            if let Some(&slot) = self.index.get(&id) {
+                let _ = render::measure_text(
+                    &self.nodes[slot.index()],
+                    engine,
+                    &mut self.texts,
+                    width,
+                    scale,
+                );
+                self.mark_visual(id);
             }
         }
     }

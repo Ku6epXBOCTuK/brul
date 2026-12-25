@@ -23,9 +23,10 @@ impl WidgetTree {
             root: Slot(0),
             root_scroll: false,
             geometry: None,
-            snapshot: None,
-            snapshot_stale: false,
-            pending: Vec::new(),
+            scene: None,
+            scene_stale: false,
+            pending: Dirty::all(),
+            last_patch: None,
             texts: HashMap::new(),
             hovered: Vec::new(),
             pressed: Vec::new(),
@@ -33,14 +34,15 @@ impl WidgetTree {
             focused: None,
             modal_focus: None,
             modifiers: KeyModifiers::default(),
-            dirty: HashSet::new(),
-            transform_dirty: HashSet::new(),
+            geometry_dirty: HashSet::new(),
+            visual_dirty: HashSet::new(),
+            reshape: HashSet::new(),
             painters: HashMap::new(),
             painter_tokens: HashMap::new(),
             next_painter_token: 1,
             ime_caret_areas: HashMap::new(),
             stale: HashSet::new(),
-            full_dirty: true,
+            rebuild: true,
             layout_dirty: true,
             active_transitions: 0,
             external_animating: false,
@@ -558,9 +560,10 @@ impl WidgetTree {
     }
 
     fn invalidate(&mut self) {
-        self.snapshot = None;
-        self.dirty.clear();
-        self.full_dirty = true;
+        self.scene = None;
+        self.geometry_dirty.clear();
+        self.visual_dirty.clear();
+        self.rebuild = true;
         self.layout_dirty = true;
     }
 }

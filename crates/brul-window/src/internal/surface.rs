@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::ffi::c_void;
 
 use brul_gpu::effect::{EffectClock, Effects};
-use brul_gui::{Color, Cursor, Dirty, TextEngine, WidgetSnapshot};
+use brul_gui::{Color, Cursor, Dirty, Scene, TextEngine};
 #[cfg(windows)]
 use windows::Win32::Foundation::HWND;
 #[cfg(windows)]
@@ -174,7 +174,7 @@ pub(crate) trait TestRenderer {
     fn clear(&mut self) -> bool;
     fn render(
         &mut self,
-        snapshot: &WidgetSnapshot,
+        snapshot: &Scene,
         engine: &mut TextEngine,
         dirty: &Dirty,
         context: FrameContext<'_>,
@@ -205,7 +205,7 @@ impl Renderer {
     pub(crate) fn render(
         &mut self,
         surface: &dyn Surface,
-        snapshot: &WidgetSnapshot,
+        snapshot: &Scene,
         engine: &mut TextEngine,
         dirty: &Dirty,
         context: FrameContext<'_>,

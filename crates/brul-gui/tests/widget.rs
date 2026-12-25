@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use brul_gui::{
     CanvasSpec, Class, Color, Cursor, Dimension, Direction, DispatchEvent, DragRegion,
-    KeyModifiers, Layers, LayoutPatch, LayoutStyle, Padding, Paint, PlatformViewId, RawEvent, Size,
-    SnapshotContent, StateId, StyleSet, StyleState, TextAlign, TextEngine, TextLayout, TextStyle,
-    TextStylePatch, TextStyleSet, Texture, Transitions, Widget, WidgetError, WidgetId,
-    WidgetSnapshotNode, WidgetStyle, WidgetStylePatch, WidgetTree, ZOrder,
+    KeyModifiers, Layers, LayoutPatch, LayoutStyle, Padding, Paint, PlatformViewId, RawEvent,
+    SceneItem, Size, SnapshotContent, StateId, StyleSet, StyleState, TextAlign, TextEngine,
+    TextLayout, TextStyle, TextStylePatch, TextStyleSet, Texture, Transitions, Widget, WidgetError,
+    WidgetId, WidgetStyle, WidgetStylePatch, WidgetTree, ZOrder,
 };
 
 fn fixed(width: u32, height: u32) -> LayoutStyle {
@@ -31,7 +31,7 @@ fn style(background: Color) -> WidgetStyle {
     }
 }
 
-fn text_layout(node: &WidgetSnapshotNode) -> Rc<TextLayout> {
+fn text_layout(node: &SceneItem) -> Rc<TextLayout> {
     let SnapshotContent::Text {
         layout: Some(layout),
     } = &node.content
@@ -125,8 +125,8 @@ fn replacing_children_keeps_the_other_widgets() {
     )
     .expect("layout");
     let snapshot = tree.snapshot().cloned().expect("snapshot");
-    assert!(snapshot.nodes.iter().any(|node| node.id == second_id));
-    assert!(!snapshot.nodes.iter().any(|node| node.id == first_id));
+    assert!(snapshot.items.iter().any(|node| node.id == second_id));
+    assert!(!snapshot.items.iter().any(|node| node.id == first_id));
 }
 
 #[test]
@@ -328,11 +328,11 @@ fn children_are_placed_inside_padding_and_gap() {
             height: 100
         }
     );
-    let root_node = snapshot.node(root_id).expect("root");
+    let root_node = snapshot.item(root_id).expect("root");
     assert_eq!((root_node.x, root_node.y), (0, 0));
-    let first_node = snapshot.node(first_id).expect("first");
+    let first_node = snapshot.item(first_id).expect("first");
     assert_eq!((first_node.x, first_node.y), (10, 10));
-    let second_node = snapshot.node(second_id).expect("second");
+    let second_node = snapshot.item(second_id).expect("second");
     assert_eq!((second_node.x, second_node.y), (10, 35));
 }
 
@@ -364,7 +364,7 @@ fn percent_width_spans_a_generated_structure_wrapper() {
     )
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
-    let item = snapshot.node(item_id).expect("item");
+    let item = snapshot.item(item_id).expect("item");
 
     assert_eq!(item.width, 464);
     assert_eq!(item.x, 12);
@@ -403,8 +403,8 @@ fn a_structure_group_is_not_a_box() {
     )
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
-    let first = snapshot.node(first_id).expect("first");
-    let second = snapshot.node(second_id).expect("second");
+    let first = snapshot.item(first_id).expect("first");
+    let second = snapshot.item(second_id).expect("second");
 
     assert_eq!((first.x, first.y), (0, 0));
     assert_eq!(
@@ -450,8 +450,8 @@ fn text_in_an_auto_container_shapes_inside_its_padding() {
     }
     let reference_snapshot = reference_tree.snapshot().expect("snapshot");
     let snapshot = tree.snapshot().expect("snapshot");
-    let reference_node = reference_snapshot.node(reference_id).expect("reference");
-    let node = snapshot.node(text_id).expect("text");
+    let reference_node = reference_snapshot.item(reference_id).expect("reference");
+    let node = snapshot.item(text_id).expect("text");
 
     assert_eq!(node.height, reference_node.height);
     let text = text_layout(node);
@@ -482,7 +482,7 @@ fn text_is_measured_and_wrapped_by_layout() {
     )
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
-    let node = snapshot.node(text_id).expect("text");
+    let node = snapshot.item(text_id).expect("text");
 
     assert_eq!(node.width, 80);
     assert!(node.height > 28);
@@ -509,7 +509,7 @@ fn image_keeps_texture_size() {
     )
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
-    let node = snapshot.node(image_id).expect("image");
+    let node = snapshot.item(image_id).expect("image");
 
     assert_eq!((node.width, node.height), (2, 1));
     assert!(matches!(node.content, SnapshotContent::Image { .. }));
@@ -541,7 +541,7 @@ fn snapshot_carries_one_content_value_per_widget_kind() {
     )
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
-    let nodes = &snapshot.nodes;
+    let nodes = &snapshot.items;
 
     assert_eq!(nodes.len(), 5);
     assert!(matches!(nodes[0].content, SnapshotContent::View));
@@ -600,7 +600,7 @@ fn a_theme_switch_restyles_without_replacing_widget_ids() {
     let before = tree
         .snapshot()
         .expect("snapshot")
-        .node(id)
+        .item(id)
         .expect("node")
         .style
         .background;
@@ -608,7 +608,7 @@ fn a_theme_switch_restyles_without_replacing_widget_ids() {
     assert!(tree.set_theme(ThemeIndex::new(1)));
 
     let snapshot = tree.snapshot().expect("snapshot");
-    let node = snapshot.node(id).expect("node");
+    let node = snapshot.item(id).expect("node");
     assert_eq!(before, Paint::Color(Color::rgb(0xff, 0x00, 0x00)));
     assert_eq!(
         node.style.background,

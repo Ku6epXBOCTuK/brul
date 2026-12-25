@@ -4,7 +4,7 @@ use brul_gpu::effect::{
     EFFECT_FRAME_SIZE, EffectClock, EffectDef, EffectError, EffectFrame, EffectInstance,
     EffectPhase, Effects, effect_frame_bytes, effect_instance_bytes,
 };
-use brul_gui::WidgetSnapshot;
+use brul_gui::Scene;
 use wgpu::{
     BindGroup, BindGroupLayout, Buffer, Device, Queue, RenderPipeline, Sampler, Texture,
     TextureFormat, TextureView,
@@ -305,11 +305,11 @@ pub(crate) fn bind_group(
 }
 
 pub(crate) fn instances(
-    snapshot: &WidgetSnapshot,
+    snapshot: &Scene,
     effects: &Effects,
 ) -> (Vec<EffectInstance>, Vec<EffectRange>) {
     let mut grouped: HashMap<(&'static str, EffectPhase), Vec<EffectInstance>> = HashMap::new();
-    for node in &snapshot.nodes {
+    for node in &snapshot.items {
         let Some(spec) = &node.effect else {
             continue;
         };

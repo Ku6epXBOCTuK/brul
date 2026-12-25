@@ -226,7 +226,7 @@ pub(super) fn an_image_binding_reaches_the_tree_through_ui() {
     )
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
-    let node = snapshot.nodes.first().expect("node");
+    let node = snapshot.items.first().expect("node");
 
     assert!(node.width > 1);
 }
@@ -288,6 +288,6 @@ pub(super) fn every_binding_target_writes_its_own_state() {
     )
     .expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
-    let node = snapshot.node(ids[5]).cloned().expect("node");
+    let node = snapshot.item(ids[5]).cloned().expect("node");
     assert_eq!((node.x, node.y), (4, 6));
 }

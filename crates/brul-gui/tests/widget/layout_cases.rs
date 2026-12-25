@@ -24,14 +24,14 @@ fn a_class_restyles_a_built_widget_without_relayout() {
     assert!(!tree.layout_dirty());
     assert!(!tree.apply_class(id, Some(&class)));
 
-    let node = tree.snapshot().expect("snapshot").node(id).cloned();
+    let node = tree.snapshot().expect("snapshot").item(id).cloned();
     assert_eq!(
         node.expect("node").style.background,
         Paint::Color(Color::rgb(9, 8, 7))
     );
 
     assert!(tree.apply_class(id, None));
-    let node = tree.snapshot().expect("snapshot").node(id).cloned();
+    let node = tree.snapshot().expect("snapshot").item(id).cloned();
     assert_eq!(
         node.expect("node").style.background,
         Paint::Color(Color::rgb(1, 2, 3))
@@ -70,11 +70,11 @@ fn a_class_carries_state_patches_and_transitions() {
     };
     assert!(tree.apply_class(id, Some(&class)));
     tree.set_hovered(id, true);
-    let node = tree.snapshot().expect("snapshot").node(id).cloned();
+    let node = tree.snapshot().expect("snapshot").item(id).cloned();
     assert_eq!(node.expect("node").style.background, base.background);
 
     tree.advance(Duration::from_millis(200));
-    let node = tree.snapshot().expect("snapshot").node(id).cloned();
+    let node = tree.snapshot().expect("snapshot").item(id).cloned();
     assert_eq!(node.expect("node").style.background, hovered);
 }
 
@@ -91,7 +91,7 @@ fn a_style_patch_rewrites_the_snapshot_in_place() {
         height: 50,
     };
     tree.layout(&mut engine, viewport, 1.0).expect("layout");
-    let before = tree.snapshot().expect("snapshot").nodes.as_ptr();
+    let before = tree.snapshot().expect("snapshot").items.as_ptr();
 
     let class = Class {
         style: Layers::new(WidgetStylePatch {
@@ -108,9 +108,9 @@ fn a_style_patch_rewrites_the_snapshot_in_place() {
     );
 
     let snapshot = tree.snapshot().expect("snapshot");
-    assert_eq!(snapshot.nodes.as_ptr(), before, "patched in place");
+    assert_eq!(snapshot.items.as_ptr(), before, "patched in place");
     assert_eq!(
-        snapshot.node(id).expect("node").style.background,
+        snapshot.item(id).expect("node").style.background,
         Paint::Color(Color::rgb(9, 8, 7))
     );
     assert!(!tree.snapshot_dirty());
@@ -134,12 +134,10 @@ fn a_clip_change_rebuilds_the_child_clip_rects() {
         height: 40,
     };
     tree.layout(&mut engine, viewport, 1.0).expect("layout");
+    let snapshot = tree.snapshot().expect("snapshot");
     assert!(
-        tree.snapshot()
-            .expect("snapshot")
-            .node(child_id)
-            .expect("child")
-            .clips
+        snapshot
+            .clip_rects(snapshot.item(child_id).expect("child").clip)
             .is_empty()
     );
 
@@ -154,7 +152,7 @@ fn a_clip_change_rebuilds_the_child_clip_rects() {
     assert!(!tree.layout_dirty(), "clip does not relayout");
 
     let snapshot = tree.snapshot().expect("snapshot");
-    let clips = &snapshot.node(child_id).expect("child").clips;
+    let clips = snapshot.clip_rects(snapshot.item(child_id).expect("child").clip);
     assert_eq!(clips.len(), 1);
     assert_eq!(clips[0].radius, 8);
 }
@@ -209,12 +207,12 @@ fn a_class_carrying_a_layout_relayouts_the_widget() {
     assert!(tree.layout_dirty());
     tree.layout(&mut engine, viewport, 1.0).expect("relayout");
 
-    let node = tree.snapshot().expect("snapshot").node(id).cloned();
+    let node = tree.snapshot().expect("snapshot").item(id).cloned();
     assert_eq!(node.expect("node").width, 80);
 
     assert!(tree.apply_class(id, None));
     tree.layout(&mut engine, viewport, 1.0).expect("relayout");
-    let node = tree.snapshot().expect("snapshot").node(id).cloned();
+    let node = tree.snapshot().expect("snapshot").item(id).cloned();
     assert_eq!(node.expect("node").width, 50);
 }
 
@@ -239,7 +237,7 @@ fn a_class_can_turn_a_column_into_a_row() {
 
     tree.layout(&mut engine, viewport, 1.0).expect("layout");
     let snapshot = tree.snapshot().expect("snapshot");
-    assert_eq!(snapshot.node(second_id).expect("second").y, 25);
+    assert_eq!(snapshot.item(second_id).expect("second").y, 25);
 
     let class = Class {
         layout: LayoutPatch {
@@ -252,7 +250,7 @@ fn a_class_can_turn_a_column_into_a_row() {
     assert!(tree.layout_dirty());
     tree.layout(&mut engine, viewport, 1.0).expect("relayout");
     let snapshot = tree.snapshot().expect("snapshot");
-    let second = snapshot.node(second_id).expect("second");
+    let second = snapshot.item(second_id).expect("second");
     assert_eq!((second.x, second.y), (45, 0));
 }
 
@@ -282,20 +280,20 @@ fn a_grown_branch_is_laid_out_again_when_its_sibling_shrinks() {
     };
     tree.layout(&mut engine, viewport, 1.0).expect("layout");
     let before = tree.snapshot().cloned().expect("snapshot");
-    let right_before = before.node(right_id).expect("right").width;
+    let right_before = before.item(right_id).expect("right").width;
 
     assert!(tree.set_text(left_id, "a".to_string()));
     tree.layout(&mut engine, viewport, 1.0).expect("relayout");
     let after = tree.snapshot().cloned().expect("snapshot");
-    let right_after = after.node(right_id).expect("right").clone();
+    let right_after = after.item(right_id).expect("right").clone();
     assert!(right_after.width > right_before);
 
     let (mut fresh, _, fresh_right_id, fresh_inner_id) = build("a");
     fresh.layout(&mut engine, viewport, 1.0).expect("layout");
     let expected = fresh.snapshot().cloned().expect("snapshot");
-    let expected_right = expected.node(fresh_right_id).expect("right");
-    let inner = after.node(inner_id).expect("inner");
-    let expected_inner = expected.node(fresh_inner_id).expect("inner");
+    let expected_right = expected.item(fresh_right_id).expect("right");
+    let inner = after.item(inner_id).expect("inner");
+    let expected_inner = expected.item(fresh_inner_id).expect("inner");
 
     assert_eq!(right_after.width, expected_right.width);
     assert_eq!(right_after.height, expected_right.height);

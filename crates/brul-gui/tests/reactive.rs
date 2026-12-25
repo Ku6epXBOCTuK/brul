@@ -58,7 +58,7 @@ fn signal_change_reaches_widget_state_snapshot_and_dirty_set() {
         let mut tree = tree.borrow_mut();
         let snapshot = tree.snapshot().expect("snapshot");
         assert_eq!(
-            snapshot.node(id).expect("control").style.background,
+            snapshot.item(id).expect("control").style.background,
             Paint::Color(base)
         );
     }
@@ -72,7 +72,7 @@ fn signal_change_reaches_widget_state_snapshot_and_dirty_set() {
     let mut tree = tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
     assert_eq!(
-        snapshot.node(id).expect("control").style.background,
+        snapshot.item(id).expect("control").style.background,
         Paint::Color(checked)
     );
 }

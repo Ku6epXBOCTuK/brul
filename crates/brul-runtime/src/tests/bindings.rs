@@ -77,7 +77,7 @@ fn every_binding_target_writes_its_own_state() {
         )
         .expect("layout");
     let mut tree = tree.borrow_mut();
-    let node = tree.snapshot().expect("snapshot").node(ids[5]).cloned();
+    let node = tree.snapshot().expect("snapshot").item(ids[5]).cloned();
     let node = node.expect("node");
     assert_eq!((node.x, node.y), (4, 6));
 }

@@ -2,7 +2,7 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use brul_gui::{Color, Dirty, Frame, TextEngine, WidgetSnapshot};
+use brul_gui::{Color, Dirty, Frame, Scene, TextEngine};
 #[cfg(not(windows))]
 use log::warn;
 #[cfg(not(windows))]
@@ -61,7 +61,7 @@ impl SoftwareRenderer {
     pub(crate) fn render(
         &mut self,
         surface: &dyn Surface,
-        snapshot: &WidgetSnapshot,
+        snapshot: &Scene,
         engine: &mut TextEngine,
         dirty: &Dirty,
         scale: f32,

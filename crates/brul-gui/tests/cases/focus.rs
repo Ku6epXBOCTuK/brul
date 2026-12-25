@@ -55,14 +55,14 @@ fn focus_applies_the_focused_style_and_blur_removes_it() {
     tree.set_focused(Some(id));
     {
         let snapshot = tree.snapshot().expect("snapshot");
-        let node = snapshot.node(id).expect("field");
+        let node = snapshot.item(id).expect("field");
         assert!(node.state.focused);
         assert_eq!(node.style.background, focused);
     }
 
     tree.set_focused(None);
     let snapshot = tree.snapshot().expect("snapshot after blur");
-    let node = snapshot.node(id).expect("field after blur");
+    let node = snapshot.item(id).expect("field after blur");
     assert!(!node.state.focused);
     assert_eq!(node.style.background, base);
 }
@@ -82,7 +82,7 @@ fn replacing_the_same_children_keeps_the_focus_on_its_widget() {
     assert_eq!(tree.focused(), Some(first_id));
     {
         let snapshot = tree.snapshot().expect("snapshot");
-        assert!(snapshot.node(first_id).expect("first").state.focused);
-        assert!(!snapshot.node(second_id).expect("second").state.focused);
+        assert!(snapshot.item(first_id).expect("first").state.focused);
+        assert!(!snapshot.item(second_id).expect("second").state.focused);
     }
 }

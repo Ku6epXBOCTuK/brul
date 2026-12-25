@@ -396,6 +396,7 @@ name = "brul-gpu"
 version = "0.1.0"
 dependencies = [
  "brul-gui",
+ "bytemuck",
  "naga",
  "thiserror 2.0.21",
  "wgpu",
@@ -413,6 +414,7 @@ dependencies = [
  "brul-style",
  "brul-style-gen",
  "brul-test-fixtures",
+ "bytemuck",
  "cosmic-text",
  "fontdb",
  "image",
@@ -594,6 +596,7 @@ dependencies = [
  "brul-reactive",
  "brul-test-fixtures",
  "brul-window-config",
+ "bytemuck",
  "image",
  "log",
  "objc2-core-graphics",

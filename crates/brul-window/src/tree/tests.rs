@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use brul_gui::{
     Cursor, Dimension, Dirty, DispatchEvent, DragRegion, EffectSpec, Event, KeyCode, KeyModifiers,
-    KeyPress, LayoutStyle, PlatformViewId, RawEvent, RawUiEvent, Size, StateId, StyleSet,
-    TextEngine, TimerOwner, UiEvent, Widget, WidgetError, WidgetSnapshot, WidgetStyle, WidgetTree,
+    KeyPress, LayoutStyle, PlatformViewId, RawEvent, RawUiEvent, Scene, Size, StateId, StyleSet,
+    TextEngine, TimerOwner, UiEvent, Widget, WidgetError, WidgetStyle, WidgetTree,
 };
 
 use winit::event_loop::ControlFlow;
@@ -143,7 +143,7 @@ impl TestRenderer for FakeRenderer {
 
     fn render(
         &mut self,
-        _snapshot: &WidgetSnapshot,
+        _snapshot: &Scene,
         _engine: &mut brul_gui::TextEngine,
         _dirty: &Dirty,
         _context: crate::surface::FrameContext<'_>,

@@ -2,10 +2,10 @@ use std::rc::Rc;
 
 use brul_gpu::GpuColor;
 use brul_gpu::effect::EffectPhase;
-use brul_gui::{Atlas, Dirty, TextEngine, Texture, WidgetSnapshot};
+use brul_gui::{Atlas, Dirty, Scene, TextEngine, Texture};
 
 use crate::frame::{FrameStages, Mark, Stage};
-use crate::gpu_frame::{CLIP, DECOR, GLYPH, IMAGE, SHAPE};
+use crate::gpu_frame::{CLIP, DECOR, GLYPH, IMAGE, SHAPE, Upload};
 use crate::surface::FrameContext;
 
 use super::effects::EffectRange;
@@ -93,7 +93,7 @@ impl Gpu {
     pub(crate) fn render(
         &mut self,
         surface: &dyn crate::surface::Surface,
-        snapshot: &WidgetSnapshot,
+        snapshot: &Scene,
         engine: &mut TextEngine,
         dirty: &Dirty,
         context: FrameContext<'_>,
@@ -116,36 +116,28 @@ impl Gpu {
             let image_len = self.frame.buffer(IMAGE).len();
             let instance_len = shape_len + decor_len;
             let quad_len = glyph_len + image_len;
-            let clip_grown = clip_len > self.clip_capacity;
-            let instance_grown = instance_len > self.instance_capacity;
-            let quad_grown = quad_len > self.quad_capacity;
-            if clip_grown {
-                self.clip_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("brul-clips"),
-                    size: clip_len as u64,
-                    usage: brul_gpu::instance_usage(),
-                    mapped_at_creation: false,
-                });
-                self.clip_capacity = clip_len;
-                self.textures.invalidate();
-            }
-            if instance_grown {
-                self.instance_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("brul-shape-instances"),
-                    size: instance_len as u64,
-                    usage: brul_gpu::instance_usage(),
-                    mapped_at_creation: false,
-                });
-                self.instance_capacity = instance_len;
-            }
-            if quad_grown {
-                self.quad_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("brul-quad-instances"),
-                    size: quad_len as u64,
-                    usage: brul_gpu::instance_usage(),
-                    mapped_at_creation: false,
-                });
-                self.quad_capacity = quad_len;
+            let clip_grown = ensure_buffer(
+                &self.device,
+                &mut self.clip_buffer,
+                &mut self.clip_capacity,
+                clip_len,
+                "brul-clips",
+            );
+            let instance_grown = ensure_buffer(
+                &self.device,
+                &mut self.instance_buffer,
+                &mut self.instance_capacity,
+                instance_len,
+                "brul-shape-instances",
+            );
+            let quad_grown = ensure_buffer(
+                &self.device,
+                &mut self.quad_buffer,
+                &mut self.quad_capacity,
+                quad_len,
+                "brul-quad-instances",
+            );
+            if clip_grown || quad_grown {
                 self.textures.invalidate();
             }
             if clip_grown {
@@ -153,26 +145,59 @@ impl Gpu {
                     .write_buffer(&self.clip_buffer, 0, self.frame.buffer(CLIP));
             }
             if instance_grown {
-                let mut bytes = self.frame.buffer(SHAPE).to_vec();
-                bytes.extend_from_slice(self.frame.buffer(DECOR));
-                self.queue.write_buffer(&self.instance_buffer, 0, &bytes);
+                write_split(
+                    &self.queue,
+                    &self.instance_buffer,
+                    self.frame.buffer(SHAPE),
+                    self.frame.buffer(DECOR),
+                    0,
+                    instance_len,
+                );
             }
             if quad_grown {
-                let mut bytes = self.frame.buffer(GLYPH).to_vec();
-                bytes.extend_from_slice(self.frame.buffer(IMAGE));
-                self.queue.write_buffer(&self.quad_buffer, 0, &bytes);
+                write_split(
+                    &self.queue,
+                    &self.quad_buffer,
+                    self.frame.buffer(GLYPH),
+                    self.frame.buffer(IMAGE),
+                    0,
+                    quad_len,
+                );
             }
-            for upload in uploads {
-                let (buffer, offset) = match upload.buffer {
-                    CLIP if !clip_grown => (&self.clip_buffer, upload.offset),
-                    SHAPE if !instance_grown => (&self.instance_buffer, upload.offset),
-                    DECOR if !instance_grown => (&self.instance_buffer, shape_len + upload.offset),
-                    GLYPH if !quad_grown => (&self.quad_buffer, upload.offset),
-                    IMAGE if !quad_grown => (&self.quad_buffer, glyph_len + upload.offset),
-                    _ => continue,
-                };
-                self.queue
-                    .write_buffer(buffer, offset as u64, &upload.bytes);
+            let grown = [clip_grown, instance_grown, quad_grown];
+            let mut ranges: [Option<(usize, usize)>; 3] = [None; 3];
+            for upload in &uploads {
+                let (physical, offset, end) = physical_range(upload, shape_len, glyph_len);
+                if !grown[physical] {
+                    merge_range(&mut ranges[physical], offset, end);
+                }
+            }
+            if let Some((offset, end)) = ranges[0] {
+                self.queue.write_buffer(
+                    &self.clip_buffer,
+                    offset as u64,
+                    &self.frame.buffer(CLIP)[offset..end],
+                );
+            }
+            if let Some((offset, end)) = ranges[1] {
+                write_split(
+                    &self.queue,
+                    &self.instance_buffer,
+                    self.frame.buffer(SHAPE),
+                    self.frame.buffer(DECOR),
+                    offset,
+                    end,
+                );
+            }
+            if let Some((offset, end)) = ranges[2] {
+                write_split(
+                    &self.queue,
+                    &self.quad_buffer,
+                    self.frame.buffer(GLYPH),
+                    self.frame.buffer(IMAGE),
+                    offset,
+                    end,
+                );
             }
             if self.shape_bind_group.is_none() || clip_grown || instance_grown {
                 self.shape_bind_group =
@@ -217,9 +242,9 @@ impl Gpu {
             if self.effects_enabled {
                 let mut effects_changed = dirty.is_full();
                 if !effects_changed {
-                    for &id in dirty.ids() {
+                    for id in dirty.ids() {
                         let active = snapshot.index.get(&id).is_some_and(|&i| {
-                            let node = &snapshot.nodes[i];
+                            let node = &snapshot.items[i];
                             node.effect.as_ref().is_some_and(|spec| {
                                 node.width > 0
                                     && node.height > 0
@@ -236,7 +261,7 @@ impl Gpu {
                 if effects_changed {
                     let (instances, ranges) = super::effects::instances(snapshot, context.effects);
                     self.effect_nodes = snapshot
-                        .nodes
+                        .items
                         .iter()
                         .filter(|node| {
                             node.effect.as_ref().is_some_and(|spec| {
@@ -636,6 +661,72 @@ impl FrameTarget<'_> {
             surface.pre_present_notify();
             queue.present(frame);
         }
+    }
+}
+
+fn ensure_buffer(
+    device: &wgpu::Device,
+    buffer: &mut wgpu::Buffer,
+    capacity: &mut usize,
+    len: usize,
+    label: &'static str,
+) -> bool {
+    if len <= *capacity {
+        return false;
+    }
+    *buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: len as u64,
+        usage: brul_gpu::instance_usage(),
+        mapped_at_creation: false,
+    });
+    *capacity = len;
+    true
+}
+
+fn physical_range(upload: &Upload, shape_len: usize, glyph_len: usize) -> (usize, usize, usize) {
+    let base = match upload.buffer {
+        DECOR => shape_len,
+        IMAGE => glyph_len,
+        _ => 0,
+    };
+    let physical = match upload.buffer {
+        CLIP => 0,
+        SHAPE | DECOR => 1,
+        _ => 2,
+    };
+    (
+        physical,
+        base + upload.offset,
+        base + upload.offset + upload.len,
+    )
+}
+
+fn merge_range(range: &mut Option<(usize, usize)>, offset: usize, end: usize) {
+    *range = Some(match *range {
+        Some((start, previous_end)) => (start.min(offset), previous_end.max(end)),
+        None => (offset, end),
+    });
+}
+
+fn write_split(
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    left: &[u8],
+    right: &[u8],
+    offset: usize,
+    end: usize,
+) {
+    if end <= left.len() {
+        queue.write_buffer(buffer, offset as u64, &left[offset..end]);
+    } else if offset >= left.len() {
+        let split = left.len();
+        queue.write_buffer(buffer, offset as u64, &right[offset - split..end - split]);
+    } else {
+        let split = left.len();
+        let mut bytes = left[offset..].to_vec();
+        bytes.extend_from_slice(&right[..end - split]);
+        queue.write_buffer(buffer, offset as u64, &bytes);
     }
 }
 

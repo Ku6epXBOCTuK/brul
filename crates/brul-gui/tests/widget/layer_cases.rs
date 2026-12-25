@@ -35,12 +35,12 @@ fn layer_covers_the_window_ignoring_root_padding() {
     .expect("layout");
 
     let snapshot = tree.snapshot().expect("snapshot");
-    let layer_box = snapshot.node(layer_id).expect("layer");
+    let layer_box = snapshot.item(layer_id).expect("layer");
     assert_eq!(
         (layer_box.x, layer_box.y, layer_box.width, layer_box.height),
         (0, 0, 200, 120)
     );
-    let content_box = snapshot.node(content_id).expect("content");
+    let content_box = snapshot.item(content_id).expect("content");
     assert_eq!((content_box.x, content_box.y), (20, 20));
 }
 
@@ -65,7 +65,7 @@ fn layer_is_snapshotted_after_content_declared_later() {
     .expect("layout");
 
     let snapshot = tree.snapshot().expect("snapshot");
-    let position = |id| snapshot.nodes.iter().position(|node| node.id == id);
+    let position = |id| snapshot.items.iter().position(|node| node.id == id);
     assert!(position(content_id) < position(layer_id));
 }
 
@@ -99,11 +99,11 @@ fn a_layer_child_takes_input_before_content() {
 
     assert_eq!(tree.hit(5, 5).expect("hit"), Some(scrim_id));
     assert_ne!(tree.hit(5, 5).expect("hit"), Some(button_id));
-    assert!(tree.snapshot().expect("snapshot").node(layer_id).is_some());
+    assert!(tree.snapshot().expect("snapshot").item(layer_id).is_some());
     assert!(
         tree.snapshot()
             .expect("snapshot")
-            .node(content_id)
+            .item(content_id)
             .is_some()
     );
 }
@@ -206,7 +206,7 @@ fn backdrop_is_snapshotted_before_content_and_does_not_take_input() {
     .expect("layout");
 
     let snapshot = tree.snapshot().expect("snapshot");
-    let position = |id| snapshot.nodes.iter().position(|node| node.id == id);
+    let position = |id| snapshot.items.iter().position(|node| node.id == id);
     assert!(position(backdrop_id) < position(content_id));
     assert_eq!(tree.hit(5, 5).expect("hit"), Some(content_id));
 }

@@ -383,3 +383,52 @@ What the stages show:
   `apps/table`; BRUL-923 owns the `view_index` rebuild.
 - `stable-idle` is about 0.5 us, matching the live window that skips a frame
   with no dirty state.
+
+## 2026-12-25, flat scene with geometry and visual passes (BRUL-920)
+
+Measured on the same machine, toolchain, viewport and command as the BRUL-918
+section:
+`cargo bench -p manual_table --bench frame -- --warm-up-time 0.5 --measurement-time 1 --sample-size 10`.
+The scene is now a flat `Scene` with shared clip ranges and first-class
+collapsed border segment items. `Dirty` carries separate `geometry` and `visual`
+id sets. The GPU cache uses flat typed instance arrays indexed by scene item and
+coalesces uploads into at most three `queue.write_buffer` calls. Values are
+median in us.
+
+| Scenario | input | reactive | advance | layout | snapshot | gpu_buffers | submit |
+| -------- | ----: | -------: | ------: | -----: | -------: | ----------: | -----: |
+| stable   |   0.0 |      0.0 |     0.5 |    0.0 |    118.7 |       144.4 |   66.7 |
+| hover    |   2.4 |    286.7 |     0.5 |    0.0 |    137.5 |       156.2 |   84.7 |
+| scroll   |   1.7 |     79.1 |     0.4 |    0.0 |    126.9 |       170.0 |   69.4 |
+
+Forced GPU groups, median in us (`/incremental` uses
+`FramePolicy::Incremental`):
+
+| Scenario               | snapshot | gpu_buffers | submit | gpu_complete |
+| ---------------------- | -------: | ----------: | -----: | -----------: |
+| stable/gpu             |    119.0 |       142.9 |   67.0 |        505.4 |
+| hover/gpu              |    121.5 |       140.3 |   70.5 |        854.7 |
+| hover/gpu/incremental  |     75.5 |       159.9 |   69.9 |        873.6 |
+| scroll/gpu             |    116.3 |       141.1 |   66.0 |        554.7 |
+| scroll/gpu/incremental |     83.9 |       252.0 |   67.6 |        644.6 |
+
+What changed:
+
+- Forced `gpu_buffers` at 100 000 rows dropped from 183 to 143 us on stable, 196
+  to 140 us on hover, and 403 to 141 us on scroll. The cache no longer walks a
+  `WidgetId` hash map or diffs padded slots per node.
+- Forced `snapshot` is now about 115-120 us because `Dirty::all()` rebuilds the
+  whole flat scene; the BRUL-918 snapshot column measured a partial patch.
+  Forced frames still exercise the full rebuild path, so this is an honest
+  comparison of full-frame cost.
+- `layout` stays at 0 us on hover and scroll. Text and image updates on
+  fixed-size boxes no longer invalidate layout.
+- `submit` stays near 66-70 us. It is wgpu encode and present cost, with no
+  scene walk, so this change does not target it.
+- Incremental scroll falls back to a full GPU cache rebuild when a cell's text
+  changes its glyph count: flat slots have fixed byte offsets within a frame, so
+  a changed instance length cannot be patched in place. Incremental hover
+  updates the changed visual items and their collapsed border segments.
+- The hover action now alternates two cells to produce a real state change in
+  incremental mode; its 287 us `reactive` stage is `manual_table::project`
+  application work, owned by BRUL-922.

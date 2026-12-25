@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use brul_gui::{PlatformViewId, SnapshotContent, WidgetSnapshot};
+use brul_gui::{PlatformViewId, Scene, SnapshotContent};
 use raw_window_handle::{HasWindowHandle, WindowHandle};
 use thiserror::Error;
 
@@ -330,13 +330,9 @@ impl PlatformViews {
         self.backend.set_focus(id)
     }
 
-    pub(crate) fn sync(
-        &mut self,
-        snapshot: &WidgetSnapshot,
-        scale: f64,
-    ) -> Result<(), WindowError> {
+    pub(crate) fn sync(&mut self, snapshot: &Scene, scale: f64) -> Result<(), WindowError> {
         let targets = snapshot
-            .nodes
+            .items
             .iter()
             .filter_map(|node| {
                 let SnapshotContent::PlatformView { spec } = &node.content else {
@@ -406,7 +402,7 @@ mod tests {
         }
     }
 
-    fn snapshot(source: &str, width: u32) -> WidgetSnapshot {
+    fn snapshot(source: &str, width: u32) -> Scene {
         let mut engine = TextEngine::new();
         let mut tree = WidgetTree::new(
             Widget::platform_view(PlatformViewId::new(StateId::source("test", "view")), source)

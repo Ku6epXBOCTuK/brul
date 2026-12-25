@@ -88,15 +88,17 @@ fn collapsed_borders_are_resolved_once_from_layout_boxes() {
 
     for id in ids {
         assert_eq!(
-            snapshot.node(id).expect("cell").border,
+            snapshot.item(id).expect("cell").border,
             brul_gui::Border::empty()
         );
     }
-    assert_eq!(snapshot.borders.len(), 1);
-    assert_eq!(
-        snapshot.borders[0].owner,
-        snapshot.nodes[snapshot.borders[0].node].id
-    );
+    let segments: Vec<_> = snapshot
+        .items
+        .iter()
+        .filter(|item| item.is_segment())
+        .collect();
+    assert!(!segments.is_empty());
+    assert!(segments.iter().all(|item| item.owner == segments[0].owner));
 
     let mut commands = Vec::new();
     draw_commands(snapshot, &Dirty::all(), &mut engine, 1.0, &mut commands);
@@ -136,9 +138,10 @@ fn collapsed_borders_follow_hover_changes() {
     tree.set_hovered(ids[0], true);
     let snapshot = tree.snapshot().expect("snapshot");
     assert!(
-        snapshot.borders[0]
-            .segments
+        snapshot
+            .items
             .iter()
+            .filter_map(|item| item.segment)
             .any(|segment| segment.color == HOVER)
     );
 }
@@ -183,6 +186,6 @@ fn visual_scroll_moves_hit_test_without_relayout() {
 
     assert!(tree.scroll_by(WidgetId::new(999), 40));
     let snapshot = tree.snapshot().expect("snapshot");
-    assert_eq!(snapshot.node(WidgetId::new(1)).expect("first").y, -40);
+    assert_eq!(snapshot.item(WidgetId::new(1)).expect("first").y, -40);
     assert_eq!(tree.hit(10, 10).expect("hit"), Some(WidgetId::new(3)));
 }

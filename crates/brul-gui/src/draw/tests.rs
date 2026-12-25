@@ -1,7 +1,7 @@
 use super::*;
 use crate::{Size, TextEngine, VerticalAlign, Widget, WidgetTree};
 
-fn text_snapshot() -> WidgetSnapshot {
+fn text_snapshot() -> Scene {
     let root = Widget::column(vec![Widget::text("ab")]);
     let mut engine = TextEngine::new();
     let mut tree = WidgetTree::new(root);
@@ -17,11 +17,11 @@ fn text_snapshot() -> WidgetSnapshot {
     tree.snapshot().expect("snapshot").clone()
 }
 
-fn text_node(snapshot: &mut WidgetSnapshot) -> &mut WidgetSnapshotNode {
-    snapshot.nodes.last_mut().expect("text")
+fn text_node(snapshot: &mut Scene) -> &mut SceneItem {
+    snapshot.items.last_mut().expect("text")
 }
 
-fn draw(snapshot: &WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> {
+fn draw(snapshot: &Scene, dirty: &Dirty) -> Vec<DrawCommand> {
     let mut engine = TextEngine::new();
     let mut commands = Vec::new();
     draw_commands(snapshot, dirty, &mut engine, 1.0, &mut commands);
@@ -58,17 +58,12 @@ fn vertical_align_offsets_glyphs() {
 #[test]
 fn dirty_limits_commands_to_the_listed_node() {
     let snapshot = text_snapshot();
-    let first = snapshot.nodes[0].id;
+    let first = snapshot.items[0].id;
     let dirty = Dirty::from_ids(vec![first]);
 
     let commands = draw(&snapshot, &dirty);
 
-    assert!(commands.iter().all(|command| match command {
-        DrawCommand::Shape(shape) => shape.node == 0,
-        DrawCommand::Glyph(glyph) => glyph.node == 0,
-        DrawCommand::Rect(rect) => rect.node == 0,
-        DrawCommand::Image(image) => image.node == 0,
-    }));
+    assert!(commands.iter().all(|command| command.item() == 0));
 }
 
 #[test]

@@ -4,7 +4,7 @@ use brul_gui::{
     StyleSet, TextEngine, Widget, WidgetStyle, WidgetTree, draw_commands,
 };
 
-fn snapshot(style: WidgetStyle, border_width: u32) -> brul_gui::WidgetSnapshot {
+fn snapshot(style: WidgetStyle, border_width: u32) -> brul_gui::Scene {
     let root = Widget::column(Vec::new())
         .with_layout(LayoutStyle {
             width: Dimension::Px(20),
@@ -27,7 +27,7 @@ fn snapshot(style: WidgetStyle, border_width: u32) -> brul_gui::WidgetSnapshot {
     tree.snapshot().expect("snapshot").clone()
 }
 
-fn two_node_snapshot() -> brul_gui::WidgetSnapshot {
+fn two_node_snapshot() -> brul_gui::Scene {
     let solid = || {
         Widget::column(Vec::new())
             .with_layout(LayoutStyle {
@@ -54,7 +54,7 @@ fn two_node_snapshot() -> brul_gui::WidgetSnapshot {
     tree.snapshot().expect("snapshot").clone()
 }
 
-fn draw(snapshot: &brul_gui::WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> {
+fn draw(snapshot: &brul_gui::Scene, dirty: &Dirty) -> Vec<DrawCommand> {
     let mut engine = TextEngine::new();
     let mut commands = Vec::new();
     draw_commands(snapshot, dirty, &mut engine, 1.0, &mut commands);
@@ -64,11 +64,11 @@ fn draw(snapshot: &brul_gui::WidgetSnapshot, dirty: &Dirty) -> Vec<DrawCommand> 
 #[test]
 fn a_dirty_filter_builds_only_changed_shapes() {
     let snapshot = two_node_snapshot();
-    let full = shape_instances(&draw(&snapshot, &Dirty::all()), &[]);
+    let full = shape_instances(&draw(&snapshot, &Dirty::all()));
     assert_eq!(full.len(), 2);
-    let dirty = Dirty::from_ids(vec![snapshot.nodes.last().expect("node").id]);
+    let dirty = Dirty::from_ids(vec![snapshot.items.last().expect("node").id]);
 
-    let shapes = shape_instances(&draw(&snapshot, &dirty), &[]);
+    let shapes = shape_instances(&draw(&snapshot, &dirty));
 
     assert_eq!(shapes, vec![*full.last().expect("shape")]);
 }
@@ -97,7 +97,7 @@ fn a_solid_node_becomes_one_shape_with_border_coverage() {
         2,
     );
 
-    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()), &[]);
+    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()));
     assert_eq!(shapes.len(), 1);
     assert_eq!(shapes[0].bounds, [0.0, 0.0, 20.0, 20.0]);
     assert_eq!(shapes[0].params, [4.0, 0.0, 0.0, 0.5]);
@@ -127,7 +127,7 @@ fn a_shadow_adds_a_separate_padded_instance() {
         0,
     );
 
-    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()), &[]);
+    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()));
     assert_eq!(shapes.len(), 2);
     assert_eq!(shapes[0].extra, [0.0, 2.0, 3.0, 2.0]);
     assert_eq!(shapes[0].padding[0], 7.0);
@@ -137,19 +137,19 @@ fn a_shadow_adds_a_separate_padded_instance() {
 
 #[test]
 fn absolute_clip_ranges_reach_the_shapes() {
-    let snapshot = snapshot(
+    let mut snapshot = snapshot(
         WidgetStyle {
             background: Paint::Color(Color::rgb(255, 0, 0)),
             ..WidgetStyle::default()
         },
         0,
     );
-    let ranges = [ClipRange {
+    snapshot.items[0].clip = ClipRange {
         offset: 3,
         count: 2,
-    }];
+    };
 
-    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()), &ranges);
+    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()));
 
     assert_eq!(shapes.len(), 1);
     assert_eq!(shapes[0].padding, [1.0, 3.0, 2.0, 0.0]);
@@ -164,16 +164,15 @@ fn instances_are_a_projection_of_the_draw_commands() {
         },
         0,
     );
-    let node = &mut snapshot.nodes[0];
+    let node = &mut snapshot.items[0];
     node.content_x = 3;
     node.content_y = 5;
-    let ranges = [];
 
     let mut engine = TextEngine::new();
     let mut commands = Vec::new();
     draw_commands(&snapshot, &Dirty::all(), &mut engine, 1.0, &mut commands);
-    let shapes = shape_instances(&commands, &ranges);
-    let decor = decoration_instances(&commands, &ranges);
+    let shapes = shape_instances(&commands);
+    let decor = decoration_instances(&commands);
 
     let command_shapes: Vec<_> = commands
         .iter()
@@ -223,7 +222,7 @@ fn a_gradient_sets_the_angle_and_end_colors() {
         0,
     );
 
-    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()), &[]);
+    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()));
     assert_eq!(shapes.len(), 1);
     assert_eq!(shapes[0].extra[0], 90.0);
     assert_eq!(shapes[0].from[0], 10.0 / 255.0);
