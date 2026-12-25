@@ -4,6 +4,7 @@ use brul_gpu::GpuColor;
 use brul_gpu::effect::EffectPhase;
 use brul_gui::{Atlas, Dirty, TextEngine, Texture, WidgetSnapshot};
 
+use crate::frame::{FrameStages, Mark, Stage};
 use crate::gpu_frame::{CLIP, DECOR, GLYPH, IMAGE, SHAPE};
 use crate::surface::FrameContext;
 
@@ -96,140 +97,150 @@ impl Gpu {
         engine: &mut TextEngine,
         dirty: &Dirty,
         context: FrameContext<'_>,
+        mut stages: Option<&mut FrameStages>,
     ) -> bool {
         let (width, height) = surface.size();
-        let uploads = self.frame.update(snapshot, engine, dirty, context.scale);
-        let atlas = engine.atlas();
-        let clip_len = self.frame.buffer(CLIP).len();
-        let shape_len = self.frame.buffer(SHAPE).len();
-        let decor_len = self.frame.buffer(DECOR).len();
-        let glyph_len = self.frame.buffer(GLYPH).len();
-        let image_len = self.frame.buffer(IMAGE).len();
-        let instance_len = shape_len + decor_len;
-        let quad_len = glyph_len + image_len;
-        let clip_grown = clip_len > self.clip_capacity;
-        let instance_grown = instance_len > self.instance_capacity;
-        let quad_grown = quad_len > self.quad_capacity;
-        if clip_grown {
-            self.clip_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("brul-clips"),
-                size: clip_len as u64,
-                usage: brul_gpu::instance_usage(),
-                mapped_at_creation: false,
-            });
-            self.clip_capacity = clip_len;
-            self.textures.invalidate();
-        }
-        if instance_grown {
-            self.instance_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("brul-shape-instances"),
-                size: instance_len as u64,
-                usage: brul_gpu::instance_usage(),
-                mapped_at_creation: false,
-            });
-            self.instance_capacity = instance_len;
-        }
-        if quad_grown {
-            self.quad_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("brul-quad-instances"),
-                size: quad_len as u64,
-                usage: brul_gpu::instance_usage(),
-                mapped_at_creation: false,
-            });
-            self.quad_capacity = quad_len;
-            self.textures.invalidate();
-        }
-        if clip_grown {
-            self.queue
-                .write_buffer(&self.clip_buffer, 0, self.frame.buffer(CLIP));
-        }
-        if instance_grown {
-            let mut bytes = self.frame.buffer(SHAPE).to_vec();
-            bytes.extend_from_slice(self.frame.buffer(DECOR));
-            self.queue.write_buffer(&self.instance_buffer, 0, &bytes);
-        }
-        if quad_grown {
-            let mut bytes = self.frame.buffer(GLYPH).to_vec();
-            bytes.extend_from_slice(self.frame.buffer(IMAGE));
-            self.queue.write_buffer(&self.quad_buffer, 0, &bytes);
-        }
-        for upload in uploads {
-            let (buffer, offset) = match upload.buffer {
-                CLIP if !clip_grown => (&self.clip_buffer, upload.offset),
-                SHAPE if !instance_grown => (&self.instance_buffer, upload.offset),
-                DECOR if !instance_grown => (&self.instance_buffer, shape_len + upload.offset),
-                GLYPH if !quad_grown => (&self.quad_buffer, upload.offset),
-                IMAGE if !quad_grown => (&self.quad_buffer, glyph_len + upload.offset),
-                _ => continue,
-            };
-            self.queue
-                .write_buffer(buffer, offset as u64, &upload.bytes);
-        }
-        let viewport = [
-            f32::to_ne_bytes(width as f32),
-            f32::to_ne_bytes(height as f32),
-        ]
-        .concat();
-        if self.viewport != viewport {
-            self.queue.write_buffer(&self.viewport_buffer, 0, &viewport);
-            self.viewport = viewport;
-        }
+        let atlas;
+        let shape_count;
+        let decor_count;
+        let glyph_count;
+        let image_ranges;
         let mut effect_ranges = Vec::new();
-        if self.effects_enabled {
-            let (instances, ranges) = super::effects::instances(snapshot, context.effects);
-            effect_ranges = ranges;
-            let mut writer = super::effects::EffectWriter::new(
-                &self.device,
-                &self.queue,
-                &self.effect_uniform_buffer,
-                &mut self.effect_buffer,
-                &mut self.effect_capacity,
-            );
-            self.effect_uploads.sync(
-                &mut writer,
-                context.clock,
-                [width as f32, height as f32, 0.0, 0.0],
-                &instances,
-            );
-            effect_ranges.retain(|range| {
-                let Some(def) = context.effects.get(range.name) else {
-                    return false;
+        {
+            let _mark = Mark::new(stages.as_deref_mut(), Stage::GpuBuffers);
+            let uploads = self.frame.update(snapshot, engine, dirty, context.scale);
+            atlas = engine.atlas();
+            let clip_len = self.frame.buffer(CLIP).len();
+            let shape_len = self.frame.buffer(SHAPE).len();
+            let decor_len = self.frame.buffer(DECOR).len();
+            let glyph_len = self.frame.buffer(GLYPH).len();
+            let image_len = self.frame.buffer(IMAGE).len();
+            let instance_len = shape_len + decor_len;
+            let quad_len = glyph_len + image_len;
+            let clip_grown = clip_len > self.clip_capacity;
+            let instance_grown = instance_len > self.instance_capacity;
+            let quad_grown = quad_len > self.quad_capacity;
+            if clip_grown {
+                self.clip_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("brul-clips"),
+                    size: clip_len as u64,
+                    usage: brul_gpu::instance_usage(),
+                    mapped_at_creation: false,
+                });
+                self.clip_capacity = clip_len;
+                self.textures.invalidate();
+            }
+            if instance_grown {
+                self.instance_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("brul-shape-instances"),
+                    size: instance_len as u64,
+                    usage: brul_gpu::instance_usage(),
+                    mapped_at_creation: false,
+                });
+                self.instance_capacity = instance_len;
+            }
+            if quad_grown {
+                self.quad_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("brul-quad-instances"),
+                    size: quad_len as u64,
+                    usage: brul_gpu::instance_usage(),
+                    mapped_at_creation: false,
+                });
+                self.quad_capacity = quad_len;
+                self.textures.invalidate();
+            }
+            if clip_grown {
+                self.queue
+                    .write_buffer(&self.clip_buffer, 0, self.frame.buffer(CLIP));
+            }
+            if instance_grown {
+                let mut bytes = self.frame.buffer(SHAPE).to_vec();
+                bytes.extend_from_slice(self.frame.buffer(DECOR));
+                self.queue.write_buffer(&self.instance_buffer, 0, &bytes);
+            }
+            if quad_grown {
+                let mut bytes = self.frame.buffer(GLYPH).to_vec();
+                bytes.extend_from_slice(self.frame.buffer(IMAGE));
+                self.queue.write_buffer(&self.quad_buffer, 0, &bytes);
+            }
+            for upload in uploads {
+                let (buffer, offset) = match upload.buffer {
+                    CLIP if !clip_grown => (&self.clip_buffer, upload.offset),
+                    SHAPE if !instance_grown => (&self.instance_buffer, upload.offset),
+                    DECOR if !instance_grown => (&self.instance_buffer, shape_len + upload.offset),
+                    GLYPH if !quad_grown => (&self.quad_buffer, upload.offset),
+                    IMAGE if !quad_grown => (&self.quad_buffer, glyph_len + upload.offset),
+                    _ => continue,
                 };
-                if self.effect_pipelines.contains_key(range.name) {
-                    return true;
-                }
-                match super::effects::pipeline(
+                self.queue
+                    .write_buffer(buffer, offset as u64, &upload.bytes);
+            }
+            let viewport = [
+                f32::to_ne_bytes(width as f32),
+                f32::to_ne_bytes(height as f32),
+            ]
+            .concat();
+            if self.viewport != viewport {
+                self.queue.write_buffer(&self.viewport_buffer, 0, &viewport);
+                self.viewport = viewport;
+            }
+            if self.effects_enabled {
+                let (instances, ranges) = super::effects::instances(snapshot, context.effects);
+                effect_ranges = ranges;
+                let mut writer = super::effects::EffectWriter::new(
                     &self.device,
-                    &self.effect_empty_layout,
-                    &self.effect_layout,
-                    def,
-                    self.config.format,
-                ) {
-                    Ok(pipeline) => {
-                        self.effect_pipelines.insert(range.name, pipeline);
-                        true
+                    &self.queue,
+                    &self.effect_uniform_buffer,
+                    &mut self.effect_buffer,
+                    &mut self.effect_capacity,
+                );
+                self.effect_uploads.sync(
+                    &mut writer,
+                    context.clock,
+                    [width as f32, height as f32, 0.0, 0.0],
+                    &instances,
+                );
+                effect_ranges.retain(|range| {
+                    let Some(def) = context.effects.get(range.name) else {
+                        return false;
+                    };
+                    if self.effect_pipelines.contains_key(range.name) {
+                        return true;
                     }
-                    Err(error) => {
-                        log::warn!(
-                            "effect shader rejected: effect={}, error={error:?}",
-                            range.name
-                        );
-                        false
+                    match super::effects::pipeline(
+                        &self.device,
+                        &self.effect_empty_layout,
+                        &self.effect_layout,
+                        def,
+                        self.config.format,
+                    ) {
+                        Ok(pipeline) => {
+                            self.effect_pipelines.insert(range.name, pipeline);
+                            true
+                        }
+                        Err(error) => {
+                            log::warn!(
+                                "effect shader rejected: effect={}, error={error:?}",
+                                range.name
+                            );
+                            false
+                        }
                     }
-                }
-            });
+                });
+            }
+            shape_count = shape_len / brul_gpu::INSTANCE_SIZE as usize;
+            decor_count = decor_len / brul_gpu::INSTANCE_SIZE as usize;
+            glyph_count = glyph_len / brul_gpu::TEXTURE_INSTANCE_SIZE as usize;
+            image_ranges = self
+                .frame
+                .images()
+                .iter()
+                .map(|(start, count, texture)| {
+                    (*start + glyph_count as u32, *count, Rc::clone(texture))
+                })
+                .collect();
         }
-        let shape_count = shape_len / brul_gpu::INSTANCE_SIZE as usize;
-        let decor_count = decor_len / brul_gpu::INSTANCE_SIZE as usize;
-        let glyph_count = glyph_len / brul_gpu::TEXTURE_INSTANCE_SIZE as usize;
-        let image_ranges: Vec<_> = self
-            .frame
-            .images()
-            .iter()
-            .map(|(start, count, texture)| {
-                (*start + glyph_count as u32, *count, Rc::clone(texture))
-            })
-            .collect();
+        let _mark = Mark::new(stages, Stage::Submit);
         self.present_frame(
             surface,
             (width.max(1), height.max(1)),

@@ -15,6 +15,7 @@ use brul_gui::{
 
 use winit::event_loop::ControlFlow;
 
+use crate::frame::FrameStages;
 use crate::input::Input;
 use crate::platform::{PlatformError, PlatformResult, PlatformViewBackend};
 use crate::surface::{Renderer, Surface, TestRenderer};
@@ -146,6 +147,7 @@ impl TestRenderer for FakeRenderer {
         _engine: &mut brul_gui::TextEngine,
         _dirty: &Dirty,
         _context: crate::surface::FrameContext<'_>,
+        _stages: Option<&mut FrameStages>,
     ) -> bool {
         self.calls.borrow_mut().push("render".to_owned());
         true

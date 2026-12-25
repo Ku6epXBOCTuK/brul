@@ -215,7 +215,7 @@ fn a_surface_without_the_frame_presents_it_again() {
     let (mut app, surface, calls) = renderable_app();
 
     assert!(app.render_frame(&surface).is_ok());
-    app.presented = false;
+    app.frame.reset_presented();
     assert!(app.render_frame(&surface).is_ok());
     assert_eq!(calls.borrow().as_slice(), ["render", "render"]);
 }
@@ -225,7 +225,7 @@ fn a_resize_forgets_the_presented_frame() {
     let (mut app, surface, _calls) = renderable_app();
 
     assert!(app.render_frame(&surface).is_ok());
-    assert!(app.presented);
+    assert!(app.frame.presented());
     app.resize(&surface, 10, 8);
-    assert!(!app.presented);
+    assert!(!app.frame.presented());
 }

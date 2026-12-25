@@ -70,7 +70,7 @@ where
                         .collect();
                     self.captures.push(super::PendingCapture {
                         label,
-                        at_frame: self.frames + *after_frames,
+                        at_frame: self.frame.frames() + *after_frames,
                     });
                     self.redraw_pending = true;
                 }

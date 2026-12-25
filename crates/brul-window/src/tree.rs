@@ -17,6 +17,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::event_loop::ControlFlow;
 use winit::window::{Window, WindowId};
 
+use crate::frame::FrameState;
 use crate::input::system_scheme;
 use crate::platform::{
     PlatformBackendFactory, PlatformMessageHandler, PlatformSpec, PlatformViews, PlatformWindow,
@@ -86,9 +87,9 @@ pub(crate) struct TreeApp<E = WindowError> {
     ime_area: Option<CaretArea>,
     initial: Vec<WindowCommand>,
     revealed: bool,
-    presented: bool,
+    frame: FrameState,
+    stages: Option<crate::frame::FrameStages>,
     dumped: bool,
-    frames: u32,
     fixed_step: Option<Duration>,
     base: Instant,
     #[cfg(debug_assertions)]
@@ -195,9 +196,9 @@ where
         ime_area: None,
         initial: Vec::new(),
         revealed: false,
-        presented: false,
+        frame: FrameState::default(),
+        stages: crate::perf::measuring().then(crate::frame::FrameStages::default),
         dumped: false,
-        frames: 0,
         fixed_step,
         base,
         #[cfg(debug_assertions)]

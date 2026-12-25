@@ -1,0 +1,346 @@
+use std::time::{Duration, Instant};
+
+use brul_gpu::effect::{EffectClock, Effects};
+use brul_gui::{Dirty, Size, TextEngine, WidgetSnapshot, WidgetTree};
+
+use crate::perf;
+use crate::surface::{FrameContext, Renderer, Surface};
+use crate::window::{Backend, WindowError};
+
+const STAGE_COUNT: usize = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Advance,
+    Layout,
+    Snapshot,
+    GpuBuffers,
+    Submit,
+}
+
+impl Stage {
+    pub const COUNT: usize = STAGE_COUNT;
+    const ALL: [Self; STAGE_COUNT] = [
+        Self::Advance,
+        Self::Layout,
+        Self::Snapshot,
+        Self::GpuBuffers,
+        Self::Submit,
+    ];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Advance => "advance",
+            Self::Layout => "layout",
+            Self::Snapshot => "snapshot",
+            Self::GpuBuffers => "gpu_buffers",
+            Self::Submit => "submit",
+        }
+    }
+}
+
+impl AsRef<str> for Stage {
+    fn as_ref(&self) -> &'static str {
+        self.as_str()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameStages([Duration; STAGE_COUNT]);
+
+impl FrameStages {
+    pub fn get(&self, stage: Stage) -> Duration {
+        self.0[stage as usize]
+    }
+
+    pub(crate) fn record(&mut self, stage: Stage, elapsed: Duration) {
+        self.0[stage as usize] += elapsed;
+    }
+}
+
+impl IntoIterator for FrameStages {
+    type Item = (&'static str, Duration);
+    type IntoIter = std::iter::Zip<
+        std::array::IntoIter<&'static str, STAGE_COUNT>,
+        std::array::IntoIter<Duration, STAGE_COUNT>,
+    >;
+
+    fn into_iter(self) -> Self::IntoIter {
+        Stage::ALL.map(Stage::as_str).into_iter().zip(self.0)
+    }
+}
+
+pub(crate) struct Mark<'a> {
+    stages: Option<&'a mut FrameStages>,
+    stage: Stage,
+    started: Option<Instant>,
+}
+
+impl<'a> Mark<'a> {
+    pub(crate) fn new(stages: Option<&'a mut FrameStages>, stage: Stage) -> Self {
+        Self {
+            started: stages.as_ref().map(|_| Instant::now()),
+            stages,
+            stage,
+        }
+    }
+}
+
+impl Drop for Mark<'_> {
+    fn drop(&mut self) {
+        if let (Some(stages), Some(started)) = (self.stages.as_deref_mut(), self.started) {
+            stages.record(self.stage, started.elapsed());
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FramePolicy {
+    Incremental,
+    Forced,
+}
+
+pub(crate) struct FrameRequest<'a> {
+    pub(crate) advance: Duration,
+    pub(crate) clock: EffectClock,
+    pub(crate) effects: &'a Effects,
+    pub(crate) scale: f32,
+    pub(crate) policy: FramePolicy,
+}
+
+pub(crate) struct Frame<'a> {
+    pub(crate) snapshot: &'a WidgetSnapshot,
+    pub(crate) paint: Dirty,
+    pub(crate) clock: EffectClock,
+    pub(crate) effects: &'a Effects,
+    pub(crate) scale: f32,
+}
+
+#[derive(Default)]
+pub(crate) struct FrameState {
+    presented: bool,
+    frames: u32,
+    pending: Dirty,
+}
+
+impl FrameState {
+    #[cfg(test)]
+    pub(crate) fn presented(&self) -> bool {
+        self.presented
+    }
+
+    pub(crate) fn frames(&self) -> u32 {
+        self.frames
+    }
+
+    pub(crate) fn reset_presented(&mut self) {
+        self.presented = false;
+    }
+
+    pub(crate) fn sync(
+        &mut self,
+        tree: &mut WidgetTree,
+        engine: &mut TextEngine,
+        surface: &dyn Surface,
+        advance: Duration,
+        mut stages: Option<&mut FrameStages>,
+    ) -> Result<(), WindowError> {
+        {
+            let _mark = Mark::new(stages.as_deref_mut(), Stage::Advance);
+            tree.advance(advance);
+        }
+        if !tree.has_layout() || tree.layout_dirty() {
+            let _mark = Mark::new(stages, Stage::Layout);
+            if tree.has_layout() {
+                tree.relayout(engine).map_err(WindowError::Widgets)?;
+            } else {
+                let (width, height) = surface.size();
+                tree.layout(
+                    engine,
+                    Size { width, height },
+                    surface.scale_factor() as f32,
+                )
+                .map_err(WindowError::Widgets)?;
+            }
+        }
+        self.pending += tree.take_dirty();
+        Ok(())
+    }
+
+    pub(crate) fn begin<'a>(
+        &mut self,
+        tree: &'a mut WidgetTree,
+        engine: &mut TextEngine,
+        surface: &dyn Surface,
+        request: FrameRequest<'a>,
+        mut stages: Option<&mut FrameStages>,
+    ) -> Result<Option<Frame<'a>>, WindowError> {
+        self.sync(
+            tree,
+            engine,
+            surface,
+            request.advance,
+            stages.as_deref_mut(),
+        )?;
+        let animated = tree.animating();
+        let rebuild = tree.snapshot_dirty();
+        let full = match request.policy {
+            FramePolicy::Forced => true,
+            FramePolicy::Incremental => rebuild || !self.presented || animated || perf::measuring(),
+        };
+        let dirty = std::mem::take(&mut self.pending);
+        if !full && dirty.is_empty() {
+            return Ok(None);
+        }
+        let paint = if full { Dirty::all() } else { dirty };
+        let snapshot = {
+            let _mark = Mark::new(stages, Stage::Snapshot);
+            tree.snapshot().map_err(WindowError::Widgets)?
+        };
+        Ok(Some(Frame {
+            snapshot,
+            paint,
+            clock: request.clock,
+            effects: request.effects,
+            scale: request.scale,
+        }))
+    }
+
+    pub(crate) fn present(
+        &mut self,
+        frame: &Frame<'_>,
+        surface: &dyn Surface,
+        renderer: &mut Renderer,
+        engine: &mut TextEngine,
+        backend: Backend,
+        stages: Option<&mut FrameStages>,
+    ) {
+        let context = FrameContext {
+            clock: frame.clock,
+            effects: frame.effects,
+            scale: frame.scale,
+        };
+        let started = Instant::now();
+        let presented = renderer.render(
+            surface,
+            frame.snapshot,
+            engine,
+            &frame.paint,
+            context,
+            stages,
+        );
+        perf::raster(backend, started.elapsed());
+        self.presented = presented;
+        self.frames += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use brul_gui::{Dimension, LayoutStyle, Size, Widget, WidgetId, WidgetTree};
+
+    use super::Stage;
+    use crate::headless::Headless;
+    use crate::window::{Backend, WindowConfig};
+
+    fn tree() -> WidgetTree {
+        WidgetTree::new(Widget::column(vec![
+            Widget::row(Vec::new())
+                .with_layout(LayoutStyle {
+                    width: Dimension::Px(20),
+                    height: Dimension::Px(20),
+                    ..LayoutStyle::default()
+                })
+                .with_id(WidgetId::new(1)),
+        ]))
+    }
+
+    fn headless() -> Headless {
+        let mut config = WindowConfig::default();
+        config.settings.backend = Backend::Gpu;
+        Headless::new(
+            config,
+            Size {
+                width: 128,
+                height: 128,
+            },
+        )
+        .expect("headless GPU")
+    }
+
+    #[test]
+    fn stages_report_named_durations() {
+        let mut stages = super::FrameStages::default();
+        stages.record(Stage::Layout, Duration::from_micros(12));
+        stages.record(Stage::Submit, Duration::from_micros(34));
+        let reported: Vec<_> = stages.into_iter().collect();
+        assert_eq!(reported.len(), Stage::COUNT);
+        assert_eq!(reported[1], ("layout", Duration::from_micros(12)));
+        assert_eq!(reported[4], ("submit", Duration::from_micros(34)));
+    }
+
+    #[test]
+    fn visual_change_does_not_run_layout() {
+        let mut headless = headless();
+        let mut tree = tree();
+        headless.render(&mut tree, Duration::ZERO).expect("render");
+        headless.take_stages();
+
+        tree.set_hovered(WidgetId::new(1), true);
+        headless.sync(&mut tree, Duration::ZERO).expect("sync");
+        assert!(!tree.layout_dirty());
+        headless.render(&mut tree, Duration::ZERO).expect("render");
+        assert_eq!(headless.take_stages().get(Stage::Layout), Duration::ZERO);
+        assert!(
+            tree.snapshot()
+                .expect("snapshot")
+                .node(WidgetId::new(1))
+                .expect("node")
+                .state
+                .hovered
+        );
+    }
+
+    #[test]
+    fn geometry_change_runs_layout() {
+        let mut headless = headless();
+        let mut tree = tree();
+        headless.render(&mut tree, Duration::ZERO).expect("render");
+        headless.take_stages();
+        let before = tree
+            .snapshot()
+            .expect("snapshot")
+            .node(WidgetId::new(1))
+            .expect("node")
+            .y;
+
+        tree.set_offset(WidgetId::new(1), 4, 6);
+        headless.sync(&mut tree, Duration::ZERO).expect("sync");
+        assert!(!tree.layout_dirty());
+        assert!(headless.take_stages().get(Stage::Layout) > Duration::ZERO);
+        assert_eq!(
+            tree.snapshot()
+                .expect("snapshot")
+                .node(WidgetId::new(1))
+                .expect("node")
+                .y,
+            before + 6
+        );
+        headless.render(&mut tree, Duration::ZERO).expect("render");
+        assert_eq!(headless.take_stages().get(Stage::Layout), Duration::ZERO);
+    }
+
+    #[test]
+    fn render_times_layout_when_dirty() {
+        let mut headless = headless();
+        let mut tree = tree();
+        headless.render(&mut tree, Duration::ZERO).expect("render");
+        headless.take_stages();
+        tree.set_offset(WidgetId::new(1), 0, 3);
+        headless.render(&mut tree, Duration::ZERO).expect("render");
+        assert!(headless.take_stages().get(Stage::Layout) > Duration::ZERO);
+        assert!(!tree.layout_dirty());
+    }
+}

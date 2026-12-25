@@ -276,6 +276,10 @@ on another machine or toolchain opens a new section.
 
 ## 2026-12-25, virtual table probe on brul runtime (BRUL-892)
 
+The CPU and GPU tables below were taken on `fee1fb8`, before `4d1239d` removed
+the unconditional layout call from `Headless::sync`. The stage section after
+them replaces those numbers on the current code.
+
 `examples/manual_table` reproduces `apps/table` with the public `brul` API: one
 window-level capability, 14 fixed visible slots (56 cell widgets), a virtual
 scroll extent of `rows * 34`, and the same 100 000 generated rows. Window size
@@ -314,3 +318,68 @@ clip buffer uploads. That adds roughly 250-400 µs to every frame and roughly 2
 ms to a sort iteration. Sorting 100 000 rows also rebuilds the `view_index` map
 on every toggle and pays the reactive graph cost on top. Visible row count stays
 at 14 at all three sizes; frame time does not grow with row count outside sort.
+
+## 2026-12-25, staged frame measurement (BRUL-918)
+
+Measured on `4d1239d` with the same machine, toolchain, viewport and command as
+the BRUL-892 section. `Headless::sync` and the live `TreeApp` now share one
+frame driver in `crates/brul-window/src/frame.rs`. Layout runs only when
+`layout_dirty()` is set.
+
+Method: `Headless::take_stages()` returns the named stage durations of the
+shared driver (`advance`, `layout`, `snapshot`, `gpu_buffers`, `submit`).
+`gpu_buffers` covers draw commands, instance bytes and `queue.write_buffer`;
+`submit` covers binding, encode and present. The benchmark times `input`
+(`apply_action`) and `reactive` (`dispatch` + `flush`) around the same
+iteration. Each `b.iter_custom` batch records per-iteration CPU stages and, for
+GPU groups, one `readback_target` wait after the batch divided by the iteration
+count. That GPU method matches `apps/table/benches/frame.rs`. The `stable-idle`
+scenario uses `Headless::render_if_dirty`, which applies the live window skip
+policy; other scenarios force a frame on every iteration, as `apps/table` does.
+The benchmark asserts a non-empty frame before sampling and real pixel changes
+for hover and scroll. Values are median / p95 in us.
+
+Total CPU time per iteration, Criterion median:
+
+| Scenario    |   1 000 |  10 000 |  100 000 |
+| ----------- | ------: | ------: | -------: |
+| stable      |  474 us |  367 us |   365 us |
+| hover       |  602 us |  568 us |   355 us |
+| scroll      | 1259 us |  885 us |  1128 us |
+| type        | 1239 us | 1237 us |  1490 us |
+| cell_edit   | 1700 us | 1076 us |  1304 us |
+| add_delete  |  789 us |  929 us |   837 us |
+| sort        | 3840 us | 5308 us | 55129 us |
+| stable-idle | 0.52 us | 0.47 us |  0.56 us |
+
+Stage breakdown at 100 000 rows, median / p95 in us:
+
+| Scenario |      input |      reactive |   advance |      layout |  snapshot | gpu_buffers |    submit |
+| -------- | ---------: | ------------: | --------: | ----------: | --------: | ----------: | --------: |
+| stable   |  0.0 / 0.0 |     0.0 / 0.0 | 0.5 / 2.4 |   0.0 / 0.0 | 0.1 / 0.2 |   183 / 411 |  68 / 213 |
+| hover    |  1.2 / 5.4 |     0.3 / 1.6 | 0.4 / 2.0 |   0.0 / 0.0 | 0.1 / 0.2 |   196 / 425 |  73 / 207 |
+| scroll   |  2.2 / 6.5 |     100 / 223 | 0.5 / 1.9 |   112 / 245 |  49 / 110 |   403 / 910 | 150 / 355 |
+| type     |  0.6 / 1.5 |     253 / 491 | 0.7 / 1.6 |   0.0 / 0.0 |   13 / 65 |  415 / 1507 | 146 / 947 |
+| sort     | 7.0 / 16.0 | 53277 / 59580 | 0.9 / 1.8 | 1026 / 5003 |  92 / 198 |   456 / 694 | 212 / 995 |
+
+GPU-complete frame time, median / p95 in us:
+
+| Scenario |       1 000 |      10 000 |     100 000 |
+| -------- | ----------: | ----------: | ----------: |
+| stable   |  629 / 4728 |  509 / 3994 |  425 / 3408 |
+| hover    |  426 / 3891 |  486 / 5413 |  749 / 6825 |
+| scroll   | 1226 / 6618 | 1207 / 4584 | 1242 / 5996 |
+
+What the stages show:
+
+- Hover no longer runs layout. On stable and hover the `layout` and `reactive`
+  stages are empty, so the remaining gap to `apps/table` (180-220 us stable CPU,
+  199-361 us hover CPU) sits in `gpu_buffers` plus `submit`: 251 us at 100 000
+  rows against 180 us for the reference. BRUL-904 and BRUL-906 own that path.
+- Scroll pays about 100 us in reactive flush, 112 us in layout, 49 us in
+  snapshot and 553 us in GPU buffers and submit. The layout and snapshot costs
+  come from scroll invalidating geometry; BRUL-898 and BRUL-899 own that.
+- Sorting 100 000 rows spends 53 ms in the reactive flush against 13.56 ms in
+  `apps/table`; BRUL-923 owns the `view_index` rebuild.
+- `stable-idle` is about 0.5 us, matching the live window that skips a frame
+  with no dirty state.

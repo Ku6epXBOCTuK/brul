@@ -19,6 +19,7 @@ use winit::window::{Window, WindowLevel};
 
 #[cfg(debug_assertions)]
 use crate::capture::PixelFormat;
+use crate::frame::FrameStages;
 use crate::gpu::{Gpu, GpuDevice};
 use crate::software::SoftwareRenderer;
 use crate::window::{Backend, WindowError};
@@ -177,6 +178,7 @@ pub(crate) trait TestRenderer {
         engine: &mut TextEngine,
         dirty: &Dirty,
         context: FrameContext<'_>,
+        stages: Option<&mut FrameStages>,
     ) -> bool;
     fn capture(&mut self) -> Option<Vec<u8>>;
 }
@@ -207,14 +209,15 @@ impl Renderer {
         engine: &mut TextEngine,
         dirty: &Dirty,
         context: FrameContext<'_>,
+        stages: Option<&mut FrameStages>,
     ) -> bool {
         match self {
-            Self::Gpu(gpu) => gpu.render(surface, snapshot, engine, dirty, context),
+            Self::Gpu(gpu) => gpu.render(surface, snapshot, engine, dirty, context, stages),
             Self::Software(software) => {
                 software.render(surface, snapshot, engine, dirty, context.scale)
             }
             #[cfg(test)]
-            Self::Test(renderer) => renderer.render(snapshot, engine, dirty, context),
+            Self::Test(renderer) => renderer.render(snapshot, engine, dirty, context, stages),
         }
     }
 

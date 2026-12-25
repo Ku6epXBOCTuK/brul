@@ -1,23 +1,27 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use brul_gpu::effect::{EffectClock, Effects};
-use brul_gui::{Cursor, Dirty, Size, TextEngine, WidgetTree};
+use brul_gui::{Cursor, Size, TextEngine, WidgetTree};
 use wgpu::DeviceType;
 
 use crate::capture::straight_rgba;
+use crate::frame::{FramePolicy, FrameRequest, FrameState};
 use crate::gpu::{Gpu, GpuDevice};
 use crate::perf;
-use crate::surface::{FrameContext, Renderer, Surface};
+use crate::surface::{Renderer, Surface};
 use crate::window::{Backend, WindowConfig, WindowError};
+
+pub use crate::frame::{FrameStages, Stage};
 
 pub struct Headless {
     size: Size,
     engine: TextEngine,
     surface: HeadlessSurface,
     renderer: Renderer,
+    frame: FrameState,
+    stages: FrameStages,
+    effects: Effects,
     elapsed: Duration,
-    frames: u32,
-    pending: Dirty,
 }
 
 impl Headless {
@@ -43,9 +47,10 @@ impl Headless {
             engine: TextEngine::new(),
             surface: HeadlessSurface { width, height },
             renderer: Renderer::Gpu(Box::new(gpu)),
+            frame: FrameState::default(),
+            stages: FrameStages::default(),
+            effects: config.effects,
             elapsed: Duration::ZERO,
-            frames: 0,
-            pending: Dirty::default(),
         })
     }
 
@@ -56,41 +61,70 @@ impl Headless {
 
     pub fn sync(&mut self, tree: &mut WidgetTree, advance: Duration) -> Result<(), WindowError> {
         self.elapsed += advance;
-        tree.advance(advance);
-        if !tree.has_layout() || tree.layout_dirty() {
-            self.layout(tree)?;
-        }
-        self.pending += tree.take_dirty();
-        Ok(())
+        self.frame.sync(
+            tree,
+            &mut self.engine,
+            &self.surface,
+            advance,
+            Some(&mut self.stages),
+        )
     }
 
     pub fn render(&mut self, tree: &mut WidgetTree, advance: Duration) -> Result<(), WindowError> {
-        self.sync(tree, advance)?;
-        let snapshot = tree.snapshot().map_err(WindowError::Widgets)?;
-        let effects = Effects::default();
-        let context = FrameContext {
-            clock: EffectClock {
-                time: self.elapsed.as_secs_f32(),
+        self.render_with_policy(tree, advance, FramePolicy::Forced)?;
+        Ok(())
+    }
+
+    pub fn render_if_dirty(
+        &mut self,
+        tree: &mut WidgetTree,
+        advance: Duration,
+    ) -> Result<bool, WindowError> {
+        self.render_with_policy(tree, advance, FramePolicy::Incremental)
+    }
+
+    fn render_with_policy(
+        &mut self,
+        tree: &mut WidgetTree,
+        advance: Duration,
+        policy: FramePolicy,
+    ) -> Result<bool, WindowError> {
+        self.elapsed += advance;
+        let Some(frame) = self.frame.begin(
+            tree,
+            &mut self.engine,
+            &self.surface,
+            FrameRequest {
+                advance,
+                clock: EffectClock {
+                    time: self.elapsed.as_secs_f32(),
+                },
+                effects: &self.effects,
+                scale: 1.0,
+                policy,
             },
-            effects: &effects,
-            scale: 1.0,
+            Some(&mut self.stages),
+        )?
+        else {
+            return Ok(false);
         };
-        let pending = std::mem::take(&mut self.pending);
-        let paint = if self.frames == 0 {
-            Dirty::all()
-        } else {
-            pending
-        };
-        let started = Instant::now();
-        self.renderer
-            .render(&self.surface, snapshot, &mut self.engine, &paint, context);
-        perf::raster(Backend::Gpu, started.elapsed());
-        self.frames += 1;
+        self.frame.present(
+            &frame,
+            &self.surface,
+            &mut self.renderer,
+            &mut self.engine,
+            Backend::Gpu,
+            Some(&mut self.stages),
+        );
         perf::startup(Backend::Gpu, 1.0, self.size.width, self.size.height);
-        if self.frames == 1 {
+        if self.frame.frames() == 1 {
             perf::first_frame();
         }
-        Ok(())
+        Ok(true)
+    }
+
+    pub fn take_stages(&mut self) -> FrameStages {
+        std::mem::take(&mut self.stages)
     }
 
     pub fn pixels(&self) -> Option<Vec<u8>> {

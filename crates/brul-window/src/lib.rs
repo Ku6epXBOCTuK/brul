@@ -19,6 +19,7 @@
 //! ```
 
 mod capture;
+mod frame;
 mod gpu;
 #[path = "internal/gpu_frame.rs"]
 mod gpu_frame;

@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use brul_window_config::Backend;
 
+use crate::frame::FrameStages;
+
 static AFTER_FIRST_FRAME: Mutex<Option<fn()>> = Mutex::new(None);
 static ON_EXIT: Mutex<Option<fn()>> = Mutex::new(None);
 static START: OnceLock<Instant> = OnceLock::new();
@@ -80,6 +82,17 @@ pub(crate) fn gpu_window(configure: f64) {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let index = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
     log::info!(target: "brul", "brul gpu window #{index}: configure {configure:.1} ms");
+}
+
+pub(crate) fn stages(stages: &FrameStages) {
+    if !wanted() {
+        return;
+    }
+    let parts: Vec<String> = (*stages)
+        .into_iter()
+        .map(|(name, duration)| format!("{name} {:.1} us", duration.as_secs_f64() * 1e6))
+        .collect();
+    log::info!(target: "brul", "brul frame stages: {}", parts.join(", "));
 }
 
 pub(crate) fn raster(backend: Backend, duration: Duration) {

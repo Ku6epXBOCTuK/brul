@@ -3,10 +3,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use brul_gpu::effect::EffectClock;
-use brul_gui::{Dirty, Size, WidgetTree};
+use brul_gui::{Size, WidgetTree};
 use log::{debug, info, trace, warn};
 
-use crate::surface::{FrameContext, Surface};
+use crate::frame::{FramePolicy, FrameRequest};
+use crate::surface::Surface;
 use crate::window::{ColorScheme, WindowError};
 
 use super::{Step, TreeApp};
@@ -57,7 +58,7 @@ where
         if let Err(error) = layout {
             return self.fail(WindowError::Widgets(error).into());
         }
-        self.presented = false;
+        self.frame.reset_presented();
         self.redraw_pending = true;
         Step::Continue
     }
@@ -106,77 +107,59 @@ where
         self.tick = now;
         self.elapsed += delta.as_secs_f32();
         let clock = EffectClock { time: self.elapsed };
-        self.tree.borrow_mut().advance(delta);
-        if self.tree.borrow().layout_dirty()
-            && let Some(engine) = self.engine.as_mut()
-        {
-            if self.tree.borrow().has_layout() {
-                self.tree.borrow_mut().relayout(engine)?;
-            } else {
-                let (width, height) = surface.size();
-                self.tree.borrow_mut().layout(
-                    engine,
-                    Size { width, height },
-                    surface.scale_factor() as f32,
-                )?;
-            }
-        }
-        let animated = self.tree.borrow().animating();
-        let (dirty, rebuild) = {
-            let mut tree = self.tree.borrow_mut();
-            (tree.take_dirty(), tree.snapshot_dirty())
-        };
         let Some(renderer) = self.renderer.as_mut() else {
             return Ok(());
         };
         let Some(engine) = self.engine.as_mut() else {
             return Ok(());
         };
-        let effects = self.config.effects;
         #[cfg(debug_assertions)]
         let capture_due = self
             .captures
             .iter()
-            .any(|capture| self.frames + 1 >= capture.at_frame);
+            .any(|capture| self.frame.frames() + 1 >= capture.at_frame);
         #[cfg(debug_assertions)]
         let capture_pending = !self.captures.is_empty();
         #[cfg(not(debug_assertions))]
         let capture_pending = false;
-
-        if rebuild
-            || !dirty.is_empty()
-            || animated
-            || !self.presented
-            || crate::perf::measuring()
-            || capture_pending
-        {
-            let mut tree = self.tree.borrow_mut();
-            let snapshot = tree.snapshot()?;
-            self.platform.sync(snapshot, surface.scale_factor())?;
-            let full = rebuild
-                || !self.presented
-                || animated
-                || crate::perf::measuring()
-                || capture_pending;
-            let paint = if full { Dirty::all() } else { dirty };
-            let context = FrameContext {
+        let policy = if capture_pending || crate::perf::measuring() {
+            FramePolicy::Forced
+        } else {
+            FramePolicy::Incremental
+        };
+        let mut tree = self.tree.borrow_mut();
+        let frame = self.frame.begin(
+            &mut tree,
+            engine,
+            surface,
+            FrameRequest {
+                advance: delta,
                 clock,
-                effects: &effects,
+                effects: &self.config.effects,
                 scale: surface.scale_factor() as f32,
-            };
+                policy,
+            },
+            self.stages.as_mut(),
+        )?;
+        if let Some(frame) = frame {
+            self.platform.sync(frame.snapshot, surface.scale_factor())?;
             #[cfg(debug_assertions)]
             if capture_due {
                 renderer.arm_capture();
             }
-            let started = Instant::now();
-            self.presented = renderer.render(surface, snapshot, engine, &paint, context);
-            crate::perf::raster(self.config.settings.backend, started.elapsed());
-            self.frames += 1;
+            self.frame.present(
+                &frame,
+                surface,
+                renderer,
+                engine,
+                self.config.settings.backend,
+                self.stages.as_mut(),
+            );
             #[cfg(debug_assertions)]
             if !self.captures.is_empty() {
                 let mut due = Vec::new();
                 self.captures.retain(|capture| {
-                    if self.frames >= capture.at_frame {
+                    if self.frame.frames() >= capture.at_frame {
                         due.push(super::PendingCapture {
                             label: capture.label.clone(),
                             at_frame: capture.at_frame,
@@ -210,7 +193,7 @@ where
                 }
             }
             if !self.dumped
-                && self.frames >= 60
+                && self.frame.frames() >= 60
                 && let Some(path) = crate::perf::dump_path()
                 && let Some(pixels) = renderer.capture()
             {
@@ -219,6 +202,10 @@ where
                     warn!("frame dump failed: {error:?}");
                 }
             }
+        }
+        if let Some(stages) = self.stages.as_ref() {
+            crate::perf::stages(stages);
+            self.stages = Some(crate::frame::FrameStages::default());
         }
         let (width, height) = surface.size();
         crate::perf::startup(
