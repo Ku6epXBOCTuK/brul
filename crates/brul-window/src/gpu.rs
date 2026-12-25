@@ -22,9 +22,14 @@ pub(crate) struct GpuDevice {
     pub(crate) instance: wgpu::Instance,
 }
 
+pub(crate) enum Target {
+    Surface(wgpu::Surface<'static>),
+    Offscreen(wgpu::Texture),
+}
+
 pub(crate) struct Gpu {
     background: Color,
-    pub(crate) surface: wgpu::Surface<'static>,
+    pub(crate) target: Target,
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     _instance: wgpu::Instance,

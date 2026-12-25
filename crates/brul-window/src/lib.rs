@@ -18,11 +18,11 @@
 //! run(WindowConfig::default()).expect("window");
 //! ```
 
-#[cfg(debug_assertions)]
 mod capture;
 mod gpu;
 #[path = "internal/gpu_frame.rs"]
 mod gpu_frame;
+pub mod headless;
 #[path = "internal/input.rs"]
 mod input;
 #[cfg(windows)]
@@ -45,6 +45,7 @@ pub use brul_window_config::{
 };
 #[cfg(debug_assertions)]
 pub use capture::configure_capture;
+pub use headless::Headless;
 pub use platform::{
     NoopPlatformBackendFactory, PlatformBackendFactory, PlatformCause, PlatformError,
     PlatformMessageHandler, PlatformResult, PlatformSpec, PlatformViewBackend, PlatformViewBounds,

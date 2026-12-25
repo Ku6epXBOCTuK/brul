@@ -182,6 +182,8 @@ pub enum WindowError {
     Widgets(#[from] brul_gui::WidgetError),
     #[error("screenshot: {0}")]
     Capture(String),
+    #[error("headless: {0}")]
+    Headless(String),
 }
 
 impl From<WindowConfigError> for WindowError {

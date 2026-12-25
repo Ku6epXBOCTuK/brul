@@ -7,9 +7,9 @@ use brul_gui::{Atlas, Dirty, TextEngine, Texture, WidgetSnapshot};
 use crate::gpu_frame::{CLIP, DECOR, GLYPH, IMAGE, SHAPE};
 use crate::surface::FrameContext;
 
-use super::Gpu;
 use super::effects::EffectRange;
 use super::textures::Resources;
+use super::{Gpu, Target};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FrameStage {
@@ -42,11 +42,14 @@ fn frame_stages(ranges: &[EffectRange]) -> Vec<FrameStage> {
 
 impl Gpu {
     pub(crate) fn clear_surface(&self, surface: &dyn crate::surface::Surface) -> bool {
-        let frame = match self.surface.get_current_texture() {
+        let Target::Surface(target) = &self.target else {
+            return true;
+        };
+        let frame = match target.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.device, &self.config);
+                target.configure(&self.device, &self.config);
                 surface.redraw();
                 return false;
             }
@@ -370,19 +373,24 @@ impl Gpu {
                 },
             ],
         });
-        let surface_frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.device, &self.config);
-                surface.redraw();
-                return false;
+        let target_frame = match &self.target {
+            Target::Surface(target) => {
+                let frame = match target.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(frame)
+                    | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
+                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                        target.configure(&self.device, &self.config);
+                        surface.redraw();
+                        return false;
+                    }
+                    _ => return false,
+                };
+                FrameTarget::Surface(frame)
             }
-            _ => return false,
+            Target::Offscreen(texture) => FrameTarget::Offscreen(texture),
         };
-        let view = surface_frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let texture = target_frame.texture();
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let stages = frame_stages(&effect_ranges);
         let has_effects = !effect_ranges.is_empty();
         let backdrop = stages.contains(&FrameStage::ClearBackdrop);
@@ -464,7 +472,7 @@ impl Gpu {
         if has_effects {
             encoder.copy_texture_to_texture(
                 wgpu::TexelCopyTextureInfo {
-                    texture: &surface_frame.texture,
+                    texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
@@ -557,11 +565,31 @@ impl Gpu {
 
         self.queue.submit(Some(encoder.finish()));
         if self.capture && self.captured.is_none() {
-            self.captured = self.readback(&surface_frame.texture, width, height);
+            self.captured = self.readback(texture, width, height);
         }
-        surface.pre_present_notify();
-        self.queue.present(surface_frame);
+        target_frame.present(surface, &self.queue);
         true
+    }
+}
+
+enum FrameTarget<'a> {
+    Surface(wgpu::SurfaceTexture),
+    Offscreen(&'a wgpu::Texture),
+}
+
+impl FrameTarget<'_> {
+    fn texture(&self) -> &wgpu::Texture {
+        match self {
+            Self::Surface(frame) => &frame.texture,
+            Self::Offscreen(texture) => texture,
+        }
+    }
+
+    fn present(self, surface: &dyn crate::surface::Surface, queue: &wgpu::Queue) {
+        if let Self::Surface(frame) = self {
+            surface.pre_present_notify();
+            queue.present(frame);
+        }
     }
 }
 

@@ -278,7 +278,7 @@ impl RendererContext {
                         let surface = instance.create_surface(Arc::clone(window))?;
                         let shared = Rc::new(GpuDevice::new(instance, Some(&surface))?);
                         *self.0.borrow_mut() = Some(Rc::clone(&shared));
-                        return Gpu::new(&shared, surface, size, background)
+                        return Gpu::surface(&shared, surface, size, background)
                             .map(|gpu| Renderer::Gpu(Box::new(gpu)));
                     }
                 };
@@ -287,10 +287,11 @@ impl RendererContext {
                     let replacement =
                         Rc::new(GpuDevice::new(shared.instance.clone(), Some(&surface))?);
                     *self.0.borrow_mut() = Some(Rc::clone(&replacement));
-                    return Gpu::new(&replacement, surface, size, background)
+                    return Gpu::surface(&replacement, surface, size, background)
                         .map(|gpu| Renderer::Gpu(Box::new(gpu)));
                 }
-                Gpu::new(&shared, surface, size, background).map(|gpu| Renderer::Gpu(Box::new(gpu)))
+                Gpu::surface(&shared, surface, size, background)
+                    .map(|gpu| Renderer::Gpu(Box::new(gpu)))
             }
         }
     }

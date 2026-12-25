@@ -1,31 +1,60 @@
+#[cfg(debug_assertions)]
 use std::borrow::Cow;
+#[cfg(debug_assertions)]
 use std::path::{Path, PathBuf};
+#[cfg(debug_assertions)]
 use std::sync::{Arc, Mutex, OnceLock};
 
+#[cfg(debug_assertions)]
 use crate::window::WindowError;
 
+#[cfg(debug_assertions)]
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CaptureConfig {
     pub(crate) logical: bool,
     pub(crate) saved: Arc<Mutex<Vec<PathBuf>>>,
 }
 
+#[cfg(debug_assertions)]
 static CAPTURE: OnceLock<CaptureConfig> = OnceLock::new();
 
+#[cfg(debug_assertions)]
 pub fn configure_capture(logical: bool, saved: Arc<Mutex<Vec<PathBuf>>>) {
     let _ = CAPTURE.set(CaptureConfig { logical, saved });
 }
 
+#[cfg(debug_assertions)]
 pub(crate) fn config() -> Option<&'static CaptureConfig> {
     CAPTURE.get()
 }
 
+pub(crate) fn straight_rgba(pixels: &[u8], premultiplied: bool) -> Vec<u8> {
+    if !premultiplied {
+        return pixels.to_vec();
+    }
+    let mut out = Vec::with_capacity(pixels.len());
+    for pixel in pixels.as_chunks::<4>().0 {
+        let [r, g, b, a] = *pixel;
+        if a != 0 && a != 255 {
+            let scale = |channel: u8| {
+                ((u32::from(channel) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8
+            };
+            out.extend_from_slice(&[scale(r), scale(g), scale(b), a]);
+        } else {
+            out.extend_from_slice(&[r, g, b, a]);
+        }
+    }
+    out
+}
+
+#[cfg(debug_assertions)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PixelFormat {
     Rgba8,
     Bgra8,
 }
 
+#[cfg(debug_assertions)]
 #[derive(Clone)]
 pub(crate) struct CapturedFrame {
     pub(crate) pixels: Vec<u8>,
@@ -35,30 +64,24 @@ pub(crate) struct CapturedFrame {
     pub(crate) premultiplied: bool,
 }
 
+#[cfg(debug_assertions)]
 impl CapturedFrame {
-    fn rgba(&self) -> Cow<'_, [u8]> {
+    pub(crate) fn rgba(&self) -> Cow<'_, [u8]> {
         if self.format == PixelFormat::Rgba8 && !self.premultiplied {
             return Cow::Borrowed(&self.pixels);
         }
-        let mut out = Vec::with_capacity(self.pixels.len());
-        for pixel in self.pixels.as_chunks::<4>().0 {
-            let (r, g, b, a) = match self.format {
-                PixelFormat::Rgba8 => (pixel[0], pixel[1], pixel[2], pixel[3]),
-                PixelFormat::Bgra8 => (pixel[2], pixel[1], pixel[0], pixel[3]),
-            };
-            if self.premultiplied && a != 0 && a != 255 {
-                let scale = |channel: u8| {
-                    ((u32::from(channel) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8
-                };
-                out.extend_from_slice(&[scale(r), scale(g), scale(b), a]);
-            } else {
-                out.extend_from_slice(&[r, g, b, a]);
-            }
+        if self.format == PixelFormat::Rgba8 {
+            return Cow::Owned(straight_rgba(&self.pixels, self.premultiplied));
         }
-        Cow::Owned(out)
+        let mut bgra_to_rgba = Vec::with_capacity(self.pixels.len());
+        for pixel in self.pixels.as_chunks::<4>().0 {
+            bgra_to_rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+        }
+        Cow::Owned(straight_rgba(&bgra_to_rgba, self.premultiplied))
     }
 }
 
+#[cfg(debug_assertions)]
 fn next_path(directory: &Path, label: &str, index: &mut usize) -> PathBuf {
     loop {
         let path = directory.join(format!("{label}-{index:03}.png"));
@@ -70,6 +93,7 @@ fn next_path(directory: &Path, label: &str, index: &mut usize) -> PathBuf {
     }
 }
 
+#[cfg(debug_assertions)]
 pub(crate) fn save(
     label: &str,
     index: &mut usize,
@@ -98,6 +122,7 @@ pub(crate) fn save(
 mod tests {
     use super::*;
 
+    #[cfg(debug_assertions)]
     #[test]
     fn a_new_capture_skips_existing_files() {
         let directory = std::env::temp_dir().join(format!("brul-capture-{}", std::process::id()));

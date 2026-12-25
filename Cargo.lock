@@ -327,6 +327,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "brul-app-test"
+version = "0.1.0"
+dependencies = [
+ "brul",
+ "brul-display-test",
+ "brul-gui",
+ "brul-window",
+ "image",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "brul-capability"
 version = "0.1.0"
 dependencies = [
@@ -2227,11 +2239,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "manual_weather"
+name = "manual_minimal"
 version = "0.1.0"
 dependencies = [
  "brul",
+ "brul-app-test",
  "brul-display-test",
+ "image",
 ]
 
 [[package]]

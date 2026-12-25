@@ -4,9 +4,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(debug_assertions)]
 use crate::capture::PixelFormat;
 
-use super::Gpu;
+use super::{Gpu, Target};
 
 impl Gpu {
+    pub(crate) fn readback_target(&self) -> Option<Vec<u8>> {
+        let Target::Offscreen(texture) = &self.target else {
+            return None;
+        };
+        self.readback(texture, self.config.width, self.config.height)
+    }
+
     #[cfg(debug_assertions)]
     pub(crate) fn arm_capture(&mut self) {
         self.captured = None;

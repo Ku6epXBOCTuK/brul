@@ -1,0 +1,15 @@
+[package]
+name = "brul-app-test"
+version = "0.1.0"
+edition = "2024"
+
+[lints]
+workspace = true
+
+[dependencies]
+brul = { workspace = true }
+brul-display-test = { workspace = true }
+brul-gui = { workspace = true }
+brul-window = { workspace = true }
+image = { workspace = true, features = ["png"] }
+thiserror = { workspace = true }

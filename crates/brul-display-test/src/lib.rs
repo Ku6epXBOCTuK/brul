@@ -260,7 +260,11 @@ fn enabled(name: &str) -> bool {
     env::var_os(name).is_some_and(|value| !value.is_empty() && value != "0")
 }
 
-fn png_bytes(size: &Size, pixels: &[u8]) -> Vec<u8> {
+pub fn bless_enabled() -> bool {
+    enabled("BRUL_DISPLAY_BLESS")
+}
+
+pub fn png_bytes(size: &Size, pixels: &[u8]) -> Vec<u8> {
     let frames = pixels.len() / (size.width * size.height * 4) as usize;
     let image = RgbaImage::from_raw(size.width, size.height * frames as u32, pixels.to_vec())
         .expect("golden image");
@@ -269,6 +273,93 @@ fn png_bytes(size: &Size, pixels: &[u8]) -> Vec<u8> {
         .write_to(&mut bytes, ImageFormat::Png)
         .expect("golden png");
     bytes.into_inner()
+}
+
+const BLOCK_SIZE: u32 = 4;
+const CHANNEL_TOLERANCE: u8 = 12;
+const BLOCKS_PER_ALLOWED: usize = 10_000;
+
+pub fn compare_rgba(
+    name: &str,
+    actual_size: Size,
+    actual: &[u8],
+    expected_png: &[u8],
+) -> Result<(), String> {
+    let actual = RgbaImage::from_raw(actual_size.width, actual_size.height, actual.to_vec())
+        .ok_or_else(|| format!("{name}: invalid actual frame size"))?;
+    let expected = image::load_from_memory_with_format(expected_png, ImageFormat::Png)
+        .map_err(|error| format!("{name}: expected png: {error}"))?
+        .into_rgba8();
+    if actual.dimensions() != expected.dimensions() {
+        return Err(format!(
+            "{name}: size differs, expected {:?}, got {:?}",
+            expected.dimensions(),
+            actual.dimensions()
+        ));
+    }
+    if actual.as_raw() == expected.as_raw() {
+        return Ok(());
+    }
+    let (width, height) = actual.dimensions();
+    let mut differing = 0;
+    let mut total = 0;
+    let mut max_channel = 0;
+    let mut first_difference = None;
+    let mut top = 0;
+    while top < height {
+        let block_height = BLOCK_SIZE.min(height - top);
+        let mut left = 0;
+        while left < width {
+            let block_width = BLOCK_SIZE.min(width - left);
+            let first = block_average(&actual, left, top, block_width, block_height);
+            let second = block_average(&expected, left, top, block_width, block_height);
+            let distance = first
+                .iter()
+                .zip(second.iter())
+                .fold(0u8, |max, (a, b)| max.max(a.abs_diff(*b)));
+            total += 1;
+            max_channel = max_channel.max(distance);
+            if distance > CHANNEL_TOLERANCE {
+                differing += 1;
+                first_difference.get_or_insert((left, top, distance));
+            }
+            left += BLOCK_SIZE;
+        }
+        top += BLOCK_SIZE;
+    }
+    let allowed = (total / BLOCKS_PER_ALLOWED).max(1);
+    if differing <= allowed {
+        return Ok(());
+    }
+    let directory = std::path::Path::new("target").join("brul-display");
+    fs::create_dir_all(&directory).ok();
+    let actual_path = directory.join(format!("{name}-actual.png"));
+    actual.save(&actual_path).ok();
+    let at = first_difference.expect("different blocks");
+    Err(format!(
+        "{name}: {} of {} blocks differ (max channel {}, allowed {}), first at ({}, {}): {}; actual saved to {}",
+        differing,
+        total,
+        max_channel,
+        allowed,
+        at.0,
+        at.1,
+        at.2,
+        actual_path.display()
+    ))
+}
+
+fn block_average(image: &RgbaImage, left: u32, top: u32, width: u32, height: u32) -> [u8; 4] {
+    let mut sum = [0u64; 4];
+    for y in top..top + height {
+        for x in left..left + width {
+            for (channel, value) in image.get_pixel(x, y).0.iter().enumerate() {
+                sum[channel] += u64::from(*value);
+            }
+        }
+    }
+    let count = u64::from(width) * u64::from(height);
+    std::array::from_fn(|channel| (sum[channel] / count) as u8)
 }
 
 #[cfg(test)]

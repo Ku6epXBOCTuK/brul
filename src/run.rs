@@ -275,52 +275,37 @@ pub fn run_generated_with_platform(
         brul_window::configure_capture(true, Arc::clone(&plan.saved));
     }
 
-    let reactive = Reactive::new();
-    let component = generated_component(names, script, seeds, reactive.handle())?;
+    let runtime = Runtime::from_defs(windows, script, names, theme, seeds, host, factory)?;
+    #[cfg(debug_assertions)]
+    let mut runtime = runtime;
     #[cfg(debug_assertions)]
     if plan.list {
-        for name in component.borrow().names() {
+        for name in runtime.component().borrow().names() {
             println!("{name}");
         }
         return Ok(());
     }
     #[cfg(debug_assertions)]
-    let state_captures = plan
-        .states
-        .iter()
-        .map(|trigger| {
-            let previous = component.borrow().read(&trigger.name).map_err(|error| {
-                RunError::Capture(format!("unknown state {}: {error}", trigger.name))
-            })?;
-            Ok(StateCapture {
-                name: trigger.name.clone(),
-                value: trigger.value.clone(),
-                frames: trigger.frames,
-                previous,
-                fired: false,
-            })
-        })
-        .collect::<Result<Vec<_>, RunError>>()?;
-    let keys = windows
-        .iter()
-        .enumerate()
-        .map(|(index, window)| (window.name.to_owned(), WindowKey(index as u64)))
-        .collect();
-    let commands = Rc::new(RefCell::new(Vec::new()));
-    component.borrow_mut().set_host(CommandHost {
-        commands: Rc::clone(&commands),
-        app: host,
-        windows: Rc::new(keys),
-    });
-    let pending = std::mem::take(&mut *commands.borrow_mut());
-    let runtime = Rc::new(RefCell::new(Runtime::new(
-        windows, reactive, component, commands, theme, pending, None,
-    )));
-    runtime.borrow_mut().platform = factory;
-    #[cfg(debug_assertions)]
     {
-        runtime.borrow_mut().state_captures = state_captures;
+        let component = Rc::clone(runtime.component());
+        runtime.state_captures = plan
+            .states
+            .iter()
+            .map(|trigger| {
+                let previous = component.borrow().read(&trigger.name).map_err(|error| {
+                    RunError::Capture(format!("unknown state {}: {error}", trigger.name))
+                })?;
+                Ok(StateCapture {
+                    name: trigger.name.clone(),
+                    value: trigger.value.clone(),
+                    frames: trigger.frames,
+                    previous,
+                    fired: false,
+                })
+            })
+            .collect::<Result<Vec<_>, RunError>>()?;
     }
+    let runtime = Rc::new(RefCell::new(runtime));
 
     let creator = Rc::clone(&runtime);
     let handler = Rc::clone(&runtime);
@@ -418,7 +403,7 @@ pub(crate) fn generated_built(
     Ok((component, built, structures, queue))
 }
 
-struct Runtime {
+pub struct Runtime {
     defs: Vec<WindowDef>,
     reactive: Reactive,
     component: ComponentHandle,
@@ -434,6 +419,57 @@ struct Runtime {
 }
 
 impl Runtime {
+    pub fn from_defs(
+        windows: Vec<WindowDef>,
+        script: Option<Script>,
+        names: &'static [&'static str],
+        theme: ThemeChannel,
+        seeds: &[(&str, Value)],
+        host: Option<Box<dyn Host>>,
+        platform: Arc<dyn PlatformBackendFactory>,
+    ) -> Result<Self, RunError> {
+        if windows.is_empty() {
+            return Err(RunError::NoWindows);
+        }
+        let reactive = Reactive::new();
+        let component = generated_component(names, script, seeds, reactive.handle())?;
+        let keys = windows
+            .iter()
+            .enumerate()
+            .map(|(index, window)| (window.name.to_owned(), WindowKey(index as u64)))
+            .collect();
+        let commands = Rc::new(RefCell::new(Vec::new()));
+        component.borrow_mut().set_host(CommandHost {
+            commands: Rc::clone(&commands),
+            app: host,
+            windows: Rc::new(keys),
+        });
+        let pending = std::mem::take(&mut *commands.borrow_mut());
+        let mut runtime = Self::new(windows, reactive, component, commands, theme, pending, None);
+        runtime.platform = platform;
+        Ok(runtime)
+    }
+
+    pub fn component(&self) -> &ComponentHandle {
+        &self.component
+    }
+
+    pub fn update(&mut self, key: WindowKey, messages: Vec<Message>) -> Result<(), RunError> {
+        self.frame(
+            messages
+                .into_iter()
+                .map(|message| ScopedMessage {
+                    window: key,
+                    message,
+                })
+                .collect(),
+        )
+    }
+
+    pub fn flush(&mut self) -> Result<(), RunError> {
+        self.frame(Vec::new())
+    }
+
     fn new(
         defs: Vec<WindowDef>,
         reactive: Reactive,
@@ -511,7 +547,7 @@ impl Runtime {
         Ok(())
     }
 
-    fn create(&mut self, key: WindowKey) -> Result<WindowSpec, RunError> {
+    pub fn create(&mut self, key: WindowKey) -> Result<WindowSpec, RunError> {
         let index = usize::try_from(key.0)
             .ok()
             .filter(|index| *index < self.defs.len())
@@ -597,7 +633,7 @@ impl Runtime {
         })
     }
 
-    fn dispatch(
+    pub fn dispatch(
         &mut self,
         key: WindowKey,
         events: &[DispatchEvent],
@@ -617,7 +653,7 @@ impl Runtime {
         Ok(commands)
     }
 
-    fn close(&mut self, key: WindowKey) {
+    pub fn close(&mut self, key: WindowKey) {
         log::info!("closing window: {key}");
         self.uis.remove(&key);
     }

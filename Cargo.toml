@@ -87,6 +87,7 @@ incremental = false
 debug = "line-tables-only"
 
 [workspace.dependencies]
+brul-app-test = { path = 'crates/brul-app-test' }
 brul-case = { path = 'crates/brul-case' }
 brul-capability = { path = 'crates/brul-capability' }
 brul-command = { path = 'crates/brul-command' }

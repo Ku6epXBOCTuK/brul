@@ -46,6 +46,7 @@ pub use brul_syntax::ast;
 pub use brul_syntax::markup::PropType;
 pub use brul_video as video;
 pub use brul_webview as webview;
+pub use brul_window::headless;
 pub use brul_window::perf;
 pub use brul_window::{
     Backend, Background, UnknownBackend, WindowConfig, WindowKey, WindowPosition, WindowSettings,
@@ -54,7 +55,7 @@ pub use each::RowMatcher;
 pub use error::RunError;
 pub use handle::Handle;
 pub use run::{
-    Example, ExampleExit, ExampleHost, PlatformRunOptions, WindowDef, run_generated,
+    Example, ExampleExit, ExampleHost, PlatformRunOptions, Runtime, WindowDef, run_generated,
     run_generated_with, run_generated_with_platform,
 };
 pub use ui::Ui;

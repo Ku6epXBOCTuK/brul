@@ -1,5 +1,5 @@
 [package]
-name = "manual_weather"
+name = "manual_minimal"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
@@ -10,6 +10,8 @@ workspace = true
 
 [dependencies]
 brul = { workspace = true }
+brul-app-test = { workspace = true }
 
 [dev-dependencies]
 brul-display-test = { workspace = true }
+image = { workspace = true, features = ["png"] }
