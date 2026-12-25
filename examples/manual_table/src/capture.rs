@@ -33,7 +33,7 @@ impl DisplayCase for Scene {
             ("table-hover", "hover 430 281\nshot table-hover"),
             (
                 "table-scrolled",
-                "hover 430 400\nwheel 430 400 -10000000\nhover 430 281\nshot table-scrolled",
+                "hover 430 400\nwheel 430 400 10000000\nhover 430 281\nshot table-scrolled",
             ),
             (
                 "table-sorted",

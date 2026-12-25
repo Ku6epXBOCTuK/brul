@@ -11,7 +11,7 @@ use winit::window::{
     ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData, Window, WindowId,
 };
 
-use crate::input::{ImeEvent, Input, event_input, point, window_input};
+use crate::input::{ImeEvent, Input, WheelDelta, event_input, point, window_input};
 use crate::surface::{DragState, Surface};
 use crate::window::WindowError;
 
@@ -112,7 +112,7 @@ where
             Input::Left => self.leave_pointer(surface),
             Input::Down(x, y) => self.press_pointer(surface, x, y),
             Input::Up(x, y) => self.release_pointer(surface, x, y),
-            Input::Wheel(pixels) => self.wheel(surface, pixels),
+            Input::Wheel(delta) => self.wheel(surface, delta),
             other => self.window_action(surface, other),
         }
     }
@@ -198,12 +198,13 @@ where
         step
     }
 
-    pub(super) fn wheel(&mut self, surface: &dyn Surface, pixels: f64) -> Step {
-        if !pixels.is_finite() {
+    pub(super) fn wheel(&mut self, surface: &dyn Surface, delta: WheelDelta) -> Step {
+        let offset = delta.logical_offset(surface.scale_factor());
+        if !offset.is_finite() {
             return Step::Continue;
         }
         let (x, y) = self.cursor;
-        let dy = pixels.round() as i32;
+        let dy = offset.round() as i32;
         let events = self.tree.borrow_mut().raw_wheel(x, y, dy);
         self.dispatch_events(surface, events)
     }

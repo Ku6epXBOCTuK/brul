@@ -4,6 +4,10 @@ use brul::gui::{
     Align, CanvasSpec, Dimension, EventTarget, Justify, LayoutStyle, Paint, Sides, StyleSet,
     StyleState, TextAlign, TextStyle, VerticalAlign, Widget, WidgetStyle, WidgetStylePatch,
 };
+use brul::policy::{
+    __BRUL_ATTACH_SCROLL, __brul_attach_scroll_apply, __brul_attach_scroll_cleanup,
+    __brul_attach_scroll_raw_event,
+};
 use brul::{
     Backend, Background, Built, Capability, ComponentHandle, Dispatch, Dyn, HookResult, Hooks,
     RawEventSet, RawKind, StateId, UiEvent, ViewError, WindowConfig, WindowDef, WindowSettings,
@@ -258,6 +262,18 @@ pub fn view(
         })
         .unwrap_or(100_000);
     component.borrow_mut().set_state(rows);
+    build.capability(Capability::hooks(Hooks {
+        target: EventTarget::Window,
+        state: StateId::source("brul", "scroll"),
+        component: Rc::clone(component),
+        params: Vec::new(),
+        apply: __brul_attach_scroll_apply,
+        event: ignore_event,
+        raw_event: __brul_attach_scroll_raw_event,
+        cleanup: __brul_attach_scroll_cleanup,
+        events: __BRUL_ATTACH_SCROLL.events,
+        raw_events: __BRUL_ATTACH_SCROLL.raw_events,
+    }))?;
     build.capability(Capability::hooks(Hooks {
         target: EventTarget::Window,
         state: StateId::source("table", "app"),

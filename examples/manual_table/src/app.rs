@@ -55,10 +55,15 @@ pub fn attach(context: &CapabilityContext) -> Result<(), ViewError> {
 }
 
 pub fn raw_event(context: &CapabilityContext, event: &RawUiEvent) -> HookResult {
+    let wheel = matches!(event.event, RawEvent::Wheel { .. });
     if let Some(state) = context.get_state::<TableApp>() {
         state.borrow_mut().handle(context, event);
     }
-    Ok(Dispatch::stop())
+    Ok(if wheel {
+        Dispatch::CONTINUE
+    } else {
+        Dispatch::stop()
+    })
 }
 
 pub fn cleanup(context: &CapabilityContext) {
@@ -478,24 +483,14 @@ impl TableApp {
                 self.hover = None;
                 self.pressed = None;
             }
-            RawEvent::Wheel { delta } => {
-                let dy = -delta;
-                let over_note = self.pointer.is_some_and(|(x, y)| {
-                    (12..=988).contains(&x) && (NOTE_Y..=NOTE_Y + NOTE_HEIGHT as i32).contains(&y)
-                });
-                if over_note {
-                    let _ = dy;
-                    return;
-                }
+            RawEvent::Wheel { .. } => {
                 self.commit_editor();
-                let body = context.element_for(ID_BODY);
-                if let Some(body) = body {
-                    body.scroll_by(dy);
-                    self.scroll = body.scroll_offset();
-                    self.hover = self
-                        .pointer
-                        .and_then(|(x, y)| self.hovered_control(context, x, y));
-                }
+                self.scroll = context
+                    .element_for(ID_BODY)
+                    .map_or(self.scroll, |body| body.scroll_offset());
+                self.hover = self
+                    .pointer
+                    .and_then(|(x, y)| self.hovered_control(context, x, y));
             }
             RawEvent::Key { key, modifiers } => self.handle_key(context, key, *modifiers),
             RawEvent::Ime { kind } => {

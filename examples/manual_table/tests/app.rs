@@ -1,7 +1,15 @@
+use std::cell::RefCell;
 use std::process::Command;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
-use brul::Value;
-use brul_app_test::run;
+use brul::gui::{Size, WidgetTree};
+use brul::headless::Headless;
+use brul::{Runtime, ThemeChannel, ThemeIndex, Value, WindowKey};
+use brul_app_test::{DisplayCase, run};
+use brul_display_test::{Action, apply_action};
+use brul_window::NoopPlatformBackendFactory;
 use manual_table::capture::Scene;
 use manual_table::layout::{HEIGHT, WIDTH};
 use manual_table::model::{Column, TableModel};
@@ -85,6 +93,91 @@ fn scenarios_project_observable_state() {
 #[test]
 fn incremental_captures_match_full_frame_fixtures() {
     run::<Scene>(None).expect("headless fixture comparison");
+}
+
+fn scroll_offset(runtime: &Runtime) -> f64 {
+    match runtime.component().borrow().read("scroll") {
+        Ok(Value::Number(value)) => value,
+        other => panic!("scroll: {other:?}"),
+    }
+}
+
+fn step(
+    runtime: &mut Runtime,
+    tree: &Rc<RefCell<WidgetTree>>,
+    headless: &mut Headless,
+    action: Action,
+) {
+    let key = WindowKey(0);
+    let events = apply_action(&mut tree.borrow_mut(), &action).expect("apply action");
+    if !events.is_empty() {
+        runtime.dispatch(key, &events).expect("dispatch");
+    }
+    runtime.flush().expect("flush");
+    headless
+        .sync(&mut tree.borrow_mut(), Duration::ZERO)
+        .expect("sync");
+}
+
+#[test]
+fn wheel_direction_and_note_exclusion() {
+    let key = WindowKey(0);
+    let mut runtime = Runtime::from_defs(
+        vec![Scene::window()],
+        None,
+        Scene::names(),
+        ThemeChannel::new(ThemeIndex::new(0)),
+        &Scene::seeds(),
+        None,
+        Arc::new(NoopPlatformBackendFactory),
+    )
+    .expect("runtime");
+    let spec = runtime.create(key).expect("window");
+    drop(spec.commands);
+    let mut headless = Headless::new(
+        spec.config,
+        Size {
+            width: WIDTH,
+            height: HEIGHT,
+        },
+    )
+    .expect("headless");
+    let tree = spec.tree;
+    headless.layout(&mut tree.borrow_mut()).expect("layout");
+    headless
+        .render(&mut tree.borrow_mut(), Duration::ZERO)
+        .expect("render");
+
+    step(&mut runtime, &tree, &mut headless, Action::Hover(430, 400));
+    step(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        Action::Wheel(430, 400, 100),
+    );
+    assert_eq!(
+        scroll_offset(&runtime),
+        100.0,
+        "wheel down increases scroll"
+    );
+    step(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        Action::Wheel(430, 400, -40),
+    );
+    assert_eq!(scroll_offset(&runtime), 60.0, "wheel up decreases scroll");
+    step(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        Action::Wheel(120, 80, 10_000),
+    );
+    assert_eq!(
+        scroll_offset(&runtime),
+        60.0,
+        "wheel over the note does not scroll the table"
+    );
 }
 
 #[test]

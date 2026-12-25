@@ -5,6 +5,31 @@ use winit::window::Theme;
 
 use crate::window::ColorScheme;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum WheelDelta {
+    Lines(f32),
+    Pixels(f64),
+}
+
+impl From<MouseScrollDelta> for WheelDelta {
+    fn from(delta: MouseScrollDelta) -> Self {
+        match delta {
+            MouseScrollDelta::LineDelta(_, lines) => Self::Lines(lines),
+            MouseScrollDelta::PixelDelta(position) => Self::Pixels(position.y),
+            _ => Self::Lines(0.0),
+        }
+    }
+}
+
+impl WheelDelta {
+    pub(crate) fn logical_offset(self, scale: f64) -> f64 {
+        match self {
+            Self::Lines(lines) => -f64::from(lines) * LINE_HEIGHT,
+            Self::Pixels(pixels) => -pixels / scale,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ImeEvent {
     Enabled,
@@ -28,7 +53,7 @@ pub(crate) enum Input {
     Left,
     Down(f64, f64),
     Up(f64, f64),
-    Wheel(f64),
+    Wheel(WheelDelta),
     Theme(ColorScheme),
     Surface,
 }
@@ -135,11 +160,7 @@ pub(crate) fn event_input(event: &WindowEvent) -> Option<Input> {
             .map(Input::Paste),
         WindowEvent::PointerMoved { position, .. } => Some(Input::Moved(position.x, position.y)),
         WindowEvent::PointerLeft { .. } => Some(Input::Left),
-        WindowEvent::MouseWheel { delta, .. } => Some(Input::Wheel(match delta {
-            MouseScrollDelta::LineDelta(_, lines) => -f64::from(*lines) * LINE_HEIGHT,
-            MouseScrollDelta::PixelDelta(position) => -position.y,
-            _ => 0.0,
-        })),
+        WindowEvent::MouseWheel { delta, .. } => Some(Input::Wheel(WheelDelta::from(*delta))),
         WindowEvent::PointerButton {
             state,
             position,
@@ -169,8 +190,8 @@ fn is_left(button: &ButtonSource) -> bool {
 mod tests {
     use winit::dpi::PhysicalPosition;
     use winit::event::{
-        ButtonSource, ElementState, KeyEvent, Modifiers, MouseButton, PointerKind, PointerSource,
-        WindowEvent,
+        ButtonSource, ElementState, KeyEvent, Modifiers, MouseButton, MouseScrollDelta,
+        PointerKind, PointerSource, WindowEvent,
     };
     use winit::keyboard::{
         Key, KeyCode as WinitKeyCode, KeyLocation, NamedKey, NativeKey, PhysicalKey,
@@ -407,6 +428,33 @@ mod tests {
             kind: PointerKind::Mouse,
         };
         assert_eq!(event_input(&left), Some(Input::Left));
+    }
+
+    #[test]
+    fn a_wheel_becomes_a_negative_offset_delta_in_logical_pixels() {
+        let lines = WindowEvent::MouseWheel {
+            device_id: None,
+            delta: MouseScrollDelta::LineDelta(0.0, 1.0),
+            phase: winit::event::TouchPhase::Moved,
+            source: winit::event::ScrollSource::Wheel,
+        };
+        assert_eq!(
+            event_input(&lines),
+            Some(Input::Wheel(WheelDelta::Lines(1.0)))
+        );
+        assert_eq!(WheelDelta::Lines(1.0).logical_offset(2.0), -LINE_HEIGHT);
+
+        let pixels = WindowEvent::MouseWheel {
+            device_id: None,
+            delta: MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 12.0)),
+            phase: winit::event::TouchPhase::Moved,
+            source: winit::event::ScrollSource::Finger,
+        };
+        assert_eq!(
+            event_input(&pixels),
+            Some(Input::Wheel(WheelDelta::Pixels(12.0)))
+        );
+        assert_eq!(WheelDelta::Pixels(12.0).logical_offset(2.0), -6.0);
     }
 
     #[test]
