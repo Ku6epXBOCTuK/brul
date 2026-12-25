@@ -3,7 +3,7 @@ use std::ops::BitOr;
 use std::rc::Rc;
 
 use brul_event::{EventSet, RawEventSet};
-use brul_gui::{CanvasPainter, EventTarget, RawUiEvent, UiEvent, WidgetId, WidgetTree};
+use brul_gui::{CanvasPainter, Class, EventTarget, RawUiEvent, UiEvent, WidgetId, WidgetTree};
 use brul_script::{Component, Dyn, Error as ScriptError};
 
 use super::{CapabilityContext, ComponentHandle, StateId, ViewError};
@@ -182,6 +182,14 @@ impl Element<'_> {
         self.tree.borrow_mut().set_visible(self.id, visible)
     }
 
+    pub fn set_hovered(&self, hovered: bool) -> bool {
+        self.tree.borrow_mut().set_hovered(self.id, hovered)
+    }
+
+    pub fn set_pressed(&self, pressed: bool) -> bool {
+        self.tree.borrow_mut().set_pressed(self.id, pressed)
+    }
+
     pub fn set_offset(&self, x: i32, y: i32) -> bool {
         self.tree.borrow_mut().set_offset(self.id, x, y)
     }
@@ -263,14 +271,6 @@ impl Element<'_> {
         self.tree.borrow().focused_id() == Some(self.id)
     }
 
-    pub fn set_hovered(&self, hovered: bool) -> bool {
-        self.tree.borrow_mut().set_hovered(self.id, hovered)
-    }
-
-    pub fn set_pressed(&self, pressed: bool) -> bool {
-        self.tree.borrow_mut().set_pressed(self.id, pressed)
-    }
-
     pub fn set_focused(&self, focused: bool) -> bool {
         let clear = self.tree.borrow().focused_id() == Some(self.id);
         if focused {
@@ -282,8 +282,20 @@ impl Element<'_> {
         }
     }
 
+    pub fn apply_class(&self, class: Option<&Class>) -> bool {
+        self.tree.borrow_mut().apply_class(self.id, class)
+    }
+
     pub fn scroll_by(&self, dy: i32) -> bool {
         self.tree.borrow_mut().scroll_by(self.id, dy)
+    }
+
+    pub fn scroll_offset(&self) -> i32 {
+        self.tree.borrow().scroll_offset(self.id)
+    }
+
+    pub fn set_scroll_extent(&self, extent: Option<u32>) -> bool {
+        self.tree.borrow_mut().set_scroll_extent(self.id, extent)
     }
 
     pub fn caret_area_at(&self, byte: usize) -> Option<brul_gui::CaretArea> {

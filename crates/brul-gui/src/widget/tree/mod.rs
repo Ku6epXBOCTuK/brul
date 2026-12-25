@@ -66,7 +66,7 @@ struct Node {
     name: Option<&'static str>,
     #[cfg(debug_assertions)]
     source: Option<&'static str>,
-    scroll_offset: ScrollOffset,
+    scroll: Option<ScrollState>,
     children: Vec<Slot>,
     transition: Option<Transition>,
     shown: WidgetStyle,
@@ -127,6 +127,11 @@ pub struct WidgetTree {
     layouter: Layouter<Slot>,
     theme: ThemeIndex,
     theme_check: Option<fn(ThemeIndex) -> bool>,
+}
+
+struct ScrollState {
+    offset: ScrollOffset,
+    extent: Option<u32>,
 }
 
 struct Geometry {
@@ -355,6 +360,7 @@ impl WidgetTree {
                 .unwrap_or_default()
                 != old_text
             || !style.relayout().same_layout(&fresh.relayout());
+        self.sync_scroll(slot);
         if relayout {
             self.stale.insert(slot);
             self.texts.remove(&id);

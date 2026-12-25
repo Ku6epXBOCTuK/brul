@@ -370,6 +370,10 @@ impl InputGeometry {
         }
     }
 
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
     pub fn with_max_width(mut self, max_width: Option<f32>) -> Self {
         self.max_width = max_width;
         self

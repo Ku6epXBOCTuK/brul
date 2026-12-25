@@ -45,9 +45,25 @@ impl InputState {
         self
     }
 
+    pub fn with_style(mut self, style: TextStyle) -> Self {
+        let scale = self.geometry.scale();
+        self.geometry = InputGeometry::new(style.clone(), scale);
+        self.style = style;
+        self
+    }
+
+    pub fn with_wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+
     pub fn with_max_width(mut self, max_width: Option<f32>) -> Self {
         self.geometry = self.geometry.with_max_width(max_width);
         self
+    }
+
+    pub fn set_selection(&mut self, anchor: usize, caret: usize) {
+        self.buffer.set_selection(anchor, caret);
     }
 
     pub fn style(&self) -> &TextStyle {

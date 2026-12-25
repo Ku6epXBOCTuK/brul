@@ -150,7 +150,7 @@ impl WidgetTree {
             name,
             #[cfg(debug_assertions)]
             source,
-            scroll_offset: ScrollOffset::ZERO,
+            scroll: None,
             children: slots,
             transition: None,
             shown,
@@ -166,6 +166,7 @@ impl WidgetTree {
             }
         };
         self.index.insert(id, slot);
+        self.sync_scroll(slot);
         self.stale.insert(slot);
         slot
     }
@@ -273,6 +274,7 @@ impl WidgetTree {
 
     pub fn set_root_scroll(&mut self, scroll: bool) {
         self.root_scroll = scroll;
+        self.sync_scroll(self.root);
     }
 
     pub fn replace_root(&mut self, root: Widget) {

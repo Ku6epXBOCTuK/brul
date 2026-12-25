@@ -64,13 +64,58 @@ impl WidgetTree {
         self.update_state(id, |state| state.pressed = pressed)
     }
 
+    pub(super) fn sync_scroll(&mut self, slot: Slot) {
+        let node = &self.nodes[slot.index()];
+        let scrollable = matches!(node.data, Content::View)
+            && (node.style().scroll || (self.root_scroll && slot == self.root));
+        if scrollable && node.scroll.is_none() {
+            self.nodes[slot.index()].scroll = Some(ScrollState {
+                offset: ScrollOffset::ZERO,
+                extent: None,
+            });
+        } else if !scrollable {
+            self.nodes[slot.index()].scroll = None;
+        }
+    }
+
     pub fn scrollable(&self, id: WidgetId) -> bool {
         let Some(slot) = self.index.get(&id).copied() else {
             return false;
         };
         let node = &self.nodes[slot.index()];
-        matches!(node.data, Content::View)
-            && (node.style().scroll || (self.root_scroll && slot == self.root))
+        matches!(node.data, Content::View) && node.scroll.is_some()
+    }
+
+    pub fn scroll_offset(&self, id: WidgetId) -> i32 {
+        self.node(id)
+            .and_then(|node| node.scroll.as_ref())
+            .map_or(0, |state| state.offset.pixels())
+    }
+
+    pub fn set_scroll_extent(&mut self, id: WidgetId, extent: Option<u32>) -> bool {
+        let Some(slot) = self.index.get(&id).copied() else {
+            return false;
+        };
+        let Some(state) = self.nodes[slot.index()].scroll.as_mut() else {
+            return false;
+        };
+        if state.extent == extent {
+            return false;
+        }
+        state.extent = extent;
+        let max = self
+            .geometry
+            .as_ref()
+            .and_then(|geometry| render::max_scroll_offset(&self.nodes, slot, &geometry.boxes));
+        let Some(state) = self.nodes[slot.index()].scroll.as_mut() else {
+            return false;
+        };
+        if let Some(max) = max {
+            state.offset = state.offset.clamp(0, max);
+        }
+        self.stale.insert(slot);
+        self.invalidate_layout();
+        true
     }
 
     pub fn scroll_by(&mut self, id: WidgetId, dy: i32) -> bool {
@@ -80,21 +125,20 @@ impl WidgetTree {
         let Some(slot) = self.index.get(&id).copied() else {
             return false;
         };
-        if !matches!(self.nodes[slot.index()].data, Content::View) {
-            return false;
-        }
         let Some(geometry) = self.geometry.as_ref() else {
             return false;
         };
         let Some(max) = render::max_scroll_offset(&self.nodes, slot, &geometry.boxes) else {
             return false;
         };
-        let node = &mut self.nodes[slot.index()];
-        let next = node.scroll_offset.saturating_add(dy).clamp(0, max);
-        if next == node.scroll_offset {
+        let Some(state) = self.nodes[slot.index()].scroll.as_mut() else {
+            return false;
+        };
+        let next = state.offset.saturating_add(dy).clamp(0, max);
+        if next == state.offset {
             return false;
         }
-        node.scroll_offset = next;
+        state.offset = next;
         self.stale.insert(slot);
         self.invalidate_layout();
         true

@@ -1,0 +1,23 @@
+[package]
+name = "manual_table"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/Ku6epXBOCTuK/brul"
+
+[lints]
+workspace = true
+
+[dependencies]
+brul = { workspace = true }
+brul-app-test = { workspace = true }
+
+[dev-dependencies]
+brul-display-test = { workspace = true }
+brul-window = { workspace = true }
+criterion = { workspace = true }
+image = { workspace = true, features = ["png"] }
+
+[[bench]]
+name = "frame"
+harness = false

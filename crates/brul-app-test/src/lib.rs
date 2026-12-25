@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use brul::headless::Headless;
 use brul::{Backend, Host, Runtime, ThemeChannel, ThemeIndex, Value, WindowDef, WindowKey};
-use brul_display_test::{Action, Meta, bless_enabled, compare_rgba, png_bytes};
+use brul_display_test::{Action, Meta, apply_action, bless_enabled, compare_rgba, png_bytes};
 use brul_gui::{Size, WidgetTree};
 use brul_window::NoopPlatformBackendFactory;
 
@@ -166,32 +166,13 @@ fn step(
     frame: &mut Vec<u8>,
 ) -> Result<(), DisplayError> {
     let key = WindowKey(0);
-    let events = match action {
-        Action::Shot(_) => {
-            runtime.flush()?;
-            headless.render(&mut tree.borrow_mut(), Duration::from_millis(16))?;
-            frame.extend_from_slice(&headless.pixels().ok_or(DisplayError::Readback)?);
-            return Ok(());
-        }
-        Action::Focus(id) => {
-            tree.borrow_mut().set_focused(Some(*id));
-            Vec::new()
-        }
-        Action::Hover(x, y) => tree.borrow_mut().pointer_raw_moved(*x, *y)?,
-        Action::Press(x, y) => tree.borrow_mut().pointer_raw_down(*x, *y)?,
-        Action::Release(x, y) => tree.borrow_mut().pointer_raw_up(*x, *y)?,
-        Action::Leave => tree.borrow_mut().pointer_raw_leave(),
-        Action::Key(code) => tree.borrow_mut().raw_key(code.as_str()),
-        Action::Checked(id, checked) => {
-            tree.borrow_mut().set_checked(*id, *checked);
-            Vec::new()
-        }
-        Action::Advance(milliseconds) => {
-            tree.borrow_mut()
-                .advance(Duration::from_millis(*milliseconds));
-            Vec::new()
-        }
-    };
+    if let Action::Shot(_) = action {
+        runtime.flush()?;
+        headless.render(&mut tree.borrow_mut(), Duration::from_millis(16))?;
+        frame.extend_from_slice(&headless.pixels().ok_or(DisplayError::Readback)?);
+        return Ok(());
+    }
+    let events = apply_action(&mut tree.borrow_mut(), action)?;
     if !events.is_empty() {
         runtime.dispatch(key, &events)?;
     }

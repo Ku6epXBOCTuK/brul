@@ -95,7 +95,7 @@ impl FrameCache {
             let mut textures = brul_gpu::texture_instances(&commands, engine.atlas(), &set);
             let current = self.nodes.get(&id).copied().unwrap_or_default();
             let range = ClipRange {
-                offset: (current.slots[CLIP].start / CLIP_INSTANCE_SIZE as usize) as u32,
+                offset: (self.buffers[CLIP].len() / CLIP_INSTANCE_SIZE as usize) as u32,
                 count: set.ranges[index].count,
             };
             for shape in shapes.iter_mut().chain(decor.iter_mut()) {

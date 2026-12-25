@@ -1,0 +1,373 @@
+use std::rc::Rc;
+
+use brul::gui::{
+    Align, CanvasSpec, Dimension, EventTarget, Justify, LayoutStyle, Paint, Sides, StyleSet,
+    StyleState, TextAlign, TextStyle, VerticalAlign, Widget, WidgetStyle, WidgetStylePatch,
+};
+use brul::{
+    Backend, Background, Built, Capability, ComponentHandle, Dispatch, Dyn, HookResult, Hooks,
+    RawEventSet, RawKind, StateId, UiEvent, ViewError, WindowConfig, WindowDef, WindowSettings,
+};
+
+use crate::app::raw_event;
+use crate::layout::*;
+use crate::model::Column;
+
+pub const DEFAULT_TITLE: &str = "Field notes";
+pub const DEFAULT_NOTE: &str = "Editable notes\nWrap, select, copy/paste, undo, and IME preedit.\nThe table below keeps every row virtual.";
+
+pub fn window() -> WindowDef {
+    WindowDef {
+        name: "table",
+        config: WindowConfig::from(WindowSettings {
+            title: "Table probe".to_owned(),
+            width: WIDTH,
+            height: HEIGHT,
+            header_height: 0,
+            frameless: false,
+            background: Background::solid(COLOR_BG.into()),
+            visible: true,
+            centered: false,
+            position: None,
+            scroll: false,
+            icon: None,
+            backend: Backend::Gpu,
+        }),
+        view,
+        setup: |_| {},
+    }
+}
+
+fn text_style(size: f32, align: TextAlign) -> TextStyle {
+    let mut style = TextStyle::new(size);
+    style.family = Some("Segoe UI".to_owned());
+    style.weight = 400;
+    style.align = align;
+    style
+}
+
+pub fn body_text_style() -> TextStyle {
+    text_style(FONT_SIZE, TextAlign::Left)
+}
+
+pub fn small_text_style() -> TextStyle {
+    text_style(SMALL_FONT, TextAlign::Center)
+}
+
+fn centered_style() -> WidgetStyle {
+    WidgetStyle {
+        text: COLOR_TEXT,
+        vertical_align: VerticalAlign::Center,
+        ..WidgetStyle::default()
+    }
+}
+
+fn focus_patch() -> WidgetStylePatch {
+    WidgetStylePatch {
+        border_left: Some(COLOR_FOCUS),
+        border_top: Some(COLOR_FOCUS),
+        border_right: Some(COLOR_FOCUS),
+        border_bottom: Some(COLOR_FOCUS),
+        ..WidgetStylePatch::default()
+    }
+}
+
+fn border(color: brul::gui::Color) -> brul::gui::BorderColors {
+    brul::gui::BorderColors::all(color)
+}
+
+fn title_widget() -> Widget {
+    Widget::canvas(CanvasSpec::new())
+        .with_id(ID_TITLE)
+        .focusable(true)
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(TITLE_WIDTH),
+            height: Dimension::Px(TOP_HEIGHT),
+            border_width: Sides::all(1),
+            ..LayoutStyle::default()
+        })
+        .with_styles(StyleSet::new(WidgetStyle {
+            background: Paint::Color(COLOR_FIELD),
+            border: border(COLOR_BORDER),
+            border_radius: 4,
+            ..centered_style()
+        }))
+}
+
+fn note_widget() -> Widget {
+    Widget::canvas(CanvasSpec::new())
+        .with_id(ID_NOTE)
+        .focusable(true)
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(USABLE_WIDTH),
+            height: Dimension::Px(NOTE_HEIGHT),
+            ..LayoutStyle::default()
+        })
+        .with_styles(StyleSet::new(WidgetStyle {
+            background: Paint::Color(COLOR_FIELD),
+            ..WidgetStyle::default()
+        }))
+}
+
+fn button_widget(button: Button) -> Widget {
+    let base = StyleSet::new(WidgetStyle {
+        background: Paint::Color(COLOR_BUTTON),
+        border: border(COLOR_BORDER),
+        text: COLOR_TEXT,
+        vertical_align: VerticalAlign::Center,
+        border_radius: 4,
+        ..WidgetStyle::default()
+    })
+    .with(
+        StyleState::Hovered,
+        WidgetStylePatch {
+            background: Some(Paint::Color(COLOR_BUTTON_HOVER)),
+            ..WidgetStylePatch::default()
+        },
+    )
+    .with(
+        StyleState::Pressed,
+        WidgetStylePatch {
+            background: Some(Paint::Color(COLOR_BUTTON_ACTIVE)),
+            ..WidgetStylePatch::default()
+        },
+    )
+    .with(
+        StyleState::Disabled,
+        WidgetStylePatch {
+            background: Some(Paint::Color(COLOR_BUTTON_DISABLED)),
+            text: Some(COLOR_MUTED),
+            ..WidgetStylePatch::default()
+        },
+    )
+    .with(StyleState::Focused, focus_patch());
+
+    Widget::styled_text(button.glyph(), small_text_style())
+        .with_id(button_id(button.index()))
+        .focusable(true)
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(BUTTON_SIZE),
+            height: Dimension::Px(BUTTON_SIZE),
+            border_width: Sides::all(1),
+            ..LayoutStyle::default()
+        })
+        .with_styles(base)
+}
+
+fn header_widget(column: Column) -> Widget {
+    let index = column.index();
+    Widget::styled_text(column.label(), body_text_style())
+        .with_id(header_id(index))
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(COLUMN_WIDTHS[index]),
+            height: Dimension::Px(HEADER_HEIGHT),
+            padding: Sides {
+                left: 7,
+                top: 6,
+                ..Sides::default()
+            },
+            border_width: Sides::all(1),
+            ..LayoutStyle::default()
+        })
+        .with_styles(
+            StyleSet::new(WidgetStyle {
+                background: Paint::Color(COLOR_HEADER),
+                border: border(COLOR_BORDER),
+                ..centered_style()
+            })
+            .with(
+                StyleState::Hovered,
+                WidgetStylePatch {
+                    background: Some(Paint::Color(COLOR_HOVER)),
+                    ..WidgetStylePatch::default()
+                },
+            ),
+        )
+}
+
+fn cell_widget(slot: usize, column: Column) -> Widget {
+    let index = column.index();
+    let row = if slot % 2 == 0 {
+        COLOR_ROW_A
+    } else {
+        COLOR_ROW_B
+    };
+    Widget::styled_text("", body_text_style())
+        .with_id(cell_id(slot, index))
+        .focusable(true)
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(COLUMN_WIDTHS[index]),
+            height: Dimension::Px(ROW_HEIGHT),
+            padding: Sides {
+                left: 7,
+                top: 6,
+                ..Sides::default()
+            },
+            border_width: Sides::all(1),
+            ..LayoutStyle::default()
+        })
+        .with_styles(
+            StyleSet::new(WidgetStyle {
+                background: Paint::Color(row),
+                border: border(COLOR_BORDER),
+                ..centered_style()
+            })
+            .with(
+                StyleState::Hovered,
+                WidgetStylePatch {
+                    background: Some(Paint::Color(COLOR_HOVER)),
+                    ..WidgetStylePatch::default()
+                },
+            ),
+        )
+}
+
+fn editor_widget() -> Widget {
+    Widget::canvas(CanvasSpec::new())
+        .with_id(ID_EDITOR)
+        .focusable(true)
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(COLUMN_WIDTHS[Column::Title.index()] - 8),
+            height: Dimension::Px(ROW_HEIGHT - 4),
+            border_width: Sides::all(1),
+            ..LayoutStyle::default()
+        })
+        .with_styles(StyleSet::new(centered_style()))
+}
+
+fn apply(context: &brul::CapabilityContext, _params: &[Dyn]) -> Result<(), ViewError> {
+    crate::app::attach(context)
+}
+
+fn ignore_event(_: &brul::CapabilityContext, _: &UiEvent) -> HookResult {
+    Ok(Dispatch::CONTINUE)
+}
+
+pub fn view(
+    _theme: brul::ThemeIndex,
+    build: &mut brul::Build,
+    component: &ComponentHandle,
+) -> Result<Built, ViewError> {
+    let rows = component
+        .borrow()
+        .read("rows")
+        .ok()
+        .and_then(|value| match value {
+            brul::Value::Number(number) => Some(number.max(0.0) as usize),
+            _ => None,
+        })
+        .unwrap_or(100_000);
+    component.borrow_mut().set_state(rows);
+    build.capability(Capability::hooks(Hooks {
+        target: EventTarget::Window,
+        state: StateId::source("table", "app"),
+        component: Rc::clone(component),
+        params: Vec::new(),
+        apply,
+        event: ignore_event,
+        raw_event,
+        cleanup: crate::app::cleanup,
+        events: brul::EventSet::empty(),
+        raw_events: RawEventSet::from_kinds(RawKind::ALL),
+    }))?;
+
+    let buttons = Button::ALL.into_iter().map(button_widget).collect();
+    let top = Widget::row(vec![
+        title_widget(),
+        Widget::row(buttons).with_layout(LayoutStyle {
+            width: Dimension::Px(204),
+            height: Dimension::Px(TOP_HEIGHT),
+            gap: BUTTON_GAP,
+            align: Align::Center,
+            ..LayoutStyle::default()
+        }),
+    ])
+    .with_layout(LayoutStyle {
+        width: Dimension::Px(USABLE_WIDTH),
+        height: Dimension::Px(TOP_HEIGHT),
+        justify: Justify::SpaceBetween,
+        align: Align::Center,
+        ..LayoutStyle::default()
+    });
+
+    let header = Widget::row(Column::ALL.into_iter().map(header_widget).collect()).with_layout(
+        LayoutStyle {
+            width: Dimension::Px(USABLE_WIDTH),
+            height: Dimension::Px(HEADER_HEIGHT),
+            align: Align::Stretch,
+            ..LayoutStyle::default()
+        },
+    );
+
+    let mut children = Vec::with_capacity(SLOTS + 1);
+    for slot in 0..SLOTS {
+        children.push(
+            Widget::row(
+                Column::ALL
+                    .into_iter()
+                    .map(|column| cell_widget(slot, column))
+                    .collect(),
+            )
+            .with_id(slot_id(slot))
+            .with_layout(LayoutStyle {
+                width: Dimension::Px(USABLE_WIDTH),
+                height: Dimension::Px(ROW_HEIGHT),
+                align: Align::Stretch,
+                ..LayoutStyle::default()
+            }),
+        );
+    }
+    children.push(editor_widget());
+    let body = Widget::column(children)
+        .with_id(ID_BODY)
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(USABLE_WIDTH),
+            height: Dimension::Px(BODY_HEIGHT),
+            flex_direction: brul::gui::Direction::Column,
+            align: Align::Stretch,
+            ..LayoutStyle::default()
+        })
+        .with_styles(StyleSet::new(WidgetStyle {
+            clip: true,
+            scroll: true,
+            ..WidgetStyle::default()
+        }));
+
+    let root = Widget::column(vec![top, note_widget(), header, body]).with_layout(LayoutStyle {
+        width: Dimension::Px(WIDTH),
+        height: Dimension::Px(HEIGHT),
+        padding: Sides {
+            left: PADDING as u32,
+            top: PADDING as u32,
+            right: PADDING as u32,
+            bottom: PADDING as u32,
+        },
+        gap: GAP,
+        flex_direction: brul::gui::Direction::Column,
+        align: Align::Stretch,
+        ..LayoutStyle::default()
+    });
+
+    Ok(Built {
+        widget: root.with_styles(StyleSet::new(WidgetStyle {
+            background: Paint::Color(COLOR_BG),
+            ..WidgetStyle::default()
+        })),
+        bindings: Vec::new(),
+        handlers: Vec::new(),
+        props: Vec::new(),
+    })
+}
+
+pub fn names() -> &'static [&'static str] {
+    &["rows", "scroll", "focus", "sort"]
+}
+
+pub fn seeds() -> Vec<(&'static str, brul::Value)> {
+    vec![
+        ("rows", brul::Value::from(100_000.0)),
+        ("scroll", brul::Value::from(0.0)),
+        ("focus", brul::Value::from("note")),
+        ("sort", brul::Value::from("none")),
+    ]
+}

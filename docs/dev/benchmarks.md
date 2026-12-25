@@ -273,3 +273,44 @@ Measure a rail click, a window drag, and the first frame with the GPU and the
 software backend. A delay that a user can see is a bug. Record the method next
 to the number: the application, the backend, the event, and the toolchain. A run
 on another machine or toolchain opens a new section.
+
+## 2026-12-25, virtual table probe on brul runtime (BRUL-892)
+
+`examples/manual_table` reproduces `apps/table` with the public `brul` API: one
+window-level capability, 14 fixed visible slots (56 cell widgets), a virtual
+scroll extent of `rows * 34`, and the same 100 000 generated rows. Window size
+is 1000x700 on the GPU backend.
+`cargo bench -p manual_table --bench frame -- --warm-up-time 0.5 --measurement-time 1 --sample-size 10`.
+Machine and toolchain are the ones listed at the top of this file.
+
+CPU, time per iteration (input plus layout plus draw commands):
+
+| Scenario   |   1 000 |  10 000 | 100 000 |
+| ---------- | ------: | ------: | ------: |
+| stable     |  644 µs |  465 µs |  421 µs |
+| hover      |  648 µs |  432 µs |  576 µs |
+| scroll     |  872 µs |  447 µs |  470 µs |
+| type       | 1.08 ms |  751 µs |  883 µs |
+| cell_edit  | 1.34 ms |  782 µs |  884 µs |
+| add_delete |  770 µs |  998 µs |  717 µs |
+| sort       | 2.49 ms | 4.60 ms | 46.5 ms |
+
+GPU complete (CPU work plus `readback_target` wait):
+
+| Scenario |  1 000 | 10 000 | 100 000 |
+| -------- | -----: | -----: | ------: |
+| stable   | 730 µs | 587 µs |  502 µs |
+| hover    | 556 µs | 454 µs |  453 µs |
+| scroll   | 494 µs | 497 µs |  488 µs |
+
+The reference `apps/table` probe (`apps/table/NOTES.md`, same GPU backend and
+window size) reports 188-220 µs stable CPU, 200-360 µs interaction CPU, 380 µs /
+1.24 ms / 13.56 ms sort, and 198-331 µs GPU complete.
+
+The difference is runtime layers, not row materialization. The reference draws
+straight from its own layout and painter lists. `manual_table` adds reactive
+graph flush, widget tree layout and snapshot, dirty tracking, and per-node GPU
+clip buffer uploads. That adds roughly 250-400 µs to every frame and roughly 2
+ms to a sort iteration. Sorting 100 000 rows also rebuilds the `view_index` map
+on every toggle and pays the reactive graph cost on top. Visible row count stays
+at 14 at all three sizes; frame time does not grow with row count outside sort.

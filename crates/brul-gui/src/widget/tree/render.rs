@@ -31,7 +31,10 @@ impl Pass<'_> {
                 }
                 let direction = layout_style.flex_direction;
                 let scroll = match direction {
-                    Direction::Column => node.scroll_offset,
+                    Direction::Column => node
+                        .scroll
+                        .as_ref()
+                        .map_or(ScrollOffset::ZERO, |state| state.offset),
                     Direction::Row => ScrollOffset::ZERO,
                 };
                 (direction, scroll, false)
@@ -141,18 +144,21 @@ pub(super) fn measure_text(
 
 pub(super) fn max_scroll_offset(nodes: &[Node], slot: Slot, boxes: &[LayoutBox]) -> Option<i32> {
     let node = &nodes[slot.index()];
+    let state = node.scroll.as_ref()?;
     let viewport = &boxes[slot.index()];
-    let bottom = node
-        .children
-        .iter()
-        .filter(|&&child| nodes[child.index()].z_order == ZOrder::Flow)
-        .map(|&child| {
-            let placed = &boxes[child.index()];
-            i64::from(placed.y) + i64::from(placed.height)
-        })
-        .max()?;
-    let overflow = bottom + i64::from(node.scroll_offset.pixels())
-        - i64::from(viewport.y)
-        - i64::from(viewport.height);
+    let content_bottom = if let Some(extent) = state.extent {
+        i64::from(viewport.y) + i64::from(extent)
+    } else {
+        node.children
+            .iter()
+            .filter(|&&child| nodes[child.index()].z_order == ZOrder::Flow)
+            .map(|&child| {
+                let placed = &boxes[child.index()];
+                i64::from(placed.y) + i64::from(placed.height)
+            })
+            .max()?
+            + i64::from(state.offset.pixels())
+    };
+    let overflow = content_bottom - i64::from(viewport.y) - i64::from(viewport.height);
     i32::try_from(overflow.max(0)).ok()
 }

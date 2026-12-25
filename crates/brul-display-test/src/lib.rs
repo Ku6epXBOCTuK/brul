@@ -4,7 +4,10 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
 
-use brul_gui::{Dirty, Frame, Size, TextEngine, Widget, WidgetId, WidgetTree};
+use brul_gui::{
+    Dirty, DispatchEvent, Frame, ImeKind, KeyModifiers, KeyPress, Size, TextEngine, Widget,
+    WidgetError, WidgetId, WidgetTree,
+};
 use image::{ImageFormat, RgbaImage};
 
 const FONT: &[u8] = include_bytes!("../fixtures/font/FiraMono-Medium.ttf");
@@ -17,17 +20,55 @@ pub trait DisplayScene {
     fn prepare(_tree: &mut WidgetTree, _engine: &mut TextEngine) {}
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Focus(WidgetId),
     Hover(i32, i32),
     Press(i32, i32),
     Release(i32, i32),
     Leave,
-    Key(String),
+    Key(KeyPress, KeyModifiers),
+    Ime(ImeKind),
+    Paste(String),
+    Wheel(i32, i32, i32),
     Checked(WidgetId, bool),
     Advance(u64),
     Shot(String),
+}
+
+pub fn apply_action(
+    tree: &mut WidgetTree,
+    action: &Action,
+) -> Result<Vec<DispatchEvent>, WidgetError> {
+    match action {
+        Action::Focus(id) => {
+            tree.set_focused(Some(*id));
+            Ok(Vec::new())
+        }
+        Action::Hover(x, y) => tree.pointer_raw_moved(*x, *y),
+        Action::Press(x, y) => tree.pointer_raw_down(*x, *y),
+        Action::Release(x, y) => tree.pointer_raw_up(*x, *y),
+        Action::Leave => {
+            tree.pointer_raw_leave();
+            Ok(Vec::new())
+        }
+        Action::Key(key, modifiers) => {
+            tree.set_modifiers(*modifiers);
+            Ok(tree.raw_key(key.clone()))
+        }
+        Action::Ime(kind) => Ok(tree.raw_ime(kind.clone())),
+        Action::Paste(text) => Ok(tree.raw_paste(text)),
+        Action::Wheel(x, y, dy) => Ok(tree.raw_wheel(*x, *y, *dy)),
+        Action::Checked(id, checked) => {
+            tree.set_checked(*id, *checked);
+            Ok(Vec::new())
+        }
+        Action::Advance(milliseconds) => {
+            tree.advance(Duration::from_millis(*milliseconds));
+            Ok(Vec::new())
+        }
+        Action::Shot(_) => Ok(Vec::new()),
+    }
 }
 
 #[derive(Debug)]
@@ -57,7 +98,60 @@ impl Meta {
                 "press" => Action::Press(xy(parts.next(), index)?, xy(parts.next(), index)?),
                 "release" => Action::Release(xy(parts.next(), index)?, xy(parts.next(), index)?),
                 "leave" => Action::Leave,
-                "key" => Action::Key(parts.next().ok_or_else(|| missing(index, verb))?.to_owned()),
+                "text" => {
+                    let rest = line
+                        .split_once(char::is_whitespace)
+                        .map(|(_, rest)| rest.trim_start_matches([' ', '\t']))
+                        .unwrap_or("");
+                    if rest.is_empty() {
+                        return Err(missing(index, verb));
+                    }
+                    actions.extend(rest.chars().map(|ch| {
+                        Action::Key(KeyPress::from(ch.to_string()), KeyModifiers::default())
+                    }));
+                    continue;
+                }
+                "paste" => {
+                    let rest = line
+                        .split_once(char::is_whitespace)
+                        .map(|(_, rest)| rest.trim_start_matches([' ', '\t']))
+                        .unwrap_or("");
+                    if rest.is_empty() {
+                        return Err(missing(index, verb));
+                    }
+                    actions.push(Action::Paste(rest.to_owned()));
+                    continue;
+                }
+                "key" => {
+                    let value = parts.next().ok_or_else(|| missing(index, verb))?;
+                    let (key, modifiers) = key_press(value, index)?;
+                    Action::Key(key, modifiers)
+                }
+                "ime" => {
+                    let mode = parts.next().ok_or_else(|| missing(index, verb))?;
+                    let mut value = String::new();
+                    for word in &mut parts {
+                        if !value.is_empty() {
+                            value.push(' ');
+                        }
+                        value.push_str(word);
+                    }
+                    match mode {
+                        "preedit" | "commit" if value.is_empty() => {
+                            return Err(missing(index, verb));
+                        }
+                        "preedit" => Action::Ime(ImeKind::Preedit(value)),
+                        "commit" => Action::Ime(ImeKind::Commit(value)),
+                        "enable" => Action::Ime(ImeKind::Enabled),
+                        "disable" => Action::Ime(ImeKind::Disabled),
+                        _ => return Err(format!("line {}: unknown ime mode {mode}", index + 1)),
+                    }
+                }
+                "wheel" => Action::Wheel(
+                    xy(parts.next(), index)?,
+                    xy(parts.next(), index)?,
+                    xy(parts.next(), index)?,
+                ),
                 "checked" => {
                     let id = id(parts.next(), index)?;
                     let value = parts.next().ok_or_else(|| missing(index, verb))?;
@@ -108,6 +202,32 @@ fn id(value: Option<&str>, index: usize) -> Result<WidgetId, String> {
 fn xy(value: Option<&str>, index: usize) -> Result<i32, String> {
     let value = value.ok_or_else(|| missing(index, "coordinate"))?;
     value.parse().map_err(|_| number(index, value))
+}
+
+fn key_press(value: &str, index: usize) -> Result<(KeyPress, KeyModifiers), String> {
+    let mut modifiers = KeyModifiers::default();
+    let mut segments = value.split('+');
+    loop {
+        let first = segments.next().expect("split");
+        match first {
+            "ctrl" | "control" => modifiers.control = true,
+            "shift" => modifiers.shift = true,
+            "alt" => modifiers.alt = true,
+            "meta" => modifiers.meta = true,
+            _ => {
+                let rest = segments.collect::<Vec<_>>().join("+");
+                let code = if rest.is_empty() {
+                    first.to_owned()
+                } else {
+                    format!("{first}+{rest}")
+                };
+                if code.is_empty() {
+                    return Err(missing(index, "key"));
+                }
+                return Ok((KeyPress::from(code), modifiers));
+            }
+        }
+    }
 }
 
 pub struct Display {
@@ -221,35 +341,11 @@ pub fn run<S: DisplayScene>(name: &str, meta: &str, expected: &[u8], expected_pa
         .expect("layout");
 
     for action in &meta.actions {
-        match action {
-            Action::Shot(label) => {
-                display.paint(&mut tree);
-                display.shot(label);
-            }
-            Action::Focus(id) => {
-                tree.set_focused(Some(*id));
-            }
-            Action::Hover(x, y) => {
-                tree.pointer_raw_moved(*x, *y).expect("hover");
-            }
-            Action::Press(x, y) => {
-                tree.pointer_raw_down(*x, *y).expect("press");
-            }
-            Action::Release(x, y) => {
-                tree.pointer_raw_up(*x, *y).expect("release");
-            }
-            Action::Leave => {
-                tree.pointer_raw_leave();
-            }
-            Action::Key(code) => {
-                tree.raw_key(code.as_str());
-            }
-            Action::Checked(id, checked) => {
-                tree.set_checked(*id, *checked);
-            }
-            Action::Advance(milliseconds) => {
-                tree.advance(Duration::from_millis(*milliseconds));
-            }
+        if let Action::Shot(label) = action {
+            display.paint(&mut tree);
+            display.shot(label);
+        } else {
+            apply_action(&mut tree, action).expect("action");
         }
     }
 
@@ -384,6 +480,60 @@ mod tests {
     fn meta_keeps_the_theme() {
         let meta = Meta::parse("theme light\nshot base\n").expect("meta");
         assert_eq!(meta.theme.as_deref(), Some("light"));
+    }
+
+    #[test]
+    fn meta_parses_typed_keyboard_and_ime_actions() {
+        use brul_gui::{ImeKind, KeyCode, KeyModifiers, KeyPress};
+
+        use super::Action;
+
+        let meta = Meta::parse(
+            "key ctrl+a\ntext ab\nime preedit kana\nime commit kanji\npaste xyz\nwheel 10 20 -30\n",
+        )
+        .expect("meta");
+        assert_eq!(meta.actions.len(), 7);
+        assert_eq!(
+            meta.actions[0],
+            Action::Key(
+                KeyPress::from("a"),
+                KeyModifiers {
+                    control: true,
+                    ..KeyModifiers::default()
+                }
+            )
+        );
+        assert_eq!(
+            meta.actions[1],
+            Action::Key(
+                KeyPress {
+                    code: KeyCode::Character("a".into()),
+                    physical: None
+                },
+                KeyModifiers::default()
+            )
+        );
+        assert_eq!(
+            meta.actions[2],
+            Action::Key(
+                KeyPress {
+                    code: KeyCode::Character("b".into()),
+                    physical: None
+                },
+                KeyModifiers::default()
+            )
+        );
+        assert_eq!(
+            meta.actions[3],
+            Action::Ime(ImeKind::Preedit("kana".into()))
+        );
+        assert_eq!(
+            meta.actions[4],
+            Action::Ime(ImeKind::Commit("kanji".into()))
+        );
+        assert_eq!(meta.actions[5], Action::Paste("xyz".into()));
+        assert_eq!(meta.actions[6], Action::Wheel(10, 20, -30));
+        assert_eq!(meta.actions.len(), 7);
     }
 
     #[test]
