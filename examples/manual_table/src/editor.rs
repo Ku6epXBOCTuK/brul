@@ -1,12 +1,13 @@
 use brul::CapabilityContext;
 use brul::gui::{
-    CanvasPainter, Color, PaintCommand, PaintCtx, PaintGlyph, PaintRect, RawUiEvent, TextStyle,
+    CanvasPainter, Color, PaintCommand, PaintCtx, PaintGlyph, PaintRect, RawUiEvent, Rect,
+    TextStyle, VerticalAlign,
 };
 use brul::kit::InputChange;
 use brul::policy::InputState;
 
 use crate::layout::{
-    COLOR_BG, COLOR_BORDER, COLOR_CARET, COLOR_FIELD, COLOR_FOCUS, COLOR_SELECTION, COLOR_TEXT,
+    COLOR_BG, COLOR_BORDER, COLOR_CARET, COLOR_FOCUS, COLOR_SELECTION, COLOR_TEXT, text_max_width,
 };
 
 #[derive(Clone, Debug)]
@@ -85,35 +86,16 @@ impl Editor {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct TextPainter {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InputSnapshot {
     pub display: String,
     pub preedit: String,
     pub anchor: usize,
     pub caret: usize,
-    pub origin: (i32, i32),
-    pub max_width: Option<f32>,
-    pub style: TextStyle,
-    pub focused: bool,
-    pub caret_visible: bool,
-    pub focus_ring: bool,
-    pub draw_border: bool,
-    pub box_size: Option<(u32, u32)>,
 }
 
-#[derive(Clone, Copy)]
-pub struct PainterSpec {
-    pub origin: (i32, i32),
-    pub max_width: Option<f32>,
-    pub focused: bool,
-    pub caret_visible: bool,
-    pub focus_ring: bool,
-    pub draw_border: bool,
-    pub box_size: Option<(u32, u32)>,
-}
-
-impl TextPainter {
-    pub fn from_editor(editor: &Editor, spec: PainterSpec) -> Self {
+impl InputSnapshot {
+    pub fn from_editor(editor: &Editor) -> Self {
         let text = editor.state.display();
         let preedit = editor.state.preedit();
         let caret = editor.state.display_caret();
@@ -133,63 +115,105 @@ impl TextPainter {
             preedit: preedit.to_owned(),
             anchor,
             caret,
-            origin: spec.origin,
-            max_width: spec.max_width,
-            style: editor.state.style().clone(),
-            focused: spec.focused,
-            caret_visible: spec.caret_visible,
-            focus_ring: spec.focus_ring,
-            draw_border: spec.draw_border,
-            box_size: spec.box_size,
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextContent {
+    Static(String),
+    Editing(InputSnapshot),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldDecor {
+    pub caret: bool,
+    pub focus_ring: bool,
+    pub ring_inset: (i32, i32),
+    pub focused: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct TextPainter {
+    pub content: TextContent,
+    pub origin: (i32, i32),
+    pub align: VerticalAlign,
+    pub style: TextStyle,
+    pub decor: Option<FieldDecor>,
+}
+
+impl TextPainter {
+    pub fn new(
+        content: TextContent,
+        origin: (i32, i32),
+        align: VerticalAlign,
+        style: TextStyle,
+        decor: Option<FieldDecor>,
+    ) -> Self {
+        Self {
+            content,
+            origin,
+            align,
+            style,
+            decor,
+        }
+    }
+
+    pub fn text_origin(&self, rect: Rect, layout_height: u32) -> (i32, i32) {
+        (
+            rect.x + self.origin.0,
+            rect.y + self.origin.1 + self.align.offset(rect.height, layout_height) as i32,
+        )
     }
 }
 
 impl CanvasPainter for TextPainter {
     fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
-        let Ok(layout) = ctx.layout(&self.display, &self.style, self.max_width) else {
-            return Vec::new();
+        let (text, anchor, caret, preedit) = match &self.content {
+            TextContent::Static(text) => (text.as_str(), 0, 0, ""),
+            TextContent::Editing(snapshot) => (
+                snapshot.display.as_str(),
+                snapshot.anchor,
+                snapshot.caret,
+                snapshot.preedit.as_str(),
+            ),
         };
         let rect = ctx.rect();
-        let ox = rect.x + self.origin.0;
-        let oy = rect.y + self.origin.1;
+        let max_width = Some(text_max_width(rect.width, self.origin.0));
+        let Ok(layout) = ctx.layout(text, &self.style, max_width) else {
+            return Vec::new();
+        };
+        let (ox, oy) = self.text_origin(rect, layout.size.height);
         let mut commands = Vec::new();
 
-        if let Some((width, height)) = self.box_size {
-            let right = rect.x + width as i32;
-            let bottom = rect.y + height as i32;
-            commands.push(PaintCommand::Rect(PaintRect {
-                rect: [rect.x, rect.y, width as i32, height as i32],
-                color: COLOR_FIELD,
-            }));
-            commands.extend(edge_rects(rect.x, rect.y, right, bottom, 1, COLOR_CARET));
-        } else {
-            let right = rect.x + rect.width as i32;
-            let bottom = rect.y + rect.height as i32;
-            if self.focus_ring && self.focused {
-                commands.extend(edge_rects(rect.x, rect.y, right, bottom, 2, COLOR_FOCUS));
-                commands.extend(edge_rects(
-                    rect.x + 2,
-                    rect.y + 2,
-                    right - 2,
-                    bottom - 2,
-                    1,
-                    COLOR_BG,
-                ));
-                commands.extend(edge_rects(
-                    rect.x + 3,
-                    rect.y + 3,
-                    right - 3,
-                    bottom - 3,
-                    1,
-                    COLOR_BORDER,
-                ));
-            } else if self.draw_border {
-                commands.extend(edge_rects(rect.x, rect.y, right, bottom, 1, COLOR_BORDER));
-            }
+        if let Some(decor) = self.decor
+            && decor.focus_ring
+            && decor.focused
+        {
+            let left = rect.x + decor.ring_inset.0;
+            let top = rect.y + decor.ring_inset.1;
+            let right = rect.x + rect.width as i32 - decor.ring_inset.0;
+            let bottom = rect.y + rect.height as i32 - decor.ring_inset.1;
+            commands.extend(edge_rects(left, top, right, bottom, 2, COLOR_FOCUS));
+            commands.extend(edge_rects(
+                left + 2,
+                top + 2,
+                right - 2,
+                bottom - 2,
+                1,
+                COLOR_BG,
+            ));
+            commands.extend(edge_rects(
+                left + 3,
+                top + 3,
+                right - 3,
+                bottom - 3,
+                1,
+                COLOR_BORDER,
+            ));
         }
 
-        for selection in layout.selection(self.anchor, self.caret) {
+        for selection in layout.selection(anchor, caret) {
             commands.push(PaintCommand::Rect(PaintRect {
                 rect: [
                     ox + selection.x,
@@ -210,9 +234,9 @@ impl CanvasPainter for TextPainter {
             }));
         }
 
-        if !self.preedit.is_empty() {
-            let start = self.caret.saturating_sub(self.preedit.len());
-            for underline in layout.selection(start, self.caret) {
+        if !preedit.is_empty() {
+            let start = caret.saturating_sub(preedit.len());
+            for underline in layout.selection(start, caret) {
                 commands.push(PaintCommand::Rect(PaintRect {
                     rect: [
                         ox + underline.x,
@@ -225,8 +249,11 @@ impl CanvasPainter for TextPainter {
             }
         }
 
-        if self.focused && self.caret_visible {
-            let area = layout.caret_area(self.caret);
+        if let Some(decor) = self.decor
+            && decor.focused
+            && decor.caret
+        {
+            let area = layout.caret_area(caret);
             commands.push(PaintCommand::Rect(PaintRect {
                 rect: [ox + area.x, oy + area.y, 2, area.height as i32],
                 color: COLOR_CARET,

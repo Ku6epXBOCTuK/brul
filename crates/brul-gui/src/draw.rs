@@ -204,6 +204,7 @@ fn push_canvas(
         scale,
         shaper,
     );
+    let clip = item.canvas_clip.unwrap_or(item.clip);
     for command in painter.paint(&mut ctx) {
         match command {
             PaintCommand::Shape(shape) => out.push(DrawCommand::Shape(ShapeCommand {
@@ -212,7 +213,7 @@ fn push_canvas(
                 shadow: shape.shadow,
                 draw_fill: shape.draw_fill,
                 opacity,
-                clip: item.clip,
+                clip,
             })),
             PaintCommand::Glyph(glyph) => out.push(DrawCommand::Glyph(GlyphCommand {
                 item: index,
@@ -221,14 +222,14 @@ fn push_canvas(
                 slot: glyph.slot,
                 tint: glyph.tint,
                 opacity,
-                clip: item.clip,
+                clip,
             })),
             PaintCommand::Rect(rect) => out.push(DrawCommand::Rect(RectCommand {
                 item: index,
                 rect: rect.rect,
                 color: rect.color,
                 opacity,
-                clip: item.clip,
+                clip,
             })),
             PaintCommand::Image(image) => out.push(DrawCommand::Image(ImageCommand {
                 item: index,
@@ -236,7 +237,7 @@ fn push_canvas(
                 tint: image.tint,
                 rect: image.rect,
                 opacity,
-                clip: item.clip,
+                clip,
             })),
         }
     }

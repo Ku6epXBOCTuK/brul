@@ -107,6 +107,7 @@ pub struct SceneItem {
     pub content: SnapshotContent,
     pub effect: Option<EffectSpec>,
     pub clip: ClipRange,
+    pub canvas_clip: Option<ClipRange>,
     pub segment: Option<BorderSegment>,
 }
 

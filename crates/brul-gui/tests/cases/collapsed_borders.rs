@@ -1,10 +1,11 @@
 use brul_gui::{
-    BorderColors, BorderMode, BorderWidths, Color, Dimension, Dirty, DrawCommand, LayoutStyle,
-    Size, StyleSet, StyleState, TextEngine, Widget, WidgetId, WidgetStyle, WidgetStylePatch,
-    WidgetTree, draw_commands,
+    BorderColors, BorderMode, BorderWidths, Color, Dimension, Dirty, DrawCommand, Frame,
+    LayoutStyle, Size, StyleSet, StyleState, TextEngine, Widget, WidgetId, WidgetStyle,
+    WidgetStylePatch, WidgetTree, draw_commands,
 };
 
 const HOVER: Color = Color::rgb(255, 80, 20);
+const BORDER: Color = Color::rgb(84, 105, 140);
 
 fn cell(id: WidgetId, width: u32, height: u32, color: Color) -> Widget {
     Widget::text("x")
@@ -40,7 +41,7 @@ fn grid() -> (WidgetTree, [WidgetId; 4]) {
         WidgetId::new(103),
         WidgetId::new(104),
     ];
-    let color = Color::rgb(84, 105, 140);
+    let color = BORDER;
     let rows = vec![
         Widget::row(vec![
             cell(ids[0], 40, 20, color),
@@ -104,13 +105,24 @@ fn collapsed_borders_are_resolved_once_from_layout_boxes() {
     draw_commands(snapshot, &Dirty::all(), &mut engine, 1.0, &mut commands);
     let rects = shapes(&commands);
     assert!(!rects.is_empty());
-    assert_eq!(
-        rects
-            .iter()
-            .filter(|rect| rect.y == 20 && rect.height == 1 && rect.x == 0 && rect.width == 80)
-            .count(),
-        1
+    assert!(
+        rects.iter().all(|rect| rect.x >= 0
+            && rect.y >= 0
+            && rect.x + rect.width as i32 <= 80
+            && rect.y + rect.height as i32 <= 40),
+        "border segment outside the box: {rects:?}"
     );
+    let mut frame = Frame::with_background(80, 40, Color::rgb(1, 2, 3));
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
+    let border = [BORDER.r, BORDER.g, BORDER.b, 255];
+    for x in 0..80 {
+        let at = (20 * 80 + x) * 4;
+        assert_eq!(
+            &frame.pixels()[at..at + 4],
+            border,
+            "shared horizontal border at ({x},20)"
+        );
+    }
     for (index, left) in rects.iter().enumerate() {
         for right in rects.iter().skip(index + 1) {
             let overlap = left.x < right.x + right.width as i32
@@ -143,6 +155,63 @@ fn collapsed_borders_follow_hover_changes() {
             .iter()
             .filter_map(|item| item.segment)
             .any(|segment| segment.color == HOVER)
+    );
+}
+
+#[test]
+fn collapsed_border_segments_respect_container_clip() {
+    let color = Color::rgb(84, 105, 140);
+    let rows = (0..3)
+        .map(|row| {
+            Widget::row(vec![
+                cell(WidgetId::new(row * 2 + 1), 40, 20, color),
+                cell(WidgetId::new(row * 2 + 2), 40, 20, color),
+            ])
+        })
+        .collect();
+    let root = Widget::column(rows)
+        .with_border_mode(BorderMode::Collapsed)
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(80),
+            height: Dimension::Px(40),
+            ..LayoutStyle::default()
+        })
+        .with_styles(StyleSet::new(WidgetStyle {
+            clip: true,
+            ..WidgetStyle::default()
+        }));
+    let mut tree = WidgetTree::new(root);
+    let mut engine = TextEngine::new();
+    tree.layout(
+        &mut engine,
+        Size {
+            width: 80,
+            height: 60,
+        },
+        1.0,
+    )
+    .expect("layout");
+    let snapshot = tree.snapshot().expect("snapshot");
+    let mut frame = Frame::with_background(80, 60, Color::rgb(1, 2, 3));
+    frame.paint(snapshot, &mut engine, &Dirty::all(), 1.0);
+    let background = [1, 2, 3, 255];
+    for y in 40..60 {
+        for x in 0..80 {
+            let at = (y * 80 + x) * 4;
+            assert_eq!(
+                &frame.pixels()[at..at + 4],
+                background,
+                "pixel ({x},{y}) outside clip"
+            );
+        }
+    }
+    assert!(
+        frame.pixels()[..40 * 80 * 4]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel != &background),
+        "content inside clip"
     );
 }
 

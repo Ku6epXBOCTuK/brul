@@ -1,16 +1,24 @@
+use std::rc::Rc;
+
 use brul::gui::{
     CaretArea, ClipboardData, EventTarget, KeyCode, KeyModifiers, KeyPress, NamedKey, RawEvent,
-    RawUiEvent, WidgetId,
+    RawUiEvent, VerticalAlign, WidgetId,
 };
 use brul::kit::InputChange;
 use brul::{CapabilityContext, Dispatch, HookResult, PainterGuard, Value, ViewError};
 
-use crate::editor::{Editor, PainterSpec, TextPainter};
+use crate::editor::{Editor, FieldDecor, InputSnapshot, TextContent, TextPainter};
 use crate::layout::*;
 use crate::model::{Column, RowId, TableModel};
-use crate::view::{DEFAULT_NOTE, DEFAULT_TITLE};
+use crate::view::{DEFAULT_NOTE, DEFAULT_TITLE, body_text_style};
 
-type ActiveEditor<'a> = Option<(&'a Editor, TextKind, WidgetId, (i32, i32), Option<f32>)>;
+type ActiveEditor<'a> = Option<(&'a Editor, TextKind)>;
+
+struct PainterSlot {
+    key: TextContent,
+    decor: Option<FieldDecor>,
+    _guard: PainterGuard,
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Focus {
@@ -38,9 +46,9 @@ pub struct TableApp {
     pressed: Option<Button>,
     scroll: i32,
     pointer: Option<(i32, i32)>,
-    title_guard: Option<PainterGuard>,
-    note_guard: Option<PainterGuard>,
-    editor_guard: Option<PainterGuard>,
+    title_painter: Option<PainterSlot>,
+    note_painter: Option<PainterSlot>,
+    cell_painters: Vec<Option<PainterSlot>>,
 }
 
 pub fn attach(context: &CapabilityContext) -> Result<(), ViewError> {
@@ -72,12 +80,19 @@ pub fn cleanup(context: &CapabilityContext) {
 
 impl TableApp {
     pub fn new(rows: usize, scale: f32) -> Self {
-        let style = crate::view::body_text_style();
-        let max_note = (USABLE_WIDTH - 20) as f32;
+        let style = body_text_style();
+        let title_width = text_max_width(TITLE_WIDTH - 2, TITLE_TEXT_ORIGIN.0);
+        let note_width = text_max_width(USABLE_WIDTH, NOTE_TEXT_ORIGIN.0);
         Self {
             model: TableModel::generate(rows),
-            title: Editor::new(DEFAULT_TITLE, style.clone(), false, Some(400.0), scale),
-            note: Editor::new(DEFAULT_NOTE, style.clone(), true, Some(max_note), scale),
+            title: Editor::new(
+                DEFAULT_TITLE,
+                style.clone(),
+                false,
+                Some(title_width),
+                scale,
+            ),
+            note: Editor::new(DEFAULT_NOTE, style, true, Some(note_width), scale),
             cell_editor: None,
             focus: Focus::Note,
             last_editor: TextKind::Note,
@@ -85,9 +100,9 @@ impl TableApp {
             pressed: None,
             scroll: 0,
             pointer: None,
-            title_guard: None,
-            note_guard: None,
-            editor_guard: None,
+            title_painter: None,
+            note_painter: None,
+            cell_painters: (0..SLOTS * Column::ALL.len()).map(|_| None).collect(),
         }
     }
 
@@ -101,21 +116,23 @@ impl TableApp {
 
     fn active_editor(&self) -> ActiveEditor<'_> {
         match self.focus {
-            Focus::Title => Some((&self.title, TextKind::Title, ID_TITLE, (10, 7), Some(400.0))),
-            Focus::Note => Some((
-                &self.note,
-                TextKind::Note,
-                ID_NOTE,
-                (10, 10),
-                Some((USABLE_WIDTH - 20) as f32),
-            )),
+            Focus::Title => Some((&self.title, TextKind::Title)),
+            Focus::Note => Some((&self.note, TextKind::Note)),
             Focus::Cell { row, column } if self.cell_editor.is_some() => Some((
                 self.editing_editor().expect("editor"),
                 TextKind::Cell(row, column),
-                ID_EDITOR,
-                (5, 3),
-                Some((COLUMN_WIDTHS[column.index()] - 20) as f32),
             )),
+            _ => None,
+        }
+    }
+
+    fn text_origin(&self) -> Option<((i32, i32), VerticalAlign)> {
+        match self.focus {
+            Focus::Title => Some((TITLE_TEXT_ORIGIN, CANVAS_TEXT_ALIGN)),
+            Focus::Note => Some((NOTE_TEXT_ORIGIN, CANVAS_TEXT_ALIGN)),
+            Focus::Cell { .. } if self.cell_editor.is_some() => {
+                Some((CELL_TEXT_ORIGIN, VERTICAL_ALIGN))
+            }
             _ => None,
         }
     }
@@ -183,14 +200,9 @@ impl TableApp {
         match self.focus {
             Focus::Title => Some(ID_TITLE),
             Focus::Note => Some(ID_NOTE),
-            Focus::Cell { row, column } => {
-                if self.cell_editor.is_some() {
-                    Some(ID_EDITOR)
-                } else {
-                    self.cell_slot(row)
-                        .map(|slot| cell_id(slot, column.index()))
-                }
-            }
+            Focus::Cell { row, column } => self
+                .cell_slot(row)
+                .map(|slot| cell_id(slot, column.index())),
             Focus::Button(button) => self
                 .button_enabled(button)
                 .then(|| button_id(button.index())),
@@ -223,16 +235,11 @@ impl TableApp {
         };
         self.focus = Focus::Cell { row, column };
         self.last_editor = TextKind::Cell(row, column);
+        let width = text_max_width(cell_content_width(column), CELL_TEXT_ORIGIN.0);
         self.cell_editor = Some((
             row,
             column,
-            Editor::new(
-                &text,
-                crate::view::body_text_style(),
-                false,
-                Some((COLUMN_WIDTHS[column.index()] - 20) as f32),
-                1.0,
-            ),
+            Editor::new(&text, body_text_style(), false, Some(width), 1.0),
         ));
         true
     }
@@ -441,28 +448,48 @@ impl TableApp {
                         } else {
                             Focus::Note
                         });
-                        self.pointer_caret(context, control.expect("control"), *x, *y);
+                        let id = if control == Some(Control::Title) {
+                            ID_TITLE
+                        } else {
+                            ID_NOTE
+                        };
+                        self.pointer_caret(context, id, *x, *y);
                     }
                     Some(Control::Header(column)) => {
                         self.commit_editor();
                         self.model.sort_by(column);
                     }
                     Some(Control::Cell { slot, column }) => {
-                        self.commit_editor();
                         if let Some(row) = self.model.row_at_view(self.first_row() + slot) {
-                            let was_focused = self.focus == Focus::Cell { row, column };
-                            self.set_focus(Focus::Cell { row, column });
-                            if was_focused && column.editable() {
-                                self.start_editor(row, column);
+                            let editing = self
+                                .cell_editor
+                                .as_ref()
+                                .is_some_and(|(current, col, _)| *current == row && *col == column);
+                            if editing {
+                                if column.editable() {
+                                    self.last_editor = TextKind::Cell(row, column);
+                                    self.pointer_caret(
+                                        context,
+                                        cell_id(slot, column.index()),
+                                        *x,
+                                        *y,
+                                    );
+                                }
+                            } else {
+                                self.commit_editor();
+                                let was_focused = self.focus == Focus::Cell { row, column };
+                                self.set_focus(Focus::Cell { row, column });
+                                if was_focused && column.editable() {
+                                    self.start_editor(row, column);
+                                    self.pointer_caret(
+                                        context,
+                                        cell_id(slot, column.index()),
+                                        *x,
+                                        *y,
+                                    );
+                                }
                             }
                         }
-                    }
-                    Some(Control::Editor) => {
-                        self.last_editor = match self.cell_editor.as_ref() {
-                            Some((row, column, _)) => TextKind::Cell(*row, *column),
-                            None => self.last_editor,
-                        };
-                        self.pointer_caret(context, Control::Editor, *x, *y);
                     }
                     _ => {
                         self.commit_editor();
@@ -568,34 +595,32 @@ impl TableApp {
         None
     }
 
-    fn pointer_caret(&mut self, context: &CapabilityContext, control: Control, x: i32, y: i32) {
-        let element = match control {
-            Control::Title => context.element_for(ID_TITLE),
-            Control::Note => context.element_for(ID_NOTE),
-            Control::Editor => context.element_for(ID_EDITOR),
-            _ => None,
-        };
-        let Some(element) = element else {
+    fn pointer_caret(&mut self, context: &CapabilityContext, id: WidgetId, x: i32, y: i32) {
+        if self.focus_widget() != Some(id) {
+            return;
+        }
+        let Some(element) = context.element_for(id) else {
             return;
         };
         let Some((local_x, local_y)) = element.local_point(x, y) else {
             return;
         };
-        let origin = match control {
-            Control::Title => (10, 7),
-            Control::Note => (10, 10),
-            _ => (5, 3),
+        let Some((origin, align)) = self.text_origin() else {
+            return;
         };
-        let editor = match control {
-            Control::Title => Some(&mut self.title),
-            Control::Note => Some(&mut self.note),
-            _ => self.editing_editor_mut(),
+        let Some(rect) = element.rect() else {
+            return;
         };
-        if let Some(editor) = editor {
-            editor
-                .state
-                .set_pointer_caret(local_x - origin.0, local_y - origin.1);
-        }
+        let Some(editor) = self.active_editor_mut() else {
+            return;
+        };
+        let Ok(layout) = editor.state.layout(&editor.state.display()) else {
+            return;
+        };
+        let dy = align.offset(rect.height, layout.size.height) as i32;
+        editor
+            .state
+            .set_pointer_caret(local_x - origin.0, local_y - origin.1 - dy);
     }
 
     fn handle_key(&mut self, context: &CapabilityContext, key: &KeyPress, modifiers: KeyModifiers) {
@@ -677,10 +702,7 @@ impl TableApp {
     }
 
     fn editor_input(&mut self, context: &CapabilityContext, event: &RawUiEvent) -> InputChange {
-        let kind = self
-            .active_editor()
-            .map(|(_, kind, _, _, _)| kind)
-            .expect("editor");
+        let kind = self.active_editor().map(|(_, kind)| kind).expect("editor");
         self.last_editor = kind;
         let Some(editor) = self.active_editor_mut() else {
             return InputChange::None;
@@ -748,6 +770,10 @@ impl TableApp {
         }
 
         let first = self.first_row();
+        let editing = self.cell_editor.as_ref().and_then(|(row, column, editor)| {
+            self.cell_slot(*row)
+                .map(|slot| (slot, *row, *column, InputSnapshot::from_editor(editor)))
+        });
         for slot in 0..SLOTS {
             let y = (first + slot) as i32 * ROW_HEIGHT as i32 - self.scroll;
             if let Some(element) = context.element_for(slot_id(slot)) {
@@ -755,13 +781,37 @@ impl TableApp {
             }
             let row = self.model.row_at_view(first + slot);
             for column in Column::ALL {
-                let element = context.element_for(cell_id(slot, column.index()));
-                if let Some(element) = element {
-                    let text = row
-                        .and_then(|id| self.model.cell(id, column))
-                        .map_or(String::new(), |text| text.to_string());
-                    element.set_text(text);
-                }
+                let active = editing.as_ref().filter(|(edit_slot, edit_row, col, _)| {
+                    *edit_slot == slot && Some(*edit_row) == row && *col == column
+                });
+                let content = match active {
+                    Some((_, _, _, snapshot)) => TextContent::Editing(snapshot.clone()),
+                    None => {
+                        let text = row
+                            .and_then(|id| self.model.cell(id, column))
+                            .map_or(String::new(), |text| text.to_string());
+                        TextContent::Static(text)
+                    }
+                };
+                let decor = matches!(content, TextContent::Editing(_)).then_some(FieldDecor {
+                    caret: true,
+                    focus_ring: true,
+                    ring_inset: CELL_RING_INSET,
+                    focused: true,
+                });
+                let index = slot * Column::ALL.len() + column.index();
+                Self::set_painter(
+                    context,
+                    cell_id(slot, column.index()),
+                    &mut self.cell_painters[index],
+                    TextPainter::new(
+                        content,
+                        CELL_TEXT_ORIGIN,
+                        VERTICAL_ALIGN,
+                        body_text_style(),
+                        decor,
+                    ),
+                );
             }
         }
 
@@ -807,58 +857,40 @@ impl TableApp {
             }
         }
 
-        let editor_slot = self
-            .cell_editor
-            .as_ref()
-            .and_then(|(row, column, _)| self.cell_slot(*row).map(|slot| (slot, *column)));
-        if let Some(element) = context.element_for(ID_EDITOR) {
-            if let Some((slot, column)) = editor_slot {
-                element.set_visible(true);
-                let (cell_x, _, _, _) = cell_rect(slot, column);
-                let y = (first + slot) as i32 * ROW_HEIGHT as i32 + 2 - self.scroll;
-                element.set_offset(cell_x + 4 - PADDING, y);
-            } else {
-                element.set_visible(false);
-            }
-        }
-
         let focused = self.focus_widget();
-        Self::project_painter(
+        Self::set_painter(
             context,
             ID_TITLE,
-            &self.title,
-            PainterSpec {
-                origin: (9, 6),
-                max_width: Some(400.0),
-                focused: focused == Some(ID_TITLE),
-                caret_visible: false,
-                focus_ring: false,
-                draw_border: false,
-                box_size: None,
-            },
-            &mut self.title_guard,
+            &mut self.title_painter,
+            TextPainter::new(
+                TextContent::Editing(InputSnapshot::from_editor(&self.title)),
+                TITLE_TEXT_ORIGIN,
+                CANVAS_TEXT_ALIGN,
+                body_text_style(),
+                Some(FieldDecor {
+                    caret: false,
+                    focus_ring: false,
+                    ring_inset: (0, 0),
+                    focused: focused == Some(ID_TITLE),
+                }),
+            ),
         );
-        Self::project_painter(
+        Self::set_painter(
             context,
             ID_NOTE,
-            &self.note,
-            PainterSpec {
-                origin: (10, 10),
-                max_width: Some((USABLE_WIDTH - 20) as f32),
-                focused: focused == Some(ID_NOTE),
-                caret_visible: true,
-                focus_ring: true,
-                draw_border: false,
-                box_size: None,
-            },
-            &mut self.note_guard,
-        );
-        Self::project_editor_painter(
-            context,
-            editor_slot,
-            self.cell_editor.as_ref(),
-            focused,
-            &mut self.editor_guard,
+            &mut self.note_painter,
+            TextPainter::new(
+                TextContent::Editing(InputSnapshot::from_editor(&self.note)),
+                NOTE_TEXT_ORIGIN,
+                CANVAS_TEXT_ALIGN,
+                body_text_style(),
+                Some(FieldDecor {
+                    caret: true,
+                    focus_ring: true,
+                    ring_inset: (0, 0),
+                    focused: focused == Some(ID_NOTE),
+                }),
+            ),
         );
 
         if let Some(id) = focused {
@@ -868,58 +900,42 @@ impl TableApp {
         self.assign_state(context)
     }
 
-    fn project_painter(
+    fn set_painter(
         context: &CapabilityContext,
         id: WidgetId,
-        editor: &Editor,
-        spec: PainterSpec,
-        guard: &mut Option<PainterGuard>,
+        slot: &mut Option<PainterSlot>,
+        painter: TextPainter,
     ) {
+        if slot
+            .as_ref()
+            .is_some_and(|current| current.key == painter.content && current.decor == painter.decor)
+        {
+            return;
+        }
         let Some(element) = context.element_for(id) else {
             return;
         };
-        let painter = TextPainter::from_editor(editor, spec);
-        *guard = Some(element.set_painter(std::rc::Rc::new(painter)));
-    }
-
-    fn project_editor_painter(
-        context: &CapabilityContext,
-        editor_slot: Option<(usize, Column)>,
-        cell_editor: Option<&(RowId, Column, Editor)>,
-        focused: Option<WidgetId>,
-        guard: &mut Option<PainterGuard>,
-    ) {
-        let Some((_, _, editor)) = cell_editor else {
-            *guard = None;
-            return;
-        };
-        let Some((_, column)) = editor_slot else {
-            *guard = None;
-            return;
-        };
-        let width = COLUMN_WIDTHS[column.index()] - 8;
-        Self::project_painter(
-            context,
-            ID_EDITOR,
-            editor,
-            PainterSpec {
-                origin: (5, 3),
-                max_width: Some((width - 12) as f32),
-                focused: focused == Some(ID_EDITOR),
-                caret_visible: true,
-                focus_ring: false,
-                draw_border: false,
-                box_size: Some((width, ROW_HEIGHT - 4)),
-            },
-            guard,
-        );
+        let key = painter.content.clone();
+        let decor = painter.decor;
+        let guard = element.set_painter(Rc::new(painter));
+        *slot = Some(PainterSlot {
+            key,
+            decor,
+            _guard: guard,
+        });
     }
 
     fn sync_ime(&mut self, context: &CapabilityContext) {
-        let Some((_, _, id, origin, _)) = self.active_editor() else {
+        let Some(id) = self.focus_widget() else {
+            return;
+        };
+        let Some((origin, align)) = self.text_origin() else {
             return;
         };
         let Some(element) = context.element_for(id) else {
+            return;
+        };
+        let Some((ox, oy)) = element.content_origin() else {
             return;
         };
         let Some(rect) = element.rect() else {
@@ -932,9 +948,10 @@ impl TableApp {
             return;
         };
         let area = layout.caret_area(editor.state.display_caret());
+        let dy = align.offset(rect.height, layout.size.height) as i32;
         let _ = element.set_ime_caret_area(Some(CaretArea {
-            x: rect.x + origin.0 + area.x,
-            y: rect.y + origin.1 + area.y,
+            x: ox + origin.0 + area.x,
+            y: oy + origin.1 + dy + area.y,
             ..area
         }));
     }

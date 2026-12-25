@@ -1,4 +1,4 @@
-use brul::gui::{Color, WidgetId};
+use brul::gui::{Color, VerticalAlign, WidgetId};
 
 use crate::model::Column;
 
@@ -45,6 +45,21 @@ pub const COLOR_BUTTON_HOVER: Color = Color::rgb(74, 94, 135);
 pub const COLOR_BUTTON_ACTIVE: Color = Color::rgb(38, 54, 84);
 pub const COLOR_BUTTON_DISABLED: Color = Color::rgb(33, 38, 51);
 
+pub const VERTICAL_ALIGN: VerticalAlign = VerticalAlign::Center;
+pub const CANVAS_TEXT_ALIGN: VerticalAlign = VerticalAlign::Top;
+pub const TITLE_TEXT_ORIGIN: (i32, i32) = (9, 6);
+pub const NOTE_TEXT_ORIGIN: (i32, i32) = (10, 10);
+pub const CELL_TEXT_ORIGIN: (i32, i32) = (7, 3);
+pub const CELL_RING_INSET: (i32, i32) = (3, 1);
+
+pub fn text_max_width(width: u32, origin_x: i32) -> f32 {
+    (width as i32 - 2 * origin_x).max(1) as f32
+}
+
+pub const fn cell_content_width(column: Column) -> u32 {
+    COLUMN_WIDTHS[column.index()].saturating_sub(2)
+}
+
 pub const ID_TITLE: WidgetId = WidgetId::new(10_001);
 pub const ID_BUTTON_BASE: u32 = 10_010;
 pub const ID_NOTE: WidgetId = WidgetId::new(10_020);
@@ -52,7 +67,6 @@ pub const ID_HEADER_BASE: u32 = 10_030;
 pub const ID_BODY: WidgetId = WidgetId::new(10_040);
 pub const ID_SLOT_BASE: u32 = 10_050;
 pub const ID_CELL_BASE: u32 = 10_100;
-pub const ID_EDITOR: WidgetId = WidgetId::new(10_200);
 
 pub const fn button_id(index: usize) -> WidgetId {
     WidgetId::new(ID_BUTTON_BASE + index as u32)
@@ -110,7 +124,6 @@ pub enum Control {
     Button(Button),
     Header(Column),
     Cell { slot: usize, column: Column },
-    Editor,
     Body,
     None,
 }
@@ -139,9 +152,6 @@ pub fn control_of(id: WidgetId) -> Control {
             column: Column::ALL[index % 4],
         };
     }
-    if n == ID_EDITOR.get() {
-        return Control::Editor;
-    }
     Control::None
 }
 
@@ -157,19 +167,4 @@ pub fn column_at(x: i32) -> Column {
         }
     }
     Column::Status
-}
-
-pub fn cell_rect(slot: usize, column: Column) -> (i32, i32, u32, u32) {
-    let index = column.index();
-    (
-        COLUMN_X[index],
-        BODY_Y + slot as i32 * ROW_HEIGHT as i32,
-        COLUMN_WIDTHS[index],
-        ROW_HEIGHT,
-    )
-}
-
-pub fn editor_rect(slot: usize, column: Column) -> (i32, i32, u32, u32) {
-    let (x, y, w, h) = cell_rect(slot, column);
-    (x + 4, y + 2, w - 8, h - 4)
 }

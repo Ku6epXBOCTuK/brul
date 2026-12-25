@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use brul_gui::{
     CanvasPainter, CanvasSpec, CaretArea, Color, Dimension, Dirty, DrawCommand, LayoutStyle,
-    PaintCommand, PaintCtx, PaintGlyph, PaintRect, Size, SnapshotContent, StyleSet, TextEngine,
-    TextStyle, Widget, WidgetStyle, WidgetTree, draw_commands,
+    PaintCommand, PaintCtx, PaintGlyph, PaintRect, Size, StyleSet, TextEngine, TextStyle, Widget,
+    WidgetStyle, WidgetTree, draw_commands,
 };
 
 struct ShapingPainter;
@@ -123,16 +123,11 @@ fn canvas_clips_painter_output_to_content() {
     tree.set_painter(id, Rc::new(Probe));
 
     let snapshot = tree.snapshot().expect("snapshot");
-    let node = snapshot
-        .items
-        .iter()
-        .find(|node| node.id == id)
-        .expect("canvas");
-    assert_eq!(snapshot.clip_rects(node.clip).len(), 1);
-    assert!(matches!(
-        node.content,
-        SnapshotContent::Canvas { painter: Some(_) }
-    ));
+    let commands = draw(snapshot, &Dirty::all());
+    let [DrawCommand::Rect(command)] = commands.as_slice() else {
+        panic!("expected one canvas rect");
+    };
+    assert_eq!(snapshot.clip_rects(command.clip).len(), 1);
 }
 
 #[test]

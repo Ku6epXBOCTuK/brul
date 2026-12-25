@@ -277,9 +277,22 @@ impl FrameCache {
 mod tests {
     use super::*;
     use brul_gui::{
-        BorderColors, BorderMode, BorderWidths, CanvasSpec, Color, Dimension, LayoutStyle, Size,
-        StyleSet, StyleState, Widget, WidgetStyle, WidgetStylePatch, WidgetTree,
+        BorderColors, BorderMode, BorderWidths, CanvasPainter, CanvasSpec, Color, Dimension,
+        LayoutStyle, PaintCommand, PaintCtx, PaintRect, Size, SnapshotContent, StyleSet,
+        StyleState, Widget, WidgetStyle, WidgetStylePatch, WidgetTree, draw_commands,
     };
+
+    struct ClipProbe;
+
+    impl CanvasPainter for ClipProbe {
+        fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
+            let rect = ctx.rect();
+            vec![PaintCommand::Rect(PaintRect {
+                rect: [rect.x, rect.y, rect.width as i32, rect.height as i32],
+                color: Color::rgb(255, 0, 0),
+            })]
+        }
+    }
 
     fn fixed(width: u32, height: u32) -> LayoutStyle {
         LayoutStyle {
@@ -433,9 +446,12 @@ mod tests {
 
     #[test]
     fn canvas_content_clip_is_local_and_patches_like_a_full_rebuild() {
+        let canvas_id = WidgetId::new(1);
         let sibling_id = WidgetId::new(2);
         let root = Widget::column(vec![
-            Widget::canvas(CanvasSpec::new()).with_layout(fixed(20, 10)),
+            Widget::canvas(CanvasSpec::new())
+                .with_id(canvas_id)
+                .with_layout(fixed(20, 10)),
             Widget::text("x")
                 .with_id(sibling_id)
                 .with_layout(fixed(20, 10)),
@@ -457,17 +473,32 @@ mod tests {
             1.0,
         )
         .expect("layout");
+        tree.set_painter(canvas_id, Rc::new(ClipProbe));
         let initial = tree.snapshot().expect("snapshot").clone();
-        let canvas_clips = initial
+        let mut commands = Vec::new();
+        draw_commands(&initial, &Dirty::all(), &mut engine, 1.0, &mut commands);
+        let canvas_at = initial
             .items
             .iter()
-            .find(|item| matches!(item.content, brul_gui::SnapshotContent::Canvas { .. }))
-            .map(|item| initial.clip_rects(item.clip).len())
+            .position(|item| matches!(item.content, SnapshotContent::Canvas { .. }))
             .expect("canvas item");
-        let sibling_clips = initial
-            .clip_rects(initial.item(sibling_id).expect("sibling").clip)
-            .len();
-        assert_eq!(canvas_clips, sibling_clips + 1, "canvas clip is node-local");
+        let sibling_at = initial
+            .items
+            .iter()
+            .position(|item| item.id == sibling_id)
+            .expect("sibling item");
+        let clips_of = |at: usize| {
+            let command = commands
+                .iter()
+                .find(|command| command.item() == at)
+                .expect("draw command");
+            initial.clip_rects(command.clip()).len()
+        };
+        assert_eq!(
+            clips_of(canvas_at),
+            clips_of(sibling_at) + 1,
+            "canvas clip is node-local"
+        );
 
         let (mut cache, _) = rebuilt(&initial, &mut engine, 1.0);
         tree.take_dirty();

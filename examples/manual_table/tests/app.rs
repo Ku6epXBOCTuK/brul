@@ -16,7 +16,7 @@ use manual_table::model::{Column, TableModel};
 
 const MAX_SCROLL: i64 = 100_000 * 34 - 424;
 
-const SCENARIOS: [(&str, &str, &str, i64); 10] = [
+const SCENARIOS: [(&str, &str, &str, i64); 12] = [
     ("table", "note", "none", 0),
     ("table-hover", "note", "none", 0),
     ("table-scrolled", "note", "none", MAX_SCROLL),
@@ -25,6 +25,8 @@ const SCENARIOS: [(&str, &str, &str, i64); 10] = [
     ("note-ime-preedit", "note", "none", 0),
     ("note-ime-commit", "note", "none", 0),
     ("cell-edit", "cell", "none", 0),
+    ("cell-edit-value", "cell", "none", 0),
+    ("cell-edit-status", "cell", "none", 0),
     ("buttons-focus", "sort-button", "none", 0),
     ("button-active", "note", "none", 0),
 ];

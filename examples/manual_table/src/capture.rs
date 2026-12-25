@@ -73,6 +73,22 @@ impl DisplayCase for Scene {
                 ),
             ),
             (
+                "cell-edit-value",
+                concat!(
+                    "hover 840 281\npress 840 281\nrelease 840 281\n",
+                    "hover 840 281\npress 840 281\nrelease 840 281\n",
+                    "key ctrl+a\ntext 999\nshot cell-edit-value"
+                ),
+            ),
+            (
+                "cell-edit-status",
+                concat!(
+                    "hover 940 281\npress 940 281\nrelease 940 281\n",
+                    "hover 940 281\npress 940 281\nrelease 940 281\n",
+                    "key ctrl+a\ntext blocked\nshot cell-edit-status"
+                ),
+            ),
+            (
                 "buttons-focus",
                 "key Tab\nkey Tab\nkey Tab\nshot buttons-focus",
             ),
@@ -93,6 +109,8 @@ impl DisplayCase for Scene {
             "note-ime-preedit" => include_bytes!("../fixtures/note-ime-preedit.png"),
             "note-ime-commit" => include_bytes!("../fixtures/note-ime-commit.png"),
             "cell-edit" => include_bytes!("../fixtures/cell-edit.png"),
+            "cell-edit-value" => include_bytes!("../fixtures/cell-edit-value.png"),
+            "cell-edit-status" => include_bytes!("../fixtures/cell-edit-status.png"),
             "buttons-focus" => include_bytes!("../fixtures/buttons-focus.png"),
             "button-active" => include_bytes!("../fixtures/button-active.png"),
             _ => panic!("unknown scenario: {name}"),

@@ -61,7 +61,7 @@ pub fn small_text_style() -> TextStyle {
 fn centered_style() -> WidgetStyle {
     WidgetStyle {
         text: COLOR_TEXT,
-        vertical_align: VerticalAlign::Center,
+        vertical_align: VERTICAL_ALIGN,
         ..WidgetStyle::default()
     }
 }
@@ -109,6 +109,7 @@ fn note_widget() -> Widget {
         })
         .with_styles(StyleSet::new(WidgetStyle {
             background: Paint::Color(COLOR_FIELD),
+            vertical_align: CANVAS_TEXT_ALIGN,
             ..WidgetStyle::default()
         }))
 }
@@ -196,17 +197,12 @@ fn cell_widget(slot: usize, column: Column) -> Widget {
     } else {
         COLOR_ROW_B
     };
-    Widget::styled_text("", body_text_style())
+    Widget::canvas(CanvasSpec::new())
         .with_id(cell_id(slot, index))
         .focusable(true)
         .with_layout(LayoutStyle {
             width: Dimension::Px(COLUMN_WIDTHS[index]),
             height: Dimension::Px(ROW_HEIGHT),
-            padding: Sides {
-                left: 7,
-                top: 6,
-                ..Sides::default()
-            },
             border_width: Sides::all(1),
             ..LayoutStyle::default()
         })
@@ -224,19 +220,6 @@ fn cell_widget(slot: usize, column: Column) -> Widget {
                 },
             ),
         )
-}
-
-fn editor_widget() -> Widget {
-    Widget::canvas(CanvasSpec::new())
-        .with_id(ID_EDITOR)
-        .focusable(true)
-        .with_layout(LayoutStyle {
-            width: Dimension::Px(COLUMN_WIDTHS[Column::Title.index()] - 8),
-            height: Dimension::Px(ROW_HEIGHT - 4),
-            border_width: Sides::all(1),
-            ..LayoutStyle::default()
-        })
-        .with_styles(StyleSet::new(centered_style()))
 }
 
 fn apply(context: &brul::CapabilityContext, _params: &[Dyn]) -> Result<(), ViewError> {
@@ -333,7 +316,6 @@ pub fn view(
             }),
         );
     }
-    children.push(editor_widget());
     let body = Widget::column(children)
         .with_id(ID_BODY)
         .with_border_mode(brul::gui::BorderMode::Collapsed)

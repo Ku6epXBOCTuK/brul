@@ -39,6 +39,7 @@ struct BuildCtx<'a> {
     painters: &'a HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     scene: &'a mut Scene,
     slots: Vec<Slot>,
+    child_clips: Vec<ClipRange>,
     regular: usize,
 }
 
@@ -69,6 +70,7 @@ pub(super) fn build_scene(
         painters,
         scene: &mut scene,
         slots: Vec::new(),
+        child_clips: Vec::new(),
         regular: 0,
     };
     build_widget(&mut ctx, root, ClipRange::default(), None, false);
@@ -132,10 +134,8 @@ fn build_widget(
     let layout_box = &ctx.boxes[slot.index()];
     let style = node.style();
     let child_collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
-    let mut item_clip = clip;
-    if let Some(rect) = canvas_clip(node, layout_box) {
-        item_clip = push_clip_node(ctx, node.id, parent_clip, rect, true);
-    }
+    let canvas = canvas_clip(node, layout_box)
+        .map(|rect| push_clip_node(ctx, node.id, parent_clip, rect, true));
     let at = ctx.scene.items.len();
     ctx.scene.index.insert(node.id, at);
     ctx.scene.items.push(scene_item(
@@ -143,13 +143,10 @@ fn build_widget(
         layout_box,
         ctx.texts,
         ctx.painters,
-        item_clip,
+        (clip, canvas),
         child_collapsed,
         None,
     ));
-    ctx.slots.push(slot);
-    ctx.regular += 1;
-
     let (child_clip, child_parent) = if style.clip {
         let rect = ClipRect::new(
             layout_box.x,
@@ -163,6 +160,9 @@ fn build_widget(
     } else {
         (clip, parent_clip)
     };
+    ctx.slots.push(slot);
+    ctx.child_clips.push(child_clip);
+    ctx.regular += 1;
     for child in ordered_children(ctx.tree, &node.children) {
         build_widget(ctx, child, child_clip, child_parent, child_collapsed);
     }
@@ -197,10 +197,11 @@ fn scene_item(
     layout_box: &LayoutBox,
     texts: &HashMap<WidgetId, ShapedText>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
-    clip: ClipRange,
+    clips: (ClipRange, Option<ClipRange>),
     collapsed: bool,
     segment: Option<BorderSegment>,
 ) -> SceneItem {
+    let (clip, canvas_clip) = clips;
     let layout_style = node.layout_style();
     let style = node.style();
     let content_x = layout_box.x.saturating_add(
@@ -273,6 +274,7 @@ fn scene_item(
         content,
         effect: node.effect.clone(),
         clip,
+        canvas_clip,
         segment,
     }
 }
@@ -281,6 +283,7 @@ struct BorderSlice {
     after: usize,
     node: usize,
     owner: WidgetId,
+    clip: ClipRange,
     segments: Vec<BorderSegment>,
 }
 
@@ -329,6 +332,7 @@ fn resolved_borders(ctx: &BuildCtx<'_>) -> Vec<BorderSlice> {
                 after: after.max(owner_node),
                 node,
                 owner: order[owner_node],
+                clip: ctx.child_clips[node],
                 segments,
             })
         })
@@ -349,7 +353,7 @@ fn assemble_segments(ctx: &mut BuildCtx<'_>, regular: usize, mut slices: Vec<Bor
             .copied()
             .unwrap_or(at.saturating_sub(1).min(regular - 1));
         let style = built[owner_at].style;
-        let clip = built[at.min(regular - 1)].clip;
+        let clip = slice.clip;
         let id = built[at.min(regular - 1)].id;
         for segment in &slice.segments {
             buckets[at].push(SceneItem {
@@ -369,6 +373,7 @@ fn assemble_segments(ctx: &mut BuildCtx<'_>, regular: usize, mut slices: Vec<Bor
                 content: SnapshotContent::View,
                 effect: None,
                 clip,
+                canvas_clip: None,
                 segment: Some(*segment),
             });
         }
@@ -435,12 +440,13 @@ fn patch_geometry_subtree(
             return false;
         };
         let collapsed = ancestor_collapsed(tree, slot);
+        let clips = (scene.items[at].clip, scene.items[at].canvas_clip);
         scene.items[at] = scene_item(
             node,
             &boxes[slot.index()],
             texts,
             painters,
-            scene.items[at].clip,
+            clips,
             collapsed,
             None,
         );
@@ -486,13 +492,13 @@ pub(super) fn patch_visual(
         if !node.state.visible {
             return false;
         }
-        let clip = scene.items[at].clip;
+        let clips = (scene.items[at].clip, scene.items[at].canvas_clip);
         scene.items[at] = scene_item(
             node,
             &boxes[slot.index()],
             texts,
             painters,
-            clip,
+            clips,
             ancestor_collapsed(tree, slot),
             None,
         );
@@ -659,8 +665,8 @@ fn collect_edges_from_box(
     let colors = border.colors;
     let left = box_.x;
     let top = box_.y;
-    let right = left + box_.width as i32;
-    let bottom = top + box_.height as i32;
+    let right = left + box_.width as i32 - widths.right as i32;
+    let bottom = top + box_.height as i32 - widths.bottom as i32;
     let sides = [
         (true, top, left, right, widths.top, colors.top),
         (true, bottom, left, right, widths.bottom, colors.bottom),
