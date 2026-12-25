@@ -44,7 +44,6 @@ pub struct TableApp {
     last_editor: TextKind,
     hover: Option<Control>,
     pressed: Option<Button>,
-    scroll: i32,
     pointer: Option<(i32, i32)>,
     title_painter: Option<PainterSlot>,
     note_painter: Option<PainterSlot>,
@@ -98,7 +97,6 @@ impl TableApp {
             last_editor: TextKind::Note,
             hover: None,
             pressed: None,
-            scroll: 0,
             pointer: None,
             title_painter: None,
             note_painter: None,
@@ -180,9 +178,13 @@ impl TableApp {
         }
     }
 
-    fn focus_order(&self) -> Vec<Focus> {
+    fn body_scroll(context: &CapabilityContext) -> i32 {
+        context.element_for(ID_BODY).expect("body").scroll_offset()
+    }
+
+    fn focus_order(&self, scroll: i32) -> Vec<Focus> {
         let mut order = vec![Focus::Title, Focus::Note];
-        if let Some(row) = self.model.row_at_view(self.first_row()) {
+        if let Some(row) = self.model.row_at_view(Self::first_row(scroll)) {
             order.push(Focus::Cell {
                 row,
                 column: Column::Title,
@@ -196,12 +198,12 @@ impl TableApp {
         order
     }
 
-    fn focus_widget(&self) -> Option<WidgetId> {
+    fn focus_widget(&self, scroll: i32) -> Option<WidgetId> {
         match self.focus {
             Focus::Title => Some(ID_TITLE),
             Focus::Note => Some(ID_NOTE),
             Focus::Cell { row, column } => self
-                .cell_slot(row)
+                .cell_slot(row, scroll)
                 .map(|slot| cell_id(slot, column.index())),
             Focus::Button(button) => self
                 .button_enabled(button)
@@ -209,13 +211,13 @@ impl TableApp {
         }
     }
 
-    fn first_row(&self) -> usize {
-        (self.scroll / ROW_HEIGHT as i32).max(0) as usize
+    fn first_row(scroll: i32) -> usize {
+        (scroll / ROW_HEIGHT as i32).max(0) as usize
     }
 
-    fn cell_slot(&self, row: RowId) -> Option<usize> {
+    fn cell_slot(&self, row: RowId, scroll: i32) -> Option<usize> {
         let view = self.model.view_index(row)?;
-        let slot = view.checked_sub(self.first_row())?;
+        let slot = view.checked_sub(Self::first_row(scroll))?;
         (slot < SLOTS).then_some(slot)
     }
 
@@ -255,9 +257,9 @@ impl TableApp {
         }
     }
 
-    fn move_focus(&mut self, forward: bool) {
+    fn move_focus(&mut self, context: &CapabilityContext, forward: bool) {
         self.commit_editor();
-        let order = self.focus_order();
+        let order = self.focus_order(Self::body_scroll(context));
         let current = order
             .iter()
             .position(|item| *item == self.focus)
@@ -270,7 +272,7 @@ impl TableApp {
         self.set_focus(order[next]);
     }
 
-    fn move_cell_focus(&mut self, key: &KeyCode) -> bool {
+    fn move_cell_focus(&mut self, context: &CapabilityContext, key: &KeyCode) -> bool {
         let Focus::Cell { row, column } = self.focus else {
             return false;
         };
@@ -299,24 +301,29 @@ impl TableApp {
             return false;
         };
         self.set_focus(Focus::Cell { row: next, column });
-        self.scroll_row_into_view(next);
+        self.scroll_row_into_view(context, next);
         true
     }
 
-    fn scroll_row_into_view(&mut self, row: RowId) {
+    fn scroll_row_into_view(&self, context: &CapabilityContext, row: RowId) {
         let Some(view) = self.model.view_index(row) else {
             return;
         };
         let top = view as i32 * ROW_HEIGHT as i32;
         let bottom = top + ROW_HEIGHT as i32;
-        if top < self.scroll {
-            self.scroll = top;
-        } else if bottom > self.scroll + BODY_HEIGHT as i32 {
-            self.scroll = bottom - BODY_HEIGHT as i32;
-        }
+        let body = context.element_for(ID_BODY).expect("body");
+        let current = body.scroll_offset();
+        let delta = if top < current {
+            top - current
+        } else if bottom > current + BODY_HEIGHT as i32 {
+            bottom - BODY_HEIGHT as i32 - current
+        } else {
+            return;
+        };
+        body.scroll_by(delta);
     }
 
-    fn activate_button(&mut self, button: Button) {
+    fn activate_button(&mut self, context: &CapabilityContext, button: Button) {
         if !self.button_enabled(button) {
             return;
         }
@@ -328,7 +335,7 @@ impl TableApp {
                     row,
                     column: Column::Title,
                 });
-                self.scroll_row_into_view(row);
+                self.scroll_row_into_view(context, row);
             }
             Button::Delete => {
                 self.commit_editor();
@@ -347,7 +354,7 @@ impl TableApp {
                     let index = view.min(self.model.row_count() - 1);
                     let next = self.model.row_at_view(index).unwrap_or(RowId(0));
                     self.set_focus(Focus::Cell { row: next, column });
-                    self.scroll_row_into_view(next);
+                    self.scroll_row_into_view(context, next);
                 }
             }
             Button::Sort => {
@@ -360,7 +367,7 @@ impl TableApp {
                 };
                 self.model.sort_by(column);
                 if let Focus::Cell { row, .. } = self.focus {
-                    self.scroll_row_into_view(row);
+                    self.scroll_row_into_view(context, row);
                 }
             }
             Button::Undo => {
@@ -411,10 +418,11 @@ impl TableApp {
     }
 
     fn handle(&mut self, context: &CapabilityContext, event: &RawUiEvent) {
+        let scroll = Self::body_scroll(context);
         match &event.event {
             RawEvent::PointerMove { x, y, .. } => {
                 self.pointer = Some((*x, *y));
-                self.hover = self.hovered_control(context, *x, *y);
+                self.hover = self.hovered_control(scroll, *x, *y);
                 self.pressed = self.hover.and_then(|control| match control {
                     Control::Button(button) => Some(button),
                     _ => None,
@@ -430,11 +438,11 @@ impl TableApp {
                     Control::None => self.hover,
                     other => Some(other),
                 };
-                self.pointer = self.control_point(self.hover);
+                self.pointer = self.control_point(scroll, self.hover);
             }
             RawEvent::Press { x, y, .. } => {
                 self.pointer = Some((*x, *y));
-                let control = self.hovered_control(context, *x, *y);
+                let control = self.hovered_control(scroll, *x, *y);
                 self.hover = control;
                 self.pressed = match control {
                     Some(Control::Button(button)) if self.button_enabled(button) => Some(button),
@@ -460,7 +468,7 @@ impl TableApp {
                         self.model.sort_by(column);
                     }
                     Some(Control::Cell { slot, column }) => {
-                        if let Some(row) = self.model.row_at_view(self.first_row() + slot) {
+                        if let Some(row) = self.model.row_at_view(Self::first_row(scroll) + slot) {
                             let editing = self
                                 .cell_editor
                                 .as_ref()
@@ -498,11 +506,11 @@ impl TableApp {
             }
             RawEvent::Release { x, y, .. } => {
                 self.pointer = Some((*x, *y));
-                let released = self.hovered_control(context, *x, *y);
+                let released = self.hovered_control(scroll, *x, *y);
                 if let Some(button) = self.pressed.take()
                     && released == Some(Control::Button(button))
                 {
-                    self.activate_button(button);
+                    self.activate_button(context, button);
                 }
             }
             RawEvent::PointerLeave {} | RawEvent::PointerCancel {} => {
@@ -512,12 +520,9 @@ impl TableApp {
             }
             RawEvent::Wheel { .. } => {
                 self.commit_editor();
-                self.scroll = context
-                    .element_for(ID_BODY)
-                    .map_or(self.scroll, |body| body.scroll_offset());
                 self.hover = self
                     .pointer
-                    .and_then(|(x, y)| self.hovered_control(context, x, y));
+                    .and_then(|(x, y)| self.hovered_control(scroll, x, y));
             }
             RawEvent::Key { key, modifiers } => self.handle_key(context, key, *modifiers),
             RawEvent::Ime { kind } => {
@@ -531,7 +536,7 @@ impl TableApp {
         let _ = self.project(context);
     }
 
-    fn control_point(&self, control: Option<Control>) -> Option<(i32, i32)> {
+    fn control_point(&self, scroll: i32, control: Option<Control>) -> Option<(i32, i32)> {
         match control? {
             Control::Title => Some((12 + TITLE_WIDTH as i32 / 2, 12 + TOP_HEIGHT as i32 / 2)),
             Control::Note => Some((
@@ -547,7 +552,7 @@ impl TableApp {
                 HEADER_Y + HEADER_HEIGHT as i32 / 2,
             )),
             Control::Cell { slot, column } => {
-                let top = BODY_Y - self.scroll.rem_euclid(ROW_HEIGHT as i32);
+                let top = BODY_Y - scroll.rem_euclid(ROW_HEIGHT as i32);
                 Some((
                     COLUMN_X[column.index()] + COLUMN_WIDTHS[column.index()] as i32 / 2,
                     top + slot as i32 * ROW_HEIGHT as i32 + ROW_HEIGHT as i32 / 2,
@@ -557,7 +562,7 @@ impl TableApp {
         }
     }
 
-    fn hovered_control(&self, _context: &CapabilityContext, x: i32, y: i32) -> Option<Control> {
+    fn hovered_control(&self, scroll: i32, x: i32, y: i32) -> Option<Control> {
         for button in Button::ALL {
             if !self.button_enabled(button) {
                 continue;
@@ -583,7 +588,7 @@ impl TableApp {
         if (12..12 + USABLE_WIDTH as i32).contains(&x)
             && (BODY_Y..BODY_Y + BODY_HEIGHT as i32).contains(&y)
         {
-            let top = BODY_Y - self.scroll.rem_euclid(ROW_HEIGHT as i32);
+            let top = BODY_Y - scroll.rem_euclid(ROW_HEIGHT as i32);
             let slot = (y - top) / ROW_HEIGHT as i32;
             if (0..SLOTS as i32).contains(&slot) {
                 return Some(Control::Cell {
@@ -596,7 +601,7 @@ impl TableApp {
     }
 
     fn pointer_caret(&mut self, context: &CapabilityContext, id: WidgetId, x: i32, y: i32) {
-        if self.focus_widget() != Some(id) {
+        if self.focus_widget(Self::body_scroll(context)) != Some(id) {
             return;
         }
         let Some(element) = context.element_for(id) else {
@@ -625,7 +630,7 @@ impl TableApp {
 
     fn handle_key(&mut self, context: &CapabilityContext, key: &KeyPress, modifiers: KeyModifiers) {
         if matches!(key.code, KeyCode::Named(NamedKey::Tab)) && !modifiers.control {
-            self.move_focus(!modifiers.shift);
+            self.move_focus(context, !modifiers.shift);
             return;
         }
         if matches!(key.code, KeyCode::Named(NamedKey::Enter)) && self.active_editor().is_some() {
@@ -654,7 +659,7 @@ impl TableApp {
                         | NamedKey::PageDown
                 )
             ) {
-                self.move_cell_focus(&key.code);
+                self.move_cell_focus(context, &key.code);
                 return;
             }
             if let KeyCode::Character(text) = &key.code
@@ -681,11 +686,7 @@ impl TableApp {
             } else {
                 BODY_HEIGHT as i32
             };
-            let body = context.element_for(ID_BODY);
-            if let Some(body) = body {
-                body.scroll_by(delta);
-                self.scroll = body.scroll_offset();
-            }
+            context.element_for(ID_BODY).expect("body").scroll_by(delta);
         }
     }
 
@@ -728,10 +729,10 @@ impl TableApp {
         change
     }
 
-    fn assign_state(&self, context: &CapabilityContext) -> Result<(), ViewError> {
+    fn assign_state(&self, context: &CapabilityContext, scroll: i32) -> Result<(), ViewError> {
         let mut component = context.component().borrow_mut();
         component.assign("rows", Value::from(self.model.row_count() as f64))?;
-        component.assign("scroll", Value::from(self.scroll as f64))?;
+        component.assign("scroll", Value::from(scroll as f64))?;
         component.assign("focus", Value::from(self.focus_name()))?;
         component.assign("sort", Value::from(self.sort_name()))?;
         Ok(())
@@ -763,19 +764,17 @@ impl TableApp {
     pub fn project(&mut self, context: &CapabilityContext) -> Result<(), ViewError> {
         let extent =
             (self.model.row_count() as u64 * ROW_HEIGHT as u64).min(u32::MAX as u64) as u32;
-        let body = context.element_for(ID_BODY);
-        if let Some(body) = body {
-            body.set_scroll_extent(Some(extent));
-            self.scroll = body.scroll_offset();
-        }
+        let body = context.element_for(ID_BODY).expect("body");
+        body.set_scroll_extent(Some(extent));
+        let scroll = body.scroll_offset();
 
-        let first = self.first_row();
+        let first = Self::first_row(scroll);
         let editing = self.cell_editor.as_ref().and_then(|(row, column, editor)| {
-            self.cell_slot(*row)
+            self.cell_slot(*row, scroll)
                 .map(|slot| (slot, *row, *column, InputSnapshot::from_editor(editor)))
         });
         for slot in 0..SLOTS {
-            let y = (first + slot) as i32 * ROW_HEIGHT as i32 - self.scroll;
+            let y = (first + slot) as i32 * ROW_HEIGHT as i32 - scroll;
             if let Some(element) = context.element_for(slot_id(slot)) {
                 element.set_offset(0, y);
             }
@@ -857,7 +856,7 @@ impl TableApp {
             }
         }
 
-        let focused = self.focus_widget();
+        let focused = self.focus_widget(scroll);
         Self::set_painter(
             context,
             ID_TITLE,
@@ -897,7 +896,7 @@ impl TableApp {
             context.focus(Some(id));
         }
         self.sync_ime(context);
-        self.assign_state(context)
+        self.assign_state(context, scroll)
     }
 
     fn set_painter(
@@ -926,7 +925,8 @@ impl TableApp {
     }
 
     fn sync_ime(&mut self, context: &CapabilityContext) {
-        let Some(id) = self.focus_widget() else {
+        let scroll = Self::body_scroll(context);
+        let Some(id) = self.focus_widget(scroll) else {
             return;
         };
         let Some((origin, align)) = self.text_origin() else {

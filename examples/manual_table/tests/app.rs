@@ -4,14 +4,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use brul::gui::{Size, WidgetTree};
+use brul::gui::{KeyCode, KeyModifiers, KeyPress, NamedKey, Size, WidgetId, WidgetTree};
 use brul::headless::Headless;
 use brul::{Runtime, ThemeChannel, ThemeIndex, Value, WindowKey};
 use brul_app_test::{DisplayCase, run};
 use brul_display_test::{Action, apply_action};
 use brul_window::NoopPlatformBackendFactory;
 use manual_table::capture::Scene;
-use manual_table::layout::{HEIGHT, WIDTH};
+use manual_table::layout::{BODY_HEIGHT, BODY_Y, HEIGHT, ROW_HEIGHT, WIDTH, cell_id};
 use manual_table::model::{Column, TableModel};
 
 const MAX_SCROLL: i64 = 100_000 * 34 - 424;
@@ -121,9 +121,7 @@ fn step(
         .expect("sync");
 }
 
-#[test]
-fn wheel_direction_and_note_exclusion() {
-    let key = WindowKey(0);
+fn setup() -> (Runtime, Rc<RefCell<WidgetTree>>, Headless) {
     let mut runtime = Runtime::from_defs(
         vec![Scene::window()],
         None,
@@ -134,7 +132,7 @@ fn wheel_direction_and_note_exclusion() {
         Arc::new(NoopPlatformBackendFactory),
     )
     .expect("runtime");
-    let spec = runtime.create(key).expect("window");
+    let spec = runtime.create(WindowKey(0)).expect("window");
     drop(spec.commands);
     let mut headless = Headless::new(
         spec.config,
@@ -149,6 +147,41 @@ fn wheel_direction_and_note_exclusion() {
     headless
         .render(&mut tree.borrow_mut(), Duration::ZERO)
         .expect("render");
+    (runtime, tree, headless)
+}
+
+fn press_key(
+    runtime: &mut Runtime,
+    tree: &Rc<RefCell<WidgetTree>>,
+    headless: &mut Headless,
+    code: KeyCode,
+    expected_scroll: f64,
+) -> WidgetId {
+    step(
+        runtime,
+        tree,
+        headless,
+        Action::Key(
+            KeyPress {
+                code,
+                physical: None,
+            },
+            KeyModifiers::default(),
+        ),
+    );
+    assert_eq!(scroll_offset(runtime), expected_scroll);
+    let focused = tree.borrow().focused_id().expect("focused cell");
+    let rect = tree.borrow().rect(focused).expect("cell rect");
+    assert!(
+        rect.y >= BODY_Y && rect.y + rect.height as i32 <= BODY_Y + BODY_HEIGHT as i32,
+        "focused cell {focused:?} outside body: {rect:?}"
+    );
+    focused
+}
+
+#[test]
+fn wheel_direction_and_note_exclusion() {
+    let (mut runtime, tree, mut headless) = setup();
 
     step(&mut runtime, &tree, &mut headless, Action::Hover(430, 400));
     step(
@@ -180,6 +213,95 @@ fn wheel_direction_and_note_exclusion() {
         60.0,
         "wheel over the note does not scroll the table"
     );
+}
+
+#[test]
+fn cell_navigation_scrolls_selected_cell_into_view() {
+    let (mut runtime, tree, mut headless) = setup();
+    let y = BODY_Y + ROW_HEIGHT as i32 / 2;
+    for action in [
+        Action::Hover(40, y),
+        Action::Press(40, y),
+        Action::Release(40, y),
+    ] {
+        step(&mut runtime, &tree, &mut headless, action);
+    }
+    assert_eq!(
+        runtime
+            .component()
+            .borrow()
+            .read("focus")
+            .expect("focus")
+            .as_text(),
+        Some("cell")
+    );
+    assert_eq!(scroll_offset(&runtime), 0.0);
+
+    let page = (BODY_HEIGHT / ROW_HEIGHT) as i32;
+    let row = ROW_HEIGHT as i32;
+    let body = BODY_HEIGHT as i32;
+    let focused = press_key(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        KeyCode::Named(NamedKey::PageDown),
+        ((page + 1) * row - body) as f64,
+    );
+    assert_eq!(focused, cell_id(page as usize, Column::Id.index()));
+
+    let focused = press_key(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        KeyCode::Named(NamedKey::PageDown),
+        ((2 * page + 1) * row - body) as f64,
+    );
+    assert_eq!(focused, cell_id(page as usize, Column::Id.index()));
+
+    let focused = press_key(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        KeyCode::Named(NamedKey::PageUp),
+        (page * row) as f64,
+    );
+    assert_eq!(focused, cell_id(0, Column::Id.index()));
+
+    let focused = press_key(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        KeyCode::Named(NamedKey::ArrowRight),
+        (page * row) as f64,
+    );
+    assert_eq!(focused, cell_id(0, Column::Title.index()));
+
+    let focused = press_key(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        KeyCode::Named(NamedKey::PageDown),
+        ((2 * page + 1) * row - body) as f64,
+    );
+    assert_eq!(focused, cell_id(page as usize, Column::Title.index()));
+
+    let focused = press_key(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        KeyCode::Named(NamedKey::End),
+        MAX_SCROLL as f64,
+    );
+    assert_eq!(focused, cell_id(page as usize, Column::Title.index()));
+
+    let focused = press_key(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        KeyCode::Named(NamedKey::Home),
+        0.0,
+    );
+    assert_eq!(focused, cell_id(0, Column::Title.index()));
 }
 
 #[test]
