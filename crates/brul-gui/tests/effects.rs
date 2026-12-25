@@ -40,7 +40,7 @@ fn clock_advances_without_dirtying_the_snapshot() {
     let mut tree = WidgetTree::new(Widget::column(vec![child]));
 
     assert!(tree.animating());
-    assert!(tree.take_dirty().full);
+    assert!(tree.take_dirty().is_full());
     assert!(!tree.advance(Duration::from_millis(16)));
     assert!(tree.take_dirty().is_empty());
     assert!(tree.animating());

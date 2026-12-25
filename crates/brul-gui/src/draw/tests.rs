@@ -59,10 +59,7 @@ fn vertical_align_offsets_glyphs() {
 fn dirty_limits_commands_to_the_listed_node() {
     let snapshot = text_snapshot();
     let first = snapshot.nodes[0].id;
-    let dirty = Dirty {
-        full: false,
-        ids: vec![first],
-    };
+    let dirty = Dirty::from_ids(vec![first]);
 
     let commands = draw(&snapshot, &dirty);
 

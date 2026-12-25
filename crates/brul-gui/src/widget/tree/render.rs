@@ -179,8 +179,8 @@ pub(super) fn shift_scroll_subtree(
     slot: Slot,
     boxes: &mut [LayoutBox],
     delta: (i32, i32),
-) {
-    shift_flow_subtree(nodes, slot, boxes, delta.0, delta.1);
+) -> Vec<Slot> {
+    shift_flow_subtree(nodes, slot, boxes, delta.0, delta.1)
 }
 
 pub(super) fn set_offset_visual(
@@ -188,9 +188,9 @@ pub(super) fn set_offset_visual(
     slot: Slot,
     offset: Offset,
     boxes: &mut [LayoutBox],
-) {
+) -> Vec<Slot> {
     let Some(parent) = nodes[slot.index()].parent else {
-        return;
+        return Vec::new();
     };
     let style = nodes[parent.index()].layout_style();
     let parent_box = &boxes[parent.index()];
@@ -212,28 +212,58 @@ pub(super) fn set_offset_visual(
     );
     let current = &boxes[slot.index()];
     let delta = (target.0 - current.x, target.1 - current.y);
-    shift_subtree(nodes, slot, boxes, delta.0, delta.1);
+    shift_subtree(nodes, slot, boxes, delta.0, delta.1)
 }
 
 fn clamp_i32(value: i64) -> i32 {
     value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
-fn shift_subtree(nodes: &[Node], slot: Slot, boxes: &mut [LayoutBox], dx: i32, dy: i32) {
-    boxes[slot.index()].x += dx;
-    boxes[slot.index()].y += dy;
+fn shift_subtree(
+    nodes: &[Node],
+    slot: Slot,
+    boxes: &mut [LayoutBox],
+    dx: i32,
+    dy: i32,
+) -> Vec<Slot> {
+    let mut shifted = Vec::new();
+    collect_shifted_subtree(nodes, slot, &mut shifted);
+    for &at in &shifted {
+        boxes[at.index()].x += dx;
+        boxes[at.index()].y += dy;
+    }
+    shifted
+}
+
+fn collect_shifted_subtree(nodes: &[Node], slot: Slot, out: &mut Vec<Slot>) {
+    out.push(slot);
     for &child in &nodes[slot.index()].children {
-        shift_subtree(nodes, child, boxes, dx, dy);
+        collect_shifted_subtree(nodes, child, out);
     }
 }
 
-fn shift_flow_subtree(nodes: &[Node], slot: Slot, boxes: &mut [LayoutBox], dx: i32, dy: i32) {
+fn shift_flow_subtree(
+    nodes: &[Node],
+    slot: Slot,
+    boxes: &mut [LayoutBox],
+    dx: i32,
+    dy: i32,
+) -> Vec<Slot> {
+    let mut shifted = Vec::new();
+    collect_shifted_flow_subtree(nodes, slot, &mut shifted);
+    for &at in &shifted {
+        boxes[at.index()].x += dx;
+        boxes[at.index()].y += dy;
+    }
+    shifted
+}
+
+fn collect_shifted_flow_subtree(nodes: &[Node], slot: Slot, out: &mut Vec<Slot>) {
     for &child in &nodes[slot.index()].children {
         if nodes[child.index()].z_order != ZOrder::Flow || nodes[child.index()].offset.is_some() {
             continue;
         }
-        boxes[child.index()].x += dx;
-        boxes[child.index()].y += dy;
-        shift_flow_subtree(nodes, child, boxes, dx, dy);
+        out.push(child);
+        collect_shifted_flow_subtree(nodes, child, out);
     }
 }

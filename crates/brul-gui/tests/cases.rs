@@ -10,6 +10,8 @@ mod collapsed_borders;
 mod focus;
 #[path = "cases/gradient.rs"]
 mod gradient;
+#[path = "cases/incremental.rs"]
+mod incremental;
 #[path = "cases/rect.rs"]
 mod rect;
 #[path = "cases/style.rs"]

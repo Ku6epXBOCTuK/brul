@@ -188,7 +188,7 @@ macro_rules! define_style_state {
 
 brul_style::states!(define_style_state);
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleSet {
     base: WidgetStyle,
     transitions: Transitions,

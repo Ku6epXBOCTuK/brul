@@ -66,10 +66,7 @@ fn a_dirty_filter_builds_only_changed_shapes() {
     let snapshot = two_node_snapshot();
     let full = shape_instances(&draw(&snapshot, &Dirty::all()), &[]);
     assert_eq!(full.len(), 2);
-    let dirty = Dirty {
-        full: false,
-        ids: vec![snapshot.nodes.last().expect("node").id],
-    };
+    let dirty = Dirty::from_ids(vec![snapshot.nodes.last().expect("node").id]);
 
     let shapes = shape_instances(&draw(&snapshot, &dirty), &[]);
 

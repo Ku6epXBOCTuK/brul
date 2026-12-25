@@ -118,6 +118,7 @@ pub struct WidgetTree {
     modal_focus: Option<WidgetId>,
     modifiers: KeyModifiers,
     dirty: HashSet<WidgetId>,
+    transform_dirty: HashSet<WidgetId>,
     painters: HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     painter_tokens: HashMap<WidgetId, u64>,
     next_painter_token: u64,
@@ -431,9 +432,11 @@ impl WidgetTree {
         }
         self.nodes[slot.index()].offset = Some(offset);
         if let Some(geometry) = self.geometry.as_mut() {
-            render::set_offset_visual(&self.nodes, slot, offset, &mut geometry.boxes);
+            let shifted = render::set_offset_visual(&self.nodes, slot, offset, &mut geometry.boxes);
+            self.mark_transform(&shifted);
+        } else {
+            self.invalidate_snapshot();
         }
-        self.invalidate_snapshot();
         true
     }
 
@@ -458,6 +461,57 @@ impl WidgetTree {
         self.snapshot = None;
         self.full_dirty = true;
         self.dirty.clear();
+        self.transform_dirty.clear();
+    }
+
+    fn mark_transform(&mut self, shifted: &[Slot]) {
+        if self.full_dirty {
+            return;
+        }
+        for &slot in shifted {
+            self.transform_dirty.insert(self.nodes[slot.index()].id);
+        }
+        self.snapshot_stale = true;
+    }
+
+    fn refresh_collapsed_borders(&mut self) {
+        let (Some(geometry), Some(snapshot)) = (self.geometry.as_ref(), self.snapshot.as_ref())
+        else {
+            return;
+        };
+        let mut collapsed = Vec::new();
+        let mut seen = HashSet::new();
+        for id in &self.transform_dirty {
+            let Some(&slot) = self.index.get(id) else {
+                continue;
+            };
+            let mut current = Some(slot);
+            while let Some(at) = current {
+                let node = &self.nodes[at.index()];
+                if node.border_mode == BorderMode::Collapsed && seen.insert(node.id) {
+                    collapsed.push(at);
+                }
+                current = node.parent;
+            }
+        }
+        if collapsed.is_empty() {
+            return;
+        }
+        let order: Vec<WidgetId> = snapshot.nodes.iter().map(|node| node.id).collect();
+        let nodes = &self.nodes;
+        let slot_index = &self.index;
+        let boxes = &geometry.boxes;
+        for slice in &mut self.snapshot.as_mut().expect("snapshot").borders {
+            let Some(&slot) = slot_index.get(&slice.owner) else {
+                continue;
+            };
+            if collapsed.contains(&slot)
+                && let Some(fresh) =
+                    frame::resolve_collapsed_borders(nodes, slot, slot_index, &order, boxes)
+            {
+                *slice = fresh;
+            }
+        }
     }
 
     fn collapsed_ancestors(&self, mut slot: Slot, out: &mut Vec<WidgetId>) {

@@ -17,7 +17,7 @@ const SIZES: [u64; 5] = [
     TEXTURE_INSTANCE_SIZE,
 ];
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Slot {
     start: usize,
     cap: usize,
@@ -40,6 +40,7 @@ pub(crate) struct FrameCache {
     nodes: HashMap<WidgetId, Node>,
     textures: HashMap<WidgetId, Rc<Texture>>,
     images: Vec<(u32, u32, Rc<Texture>)>,
+    clip_ranges: Vec<ClipRange>,
 }
 
 impl FrameCache {
@@ -59,26 +60,19 @@ impl FrameCache {
         scale: f32,
     ) -> Vec<Upload> {
         let mut uploads = Vec::new();
-        let mut ids: Vec<WidgetId> = if dirty.full {
+        let mut ids: Vec<WidgetId> = if dirty.is_full() {
             snapshot.nodes.iter().map(|node| node.id).collect()
         } else {
             dirty
-                .ids
+                .ids()
                 .iter()
                 .copied()
                 .filter(|id| snapshot.index.contains_key(id))
                 .collect()
         };
-        ids.extend(
-            snapshot
-                .nodes
-                .iter()
-                .map(|node| node.id)
-                .filter(|id| !self.nodes.contains_key(id)),
-        );
         for slice in &snapshot.borders {
-            if (dirty.full || dirty.ids.contains(&slice.owner))
-                && let Some(node) = snapshot.nodes.get(slice.after)
+            if let Some(node) = snapshot.nodes.get(slice.after)
+                && (dirty.is_full() || dirty.contains(slice.owner) || dirty.contains(node.id))
             {
                 ids.push(node.id);
             }
@@ -87,13 +81,13 @@ impl FrameCache {
         ids.dedup();
 
         let mut commands = Vec::new();
-        let requested = Dirty {
-            full: false,
-            ids: ids.clone(),
-        };
+        let requested = Dirty::from_ids(ids.clone());
         brul_gui::draw_commands(snapshot, &requested, engine, scale, &mut commands);
 
-        let mut ranges = vec![ClipRange::default(); snapshot.nodes.len()];
+        if dirty.is_full() {
+            self.clip_ranges
+                .resize(snapshot.nodes.len(), ClipRange::default());
+        }
         for &id in &ids {
             let Some(&index) = snapshot.index.get(&id) else {
                 continue;
@@ -106,13 +100,13 @@ impl FrameCache {
                 &brul_gpu::clip_bytes(&clips),
                 &mut uploads,
             );
-            ranges[index] = ClipRange {
+            self.clip_ranges[index] = ClipRange {
                 offset: (clip_slot.start / CLIP_INSTANCE_SIZE as usize) as u32,
                 count: clips.len() as u32,
             };
             self.nodes.entry(id).or_default().slots[CLIP] = clip_slot;
         }
-
+        let mut images_dirty = dirty.is_full();
         let mut at = 0;
         while at < commands.len() {
             let index = commands[at].node();
@@ -125,27 +119,34 @@ impl FrameCache {
 
             let id = snapshot.nodes[index].id;
             let current = self.nodes.get(&id).copied().unwrap_or_default();
-            let shapes = brul_gpu::shape_instances(group, &ranges);
-            let decor = brul_gpu::decoration_instances(group, &ranges);
-            let textures = brul_gpu::texture_instances(group, engine.atlas(), &ranges);
-            let image = textures.images.into_iter().next().map(|batch| {
-                (
-                    brul_gpu::texture_instance_bytes(&batch.instances),
-                    Rc::clone(&batch.texture),
-                )
-            });
-            let parts = [
-                (SHAPE, brul_gpu::instance_bytes(&shapes)),
-                (DECOR, brul_gpu::instance_bytes(&decor)),
-                (GLYPH, brul_gpu::texture_instance_bytes(&textures.glyphs)),
-                (
-                    IMAGE,
-                    image.as_ref().map_or_else(Vec::new, |part| part.0.clone()),
-                ),
-            ];
+            let (parts, image) = {
+                let ranges = &self.clip_ranges;
+                let shapes = brul_gpu::shape_instances(group, ranges);
+                let decor = brul_gpu::decoration_instances(group, ranges);
+                let textures = brul_gpu::texture_instances(group, engine.atlas(), ranges);
+                let image = textures.images.into_iter().next().map(|batch| {
+                    (
+                        brul_gpu::texture_instance_bytes(&batch.instances),
+                        Rc::clone(&batch.texture),
+                    )
+                });
+                let parts = [
+                    (SHAPE, brul_gpu::instance_bytes(&shapes)),
+                    (DECOR, brul_gpu::instance_bytes(&decor)),
+                    (GLYPH, brul_gpu::texture_instance_bytes(&textures.glyphs)),
+                    (
+                        IMAGE,
+                        image.as_ref().map_or_else(Vec::new, |part| part.0.clone()),
+                    ),
+                ];
+                (parts, image)
+            };
             let mut next = current;
             for (buffer, bytes) in parts {
                 let slot = self.write(buffer, current.slots[buffer], &bytes, &mut uploads);
+                if buffer == IMAGE && slot != current.slots[buffer] {
+                    images_dirty = true;
+                }
                 next.slots[buffer] = slot;
             }
             if let Some((_, texture)) = image {
@@ -156,37 +157,44 @@ impl FrameCache {
             self.nodes.insert(id, next);
         }
 
-        let stale: Vec<WidgetId> = self
-            .nodes
-            .keys()
-            .copied()
-            .filter(|id| !snapshot.index.contains_key(id))
-            .collect();
-        for id in stale {
-            let Some(node) = self.nodes.remove(&id) else {
-                continue;
-            };
-            self.textures.remove(&id);
-            for (buffer, slot) in node.slots.into_iter().enumerate() {
-                self.write(buffer, slot, &[], &mut uploads);
+        if dirty.is_full() {
+            let stale: Vec<WidgetId> = self
+                .nodes
+                .keys()
+                .copied()
+                .filter(|id| !snapshot.index.contains_key(id))
+                .collect();
+            if !stale.is_empty() {
+                images_dirty = true;
+            }
+            for id in stale {
+                let Some(node) = self.nodes.remove(&id) else {
+                    continue;
+                };
+                self.textures.remove(&id);
+                for (buffer, slot) in node.slots.into_iter().enumerate() {
+                    self.write(buffer, slot, &[], &mut uploads);
+                }
             }
         }
 
-        let images: Vec<_> = self
-            .nodes
-            .iter()
-            .filter_map(|(&id, node)| {
-                let texture = self.textures.get(&id)?;
-                (node.slots[IMAGE].cap > 0).then(|| {
-                    (
-                        node.slots[IMAGE].start as u32 / TEXTURE_INSTANCE_SIZE as u32,
-                        node.slots[IMAGE].cap as u32,
-                        Rc::clone(texture),
-                    )
+        if images_dirty {
+            let images: Vec<_> = self
+                .nodes
+                .iter()
+                .filter_map(|(&id, node)| {
+                    let texture = self.textures.get(&id)?;
+                    (node.slots[IMAGE].cap > 0).then(|| {
+                        (
+                            node.slots[IMAGE].start as u32 / TEXTURE_INSTANCE_SIZE as u32,
+                            node.slots[IMAGE].cap as u32,
+                            Rc::clone(texture),
+                        )
+                    })
                 })
-            })
-            .collect();
-        self.images = images;
+                .collect();
+            self.images = images;
+        }
         uploads
     }
 
@@ -314,10 +322,7 @@ mod tests {
         cache.update(
             &after,
             &mut engine,
-            &Dirty {
-                full: false,
-                ids: vec![after.nodes[1].id],
-            },
+            &Dirty::from_ids(vec![after.nodes[1].id]),
             1.0,
         );
 
@@ -378,7 +383,7 @@ mod tests {
         tree.take_dirty();
         tree.mark_dirty(root_id);
         let dirty = tree.take_dirty();
-        assert!(dirty.ids.contains(&child_id));
+        assert!(dirty.ids().contains(&child_id));
 
         let after = tree.snapshot().expect("snapshot").clone();
         cache.update(&after, &mut engine, &dirty, 1.0);
@@ -406,10 +411,7 @@ mod tests {
         cache.update(
             &after,
             &mut engine,
-            &Dirty {
-                full: false,
-                ids: vec![after.nodes[1].id],
-            },
+            &Dirty::from_ids(vec![after.nodes[1].id]),
             1.0,
         );
 
@@ -446,10 +448,7 @@ mod tests {
         let uploads = cache.update(
             &after,
             &mut engine,
-            &Dirty {
-                full: false,
-                ids: vec![after.nodes[1].id],
-            },
+            &Dirty::from_ids(vec![after.nodes[1].id]),
             1.0,
         );
 
@@ -473,10 +472,7 @@ mod tests {
                 offset: (clip_slot.start / CLIP_INSTANCE_SIZE as usize) as u32,
                 count: clips.len() as u32,
             };
-            let one = Dirty {
-                full: false,
-                ids: vec![node.id],
-            };
+            let one = Dirty::from_ids(vec![node.id]);
             let mut commands = Vec::new();
             brul_gui::draw_commands(snapshot, &one, engine, 1.0, &mut commands);
             let shapes = brul_gpu::shape_instances(&commands, &ranges);
@@ -530,10 +526,7 @@ mod tests {
         cache.update(
             &after,
             &mut engine,
-            &Dirty {
-                full: false,
-                ids: vec![after.nodes[1].id],
-            },
+            &Dirty::from_ids(vec![after.nodes[1].id]),
             1.0,
         );
 
@@ -578,10 +571,7 @@ mod tests {
         incremental.update(
             &after,
             &mut engine,
-            &Dirty {
-                full: false,
-                ids: vec![after.nodes[1].id],
-            },
+            &Dirty::from_ids(vec![after.nodes[1].id]),
             1.0,
         );
         let mut full = FrameCache::default();
@@ -594,5 +584,67 @@ mod tests {
             );
         }
         assert_clip_ranges(&incremental, &after, &mut engine);
+    }
+
+    #[test]
+    fn a_transform_frame_uploads_only_shifted_nodes() {
+        let list = WidgetId::new(999);
+        let rows: Vec<Widget> = (1..=10)
+            .map(|id| {
+                Widget::column(Vec::new())
+                    .with_id(WidgetId::new(id))
+                    .with_layout(LayoutStyle {
+                        width: Dimension::Px(80),
+                        height: Dimension::Px(20),
+                        ..LayoutStyle::default()
+                    })
+                    .with_styles(StyleSet::new(WidgetStyle {
+                        background: Paint::Color(Color::rgb(20, 40, 60)),
+                        ..WidgetStyle::default()
+                    }))
+            })
+            .collect();
+        let root = Widget::column(rows)
+            .with_id(list)
+            .with_layout(LayoutStyle {
+                width: Dimension::Px(80),
+                height: Dimension::Px(60),
+                ..LayoutStyle::default()
+            })
+            .with_styles(StyleSet::new(WidgetStyle {
+                scroll: true,
+                ..WidgetStyle::default()
+            }));
+        let mut engine = TextEngine::new();
+        let mut tree = WidgetTree::new(root);
+        let size = Size {
+            width: 80,
+            height: 60,
+        };
+        tree.layout(&mut engine, size, 1.0).expect("layout");
+        tree.take_dirty();
+        let before = tree.snapshot().expect("snapshot").clone();
+        let mut incremental = FrameCache::default();
+        incremental.update(&before, &mut engine, &Dirty::all(), 1.0);
+
+        assert!(tree.scroll_by(list, 40));
+        let after = tree.snapshot().expect("snapshot").clone();
+        let dirty = tree.take_dirty();
+        let uploads = incremental.update(&after, &mut engine, &dirty, 1.0);
+
+        assert!(matches!(dirty, Dirty::Transform(_)), "dirty {dirty:?}");
+        assert!(!uploads.is_empty());
+        assert!(uploads.iter().all(|upload| upload.buffer != CLIP));
+        assert!(uploads.iter().all(|upload| upload.buffer == SHAPE));
+        assert!(uploads.len() <= 10);
+
+        let mut full = FrameCache::default();
+        full.update(&after, &mut engine, &Dirty::all(), 1.0);
+        for node in &after.nodes {
+            assert_eq!(
+                slots_bytes(&incremental, node.id),
+                slots_bytes(&full, node.id)
+            );
+        }
     }
 }

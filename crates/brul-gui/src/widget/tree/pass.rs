@@ -84,6 +84,7 @@ impl WidgetTree {
         self.full_dirty = true;
         self.layout_dirty = false;
         self.dirty.clear();
+        self.transform_dirty.clear();
         if frame_changed {
             self.clear_interaction();
         }
@@ -148,6 +149,7 @@ impl WidgetTree {
             let snapshot = build_snapshot(
                 &self.nodes,
                 self.root,
+                &self.index,
                 geometry,
                 &self.texts,
                 &self.painters,
@@ -160,20 +162,36 @@ impl WidgetTree {
     }
 
     fn patch_snapshot(&mut self) -> bool {
-        let Some(geometry) = self.geometry.as_ref() else {
+        let Some(geometry) = self.geometry.take() else {
             return false;
         };
-        if self
-            .nodes
-            .iter()
-            .any(|node| node.border_mode == BorderMode::Collapsed)
-        {
+        let Some(mut snapshot) = self.snapshot.take() else {
+            self.geometry = Some(geometry);
             return false;
+        };
+        let transformed = std::mem::take(&mut self.transform_dirty);
+        let result = self.patch_snapshot_into(&mut snapshot, &geometry, &transformed);
+        self.geometry = Some(geometry);
+        self.snapshot = Some(snapshot);
+        self.transform_dirty = transformed;
+        if result {
+            self.refresh_collapsed_borders();
         }
-        let Some(snapshot) = self.snapshot.as_mut() else {
-            return false;
-        };
-        for id in std::mem::take(&mut self.pending) {
+        result
+    }
+
+    fn patch_snapshot_into(
+        &mut self,
+        snapshot: &mut WidgetSnapshot,
+        geometry: &Geometry,
+        transformed: &HashSet<WidgetId>,
+    ) -> bool {
+        let ids: HashSet<WidgetId> = std::mem::take(&mut self.pending).into_iter().collect();
+        let pending = self.dirty_subtree(ids);
+        for id in pending {
+            if transformed.contains(&id) {
+                continue;
+            }
             let Some(&slot) = self.index.get(&id) else {
                 return false;
             };
@@ -191,13 +209,49 @@ impl WidgetTree {
                 &self.texts,
                 &self.painters,
                 &clips,
-                false,
+                frame::ancestor_collapsed(&self.nodes, slot),
             );
             let old = &snapshot.nodes[at];
             if !old.same_child_clip(&fresh) {
                 return false;
             }
             snapshot.nodes[at] = fresh;
+        }
+        let boxes = &geometry.boxes;
+        let nodes = &self.nodes;
+        let index = &self.index;
+        for id in transformed {
+            let Some(&slot) = index.get(id) else {
+                return false;
+            };
+            let mut parent = nodes[slot.index()].parent;
+            let mut covered = false;
+            while let Some(current) = parent {
+                if transformed.contains(&nodes[current.index()].id) {
+                    covered = true;
+                    break;
+                }
+                parent = nodes[current.index()].parent;
+            }
+            if covered {
+                continue;
+            }
+            let (clips, collapsed) = {
+                let order = &snapshot.nodes;
+                frame::inherited_clips(nodes, boxes, order, slot)
+            };
+            frame::patch_snapshot_subtree(
+                &mut frame::PatchContext {
+                    tree: nodes,
+                    boxes,
+                    texts: &self.texts,
+                    painters: &self.painters,
+                    snapshot,
+                },
+                slot,
+                collapsed,
+                &clips,
+            );
         }
         true
     }
@@ -206,17 +260,27 @@ impl WidgetTree {
         self.snapshot.is_none() || self.snapshot_stale
     }
 
+    pub fn snapshot_rebuild(&self) -> bool {
+        self.snapshot.is_none() || self.full_dirty
+    }
+
     pub fn take_dirty(&mut self) -> Dirty {
-        let full = std::mem::take(&mut self.full_dirty);
-        Dirty {
-            full,
-            ids: if full {
-                self.dirty.clear();
-                Vec::new()
-            } else {
-                let ids = std::mem::take(&mut self.dirty);
-                self.dirty_subtree(ids)
-            },
+        if std::mem::take(&mut self.full_dirty) {
+            self.dirty.clear();
+            self.transform_dirty.clear();
+            return Dirty::Rebuild;
+        }
+        let ids = std::mem::take(&mut self.dirty);
+        let paint = self.dirty_subtree(ids);
+        let transform: Vec<WidgetId> = self.transform_dirty.iter().copied().collect();
+        if !paint.is_empty() {
+            let mut ids = paint;
+            ids.extend(transform);
+            Dirty::Paint(ids)
+        } else if !transform.is_empty() {
+            Dirty::Transform(transform)
+        } else {
+            Dirty::Empty
         }
     }
 

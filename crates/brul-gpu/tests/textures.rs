@@ -195,14 +195,8 @@ fn a_dirty_filter_builds_only_changed_glyphs() {
         .expect("text")
         .id;
     let ranges = [];
-    let none = Dirty {
-        full: false,
-        ids: Vec::new(),
-    };
-    let only_text = Dirty {
-        full: false,
-        ids: vec![text_id],
-    };
+    let none = Dirty::Empty;
+    let only_text = Dirty::from_ids(vec![text_id]);
 
     let none_batches = texture_instances(&draw(&snapshot, &none), engine.atlas(), &ranges);
     let text_batches = texture_instances(&draw(&snapshot, &only_text), engine.atlas(), &ranges);

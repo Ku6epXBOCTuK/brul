@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::canvas::CanvasSpec;
@@ -183,6 +184,27 @@ impl Content {
 
     fn is_group(&self) -> bool {
         matches!(self, Self::View | Self::Structure)
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::View, Self::View) | (Self::Structure, Self::Structure) => true,
+            (
+                Self::Text {
+                    content: a,
+                    styles: x,
+                },
+                Self::Text {
+                    content: b,
+                    styles: y,
+                },
+            ) => a == b && x == y,
+            (Self::Image(Image::Raster(a)), Self::Image(Image::Raster(b))) => Rc::ptr_eq(a, b),
+            (Self::Image(Image::Vector(a)), Self::Image(Image::Vector(b))) => Rc::ptr_eq(a, b),
+            (Self::Canvas(a), Self::Canvas(b)) => a == b,
+            (Self::PlatformView(a), Self::PlatformView(b)) => a == b,
+            _ => false,
+        }
     }
 }
 

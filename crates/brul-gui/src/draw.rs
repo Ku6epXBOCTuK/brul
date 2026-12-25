@@ -297,7 +297,7 @@ fn glyph_tint(format: AtlasFormat, color: Color) -> Option<Color> {
 }
 
 fn node_is_dirty(dirty: &Dirty, id: WidgetId) -> bool {
-    dirty.full || dirty.ids.contains(&id)
+    dirty.contains(id)
 }
 
 fn opacity(value: f32) -> Option<f32> {

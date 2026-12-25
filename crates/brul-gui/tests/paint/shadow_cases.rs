@@ -71,7 +71,7 @@ fn removing_a_hovered_shadow_clears_its_tail() {
 
     tree.set_hovered(child_id, true);
     let dirty = tree.take_dirty();
-    assert!(dirty.ids.contains(&child_id));
+    assert!(dirty.ids().contains(&child_id));
     let snapshot = tree.snapshot().expect("snapshot");
     frame.paint(snapshot, &mut engine, &dirty, 1.0);
     assert_eq!(pixel(&frame, 12, 18), [255, 0, 0, 255]);
@@ -93,7 +93,7 @@ fn a_dirty_parent_repaints_its_child() {
 
     tree.mark_dirty(root_id);
     let dirty = tree.take_dirty();
-    assert!(dirty.ids.contains(&child_id));
+    assert!(dirty.ids().contains(&child_id));
 
     let snapshot = tree.snapshot().expect("snapshot");
     frame.paint(snapshot, &mut engine, &dirty, 1.0);

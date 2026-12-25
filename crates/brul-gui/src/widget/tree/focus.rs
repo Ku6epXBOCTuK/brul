@@ -148,11 +148,12 @@ impl WidgetTree {
         }
         if let Some(previous) = self.focused_slot() {
             self.nodes[previous.index()].state.focused = false;
+            self.mark_dirty(self.nodes[previous.index()].id);
         }
         if let Some(next) = slot {
             self.nodes[next.index()].state.focused = true;
+            self.mark_dirty(self.nodes[next.index()].id);
         }
         self.focused = slot.map(|slot| self.nodes[slot.index()].id);
-        self.invalidate_snapshot();
     }
 }

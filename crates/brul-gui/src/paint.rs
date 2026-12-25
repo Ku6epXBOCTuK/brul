@@ -100,7 +100,7 @@ impl Frame {
             return;
         }
 
-        let full = dirty.full || dirty.ids.iter().any(|id| snapshot.node(*id).is_none());
+        let full = dirty.is_full() || dirty.ids().iter().any(|id| snapshot.node(*id).is_none());
         let clip = if full {
             Some(Clip::frame(self.width, self.height))
         } else {
@@ -431,7 +431,7 @@ fn paint_clip(node: &WidgetSnapshotNode, clip: Clip) -> Option<Clip> {
 
 fn dirty_region(snapshot: &WidgetSnapshot, dirty: &Dirty) -> Option<Clip> {
     let mut region: Option<Clip> = None;
-    for id in &dirty.ids {
+    for id in dirty.ids() {
         let Some(node) = snapshot.node(*id) else {
             continue;
         };

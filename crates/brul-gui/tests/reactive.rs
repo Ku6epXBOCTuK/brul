@@ -67,8 +67,8 @@ fn signal_change_reaches_widget_state_snapshot_and_dirty_set() {
     reactive.flush();
 
     let dirty = tree.borrow_mut().take_dirty();
-    assert!(!dirty.full);
-    assert!(dirty.ids.contains(&id));
+    assert!(!dirty.is_full());
+    assert!(dirty.ids().contains(&id));
     let mut tree = tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
     assert_eq!(

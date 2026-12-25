@@ -341,12 +341,12 @@ mod tests {
             None,
             EventQueue::default(),
         );
-        assert!(tree.borrow_mut().take_dirty().full);
+        assert!(tree.borrow_mut().take_dirty().is_full());
 
         assert!(context.element().invalidate());
         let dirty = tree.borrow_mut().take_dirty();
-        assert!(!dirty.full);
-        assert!(dirty.ids.contains(&id));
+        assert!(!dirty.is_full());
+        assert!(dirty.ids().contains(&id));
     }
 
     #[test]
@@ -365,12 +365,12 @@ mod tests {
             None,
             EventQueue::default(),
         );
-        assert!(tree.borrow_mut().take_dirty().full);
+        assert!(tree.borrow_mut().take_dirty().is_full());
         let guard = context.element().set_painter(Rc::new(Probe));
-        assert!(tree.borrow_mut().take_dirty().ids.contains(&id));
+        assert!(tree.borrow_mut().take_dirty().ids().contains(&id));
 
         drop(guard);
-        assert!(tree.borrow_mut().take_dirty().ids.contains(&id));
+        assert!(tree.borrow_mut().take_dirty().ids().contains(&id));
     }
 
     #[test]

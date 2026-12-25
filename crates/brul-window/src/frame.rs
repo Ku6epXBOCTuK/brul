@@ -183,16 +183,23 @@ impl FrameState {
             stages.as_deref_mut(),
         )?;
         let animated = tree.animating();
-        let rebuild = tree.snapshot_dirty();
+        let rebuild = tree.snapshot_rebuild();
         let full = match request.policy {
             FramePolicy::Forced => true,
-            FramePolicy::Incremental => rebuild || !self.presented || animated || perf::measuring(),
+            FramePolicy::Incremental => rebuild || !self.presented || perf::measuring(),
         };
         let dirty = std::mem::take(&mut self.pending);
-        if !full && dirty.is_empty() {
-            return Ok(None);
-        }
-        let paint = if full { Dirty::all() } else { dirty };
+        let paint = if full {
+            Dirty::all()
+        } else if dirty.is_empty() {
+            if animated {
+                Dirty::Clock
+            } else {
+                return Ok(None);
+            }
+        } else {
+            dirty
+        };
         let snapshot = {
             let _mark = Mark::new(stages, Stage::Snapshot);
             tree.snapshot().map_err(WindowError::Widgets)?

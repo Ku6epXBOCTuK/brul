@@ -105,7 +105,6 @@ impl Gpu {
         let decor_count;
         let glyph_count;
         let image_ranges;
-        let mut effect_ranges = Vec::new();
         {
             let _mark = Mark::new(stages.as_deref_mut(), Stage::GpuBuffers);
             let uploads = self.frame.update(snapshot, engine, dirty, context.scale);
@@ -208,18 +207,49 @@ impl Gpu {
                         ],
                     }));
             }
-            let viewport = [
-                f32::to_ne_bytes(width as f32),
-                f32::to_ne_bytes(height as f32),
-            ]
-            .concat();
+            let w = f32::to_ne_bytes(width as f32);
+            let h = f32::to_ne_bytes(height as f32);
+            let viewport = [w[0], w[1], w[2], w[3], h[0], h[1], h[2], h[3]];
             if self.viewport != viewport {
                 self.queue.write_buffer(&self.viewport_buffer, 0, &viewport);
                 self.viewport = viewport;
             }
             if self.effects_enabled {
-                let (instances, ranges) = super::effects::instances(snapshot, context.effects);
-                effect_ranges = ranges;
+                let mut effects_changed = dirty.is_full();
+                if !effects_changed {
+                    for &id in dirty.ids() {
+                        let active = snapshot.index.get(&id).is_some_and(|&i| {
+                            let node = &snapshot.nodes[i];
+                            node.effect.as_ref().is_some_and(|spec| {
+                                node.width > 0
+                                    && node.height > 0
+                                    && context.effects.get(spec.name).is_some()
+                            })
+                        });
+                        let was_present = self.effect_nodes.remove(&id);
+                        effects_changed |= active || was_present;
+                        if active {
+                            self.effect_nodes.insert(id);
+                        }
+                    }
+                }
+                if effects_changed {
+                    let (instances, ranges) = super::effects::instances(snapshot, context.effects);
+                    self.effect_nodes = snapshot
+                        .nodes
+                        .iter()
+                        .filter(|node| {
+                            node.effect.as_ref().is_some_and(|spec| {
+                                node.width > 0
+                                    && node.height > 0
+                                    && context.effects.get(spec.name).is_some()
+                            })
+                        })
+                        .map(|node| node.id)
+                        .collect();
+                    self.effect_instances = instances;
+                    self.effect_ranges = ranges;
+                }
                 let mut writer = super::effects::EffectWriter::new(
                     &self.device,
                     &self.queue,
@@ -231,9 +261,9 @@ impl Gpu {
                     &mut writer,
                     context.clock,
                     [width as f32, height as f32, 0.0, 0.0],
-                    &instances,
+                    &self.effect_instances,
                 );
-                effect_ranges.retain(|range| {
+                self.effect_ranges.retain(|range| {
                     let Some(def) = context.effects.get(range.name) else {
                         return false;
                     };
@@ -274,13 +304,14 @@ impl Gpu {
                 .collect();
         }
         let _mark = Mark::new(stages, Stage::Submit);
+        let effect_ranges = self.effect_ranges.clone();
         self.present_frame(
             surface,
             (width.max(1), height.max(1)),
             atlas,
             (shape_count, decor_count, glyph_count),
             image_ranges,
-            effect_ranges,
+            &effect_ranges,
         )
     }
 
@@ -352,7 +383,7 @@ impl Gpu {
         atlas: &Atlas,
         (shape_count, decor_count, glyph_count): (usize, usize, usize),
         image_ranges: Vec<(u32, u32, Rc<Texture>)>,
-        effect_ranges: Vec<EffectRange>,
+        effect_ranges: &[EffectRange],
     ) -> bool {
         self.textures.tick();
         let glyph_bind_group = (glyph_count > 0).then(|| {
@@ -406,7 +437,7 @@ impl Gpu {
         };
         let texture = target_frame.texture();
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let stages = frame_stages(&effect_ranges);
+        let stages = frame_stages(effect_ranges);
         let has_effects = !effect_ranges.is_empty();
         let backdrop = stages.contains(&FrameStage::ClearBackdrop);
         let load_widgets = stages.contains(&FrameStage::LoadWidgets);

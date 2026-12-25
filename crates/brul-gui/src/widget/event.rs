@@ -121,36 +121,73 @@ impl RawUiEvent {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct Dirty {
-    pub full: bool,
-    pub ids: Vec<WidgetId>,
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Dirty {
+    #[default]
+    Empty,
+    Clock,
+    Transform(Vec<WidgetId>),
+    Paint(Vec<WidgetId>),
+    Rebuild,
 }
 
 impl Dirty {
     pub fn all() -> Self {
-        Self {
-            full: true,
-            ids: Vec::new(),
+        Self::Rebuild
+    }
+
+    pub fn from_ids(ids: impl Into<Vec<WidgetId>>) -> Self {
+        let ids = ids.into();
+        if ids.is_empty() {
+            Self::Empty
+        } else {
+            Self::Paint(ids)
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.full && self.ids.is_empty()
+        matches!(self, Self::Empty)
+    }
+
+    pub fn is_full(&self) -> bool {
+        matches!(self, Self::Rebuild)
+    }
+
+    pub fn is_transform(&self) -> bool {
+        matches!(self, Self::Transform(_))
+    }
+
+    pub fn ids(&self) -> &[WidgetId] {
+        match self {
+            Self::Transform(ids) | Self::Paint(ids) => ids,
+            Self::Empty | Self::Clock | Self::Rebuild => &[],
+        }
+    }
+
+    pub fn contains(&self, id: WidgetId) -> bool {
+        self.is_full() || self.ids().contains(&id)
     }
 }
 
 impl std::ops::AddAssign<Dirty> for Dirty {
     fn add_assign(&mut self, other: Dirty) {
-        if other.full {
-            self.full = true;
-            self.ids.clear();
-            return;
-        }
-        if self.full {
-            return;
-        }
-        self.ids.extend(other.ids);
+        *self = match (std::mem::take(self), other) {
+            (Self::Rebuild, _) | (_, Self::Rebuild) => Self::Rebuild,
+            (Self::Empty, other) => other,
+            (current, Self::Empty) => current,
+            (Self::Clock, other) => other,
+            (current, Self::Clock) => current,
+            (Self::Paint(mut ids), Self::Paint(other))
+            | (Self::Paint(mut ids), Self::Transform(other))
+            | (Self::Transform(mut ids), Self::Paint(other)) => {
+                ids.extend(other);
+                Self::Paint(ids)
+            }
+            (Self::Transform(mut ids), Self::Transform(other)) => {
+                ids.extend(other);
+                Self::Transform(ids)
+            }
+        };
     }
 }
 

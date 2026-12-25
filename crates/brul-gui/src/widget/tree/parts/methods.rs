@@ -1,4 +1,15 @@
 use super::*;
+fn same_class_table(
+    a: Option<fn() -> &'static [Class]>,
+    b: Option<fn() -> &'static [Class]>,
+) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => std::ptr::fn_addr_eq(a, b),
+        _ => false,
+    }
+}
+
 impl WidgetTree {
     pub fn new(root: Widget) -> Self {
         Self::with_theme(root, ThemeIndex::new(0))
@@ -23,6 +34,7 @@ impl WidgetTree {
             modal_focus: None,
             modifiers: KeyModifiers::default(),
             dirty: HashSet::new(),
+            transform_dirty: HashSet::new(),
             painters: HashMap::new(),
             painter_tokens: HashMap::new(),
             next_painter_token: 1,
@@ -125,14 +137,13 @@ impl WidgetTree {
         for child in children {
             slots.push(self.insert_with_source(child, source, None));
         }
-        let class = static_class(self.theme, class_table, class_theme_count, &class_indices);
-        let shown = {
-            let mut applied = styles.clone();
-            if let Some(class) = &class {
-                applied.apply_layers(&class.style, class.transitions);
-            }
-            applied.resolve(state)
-        };
+        let (class, shown) = self.resolve_shown(
+            &styles,
+            state,
+            class_table,
+            class_theme_count,
+            &class_indices,
+        );
         let node = Node {
             id,
             data,
@@ -182,6 +193,22 @@ impl WidgetTree {
         self.sync_scroll(slot);
         self.stale.insert(slot);
         slot
+    }
+
+    fn resolve_shown(
+        &self,
+        styles: &StyleSet,
+        state: WidgetState,
+        class_table: Option<fn() -> &'static [Class]>,
+        class_theme_count: usize,
+        class_indices: &[usize],
+    ) -> (Option<Class>, WidgetStyle) {
+        let class = static_class(self.theme, class_table, class_theme_count, class_indices);
+        let mut applied = styles.clone();
+        if let Some(class) = &class {
+            applied.apply_layers(&class.style, class.transitions);
+        }
+        (class, applied.resolve(state))
     }
 
     fn extract(&mut self, slot: Slot) -> Widget {
@@ -349,8 +376,139 @@ impl WidgetTree {
         if !self.nodes[slot.index()].data.is_group() {
             return false;
         }
-        let count = self.nodes[slot.index()].children.len();
-        self.replace_children(parent, 0, count, children)
+        let old = std::mem::take(&mut self.nodes[slot.index()].children);
+        let order: Vec<WidgetId> = old
+            .iter()
+            .map(|&child| self.nodes[child.index()].id)
+            .collect();
+        let mut old_by_id: HashMap<WidgetId, Slot> = old
+            .into_iter()
+            .map(|child| (self.nodes[child.index()].id, child))
+            .collect();
+        let mut paint = Vec::new();
+        let mut layout = order != children.iter().map(Widget::id).collect::<Vec<_>>();
+        let mut next = Vec::with_capacity(children.len());
+        for child in children {
+            let id = child.id();
+            if let Some(existing) = old_by_id.remove(&id) {
+                layout |= self.reconcile_node(existing, child, &mut paint);
+                next.push(existing);
+            } else {
+                next.push(self.insert_with_source(child, None, Some(slot)));
+                layout = true;
+            }
+        }
+        layout |= !old_by_id.is_empty();
+        for (_, removed) in old_by_id {
+            self.remove(removed);
+        }
+        for &child in &next {
+            self.nodes[child.index()].parent = Some(slot);
+        }
+        self.nodes[slot.index()].children = next;
+        if layout {
+            self.clear_interaction();
+            self.invalidate();
+        } else {
+            for id in paint {
+                self.mark_dirty(id);
+            }
+        }
+        true
+    }
+
+    fn reconcile_node(&mut self, slot: Slot, widget: Widget, paint: &mut Vec<WidgetId>) -> bool {
+        let id = widget.id();
+        let node = &self.nodes[slot.index()];
+        let mut layout = node.layout != widget.layout
+            || node.border_mode != widget.border_mode
+            || node.offset != widget.offset
+            || node.anchor != widget.anchor
+            || node.focusable != widget.focusable
+            || node.modal != widget.modal;
+        let (class, shown) = self.resolve_shown(
+            &widget.styles,
+            widget.state,
+            widget.class_table,
+            widget.class_theme_count,
+            &widget.class_indices,
+        );
+        let data_changed = !node.data.same(&widget.data);
+        let shaped_changed = data_changed
+            || node.styles != widget.styles
+            || !same_class_table(node.class_table, widget.class_table)
+            || node.class_theme_count != widget.class_theme_count
+            || node.class_indices != widget.class_indices
+            || node.class != class;
+        let changed = shaped_changed
+            || node.state != widget.state
+            || node.drag_region != widget.drag_region
+            || node.z_order != widget.z_order
+            || node.effect != widget.effect;
+        if matches!(widget.data, Content::Text { .. }) && shaped_changed {
+            layout = true;
+        }
+        if changed {
+            paint.push(id);
+        }
+        {
+            let node = &mut self.nodes[slot.index()];
+            node.data = widget.data;
+            node.layout = widget.layout;
+            node.border_mode = widget.border_mode;
+            node.styles = widget.styles;
+            node.class_table = widget.class_table;
+            node.class_theme_count = widget.class_theme_count;
+            node.class_indices = widget.class_indices;
+            node.class = class;
+            node.state = widget.state;
+            node.offset = widget.offset;
+            node.anchor = widget.anchor;
+            node.drag_region = widget.drag_region;
+            node.focusable = widget.focusable;
+            node.z_order = widget.z_order;
+            node.modal = widget.modal;
+            node.effect = widget.effect;
+            node.shown = shown;
+            #[cfg(debug_assertions)]
+            {
+                node.name = widget.name;
+                node.source = widget.source;
+            }
+        }
+        if changed {
+            self.sync_scroll(slot);
+        }
+        let old = std::mem::take(&mut self.nodes[slot.index()].children);
+        let order: Vec<WidgetId> = old
+            .iter()
+            .map(|&child| self.nodes[child.index()].id)
+            .collect();
+        let mut old_by_id: HashMap<WidgetId, Slot> = old
+            .into_iter()
+            .map(|child| (self.nodes[child.index()].id, child))
+            .collect();
+        layout |= order != widget.children.iter().map(Widget::id).collect::<Vec<_>>();
+        let mut next = Vec::with_capacity(widget.children.len());
+        for child in widget.children {
+            let child_id = child.id();
+            if let Some(existing) = old_by_id.remove(&child_id) {
+                layout |= self.reconcile_node(existing, child, paint);
+                next.push(existing);
+            } else {
+                next.push(self.insert_with_source(child, None, Some(slot)));
+                layout = true;
+            }
+        }
+        layout |= !old_by_id.is_empty();
+        for (_, removed) in old_by_id {
+            self.remove(removed);
+        }
+        for &child in &next {
+            self.nodes[child.index()].parent = Some(slot);
+        }
+        self.nodes[slot.index()].children = next;
+        layout
     }
 
     pub fn take_children(&mut self, parent: WidgetId) -> Option<Vec<Widget>> {

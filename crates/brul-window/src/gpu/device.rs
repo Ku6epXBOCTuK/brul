@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
@@ -473,7 +473,7 @@ impl Gpu {
             shape_bind_group: None,
             shape_pipeline,
             viewport_buffer,
-            viewport: vec![0; 8],
+            viewport: [0; 8],
             instance_buffer,
             instance_capacity: 0,
             clip_buffer,
@@ -491,6 +491,9 @@ impl Gpu {
             effect_sampler: nearest_sampler,
             effect_uniform_buffer,
             effect_uploads: effects::EffectUploadCache::default(),
+            effect_nodes: HashSet::new(),
+            effect_instances: Vec::new(),
+            effect_ranges: Vec::new(),
             effect_buffer,
             effect_capacity: EFFECT_INSTANCE_SIZE as usize,
             effect_backdrop: effect_targets.backdrop,

@@ -4,7 +4,7 @@ use crate::text::{TextLayout, TextShaper};
 use crate::{AtlasSlot, Color, Rect, Shadow, Texture, WidgetStyle};
 use crate::{TextError, TextStyle};
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CanvasSpec {
     pub animated: bool,
 }

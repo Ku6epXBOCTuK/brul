@@ -100,9 +100,12 @@ impl WidgetTree {
         if now != previous {
             if let Some(geometry) = self.geometry.as_mut() {
                 let delta = render::scroll_shift(&self.nodes, slot, previous, now);
-                render::shift_scroll_subtree(&self.nodes, slot, &mut geometry.boxes, delta);
+                let shifted =
+                    render::shift_scroll_subtree(&self.nodes, slot, &mut geometry.boxes, delta);
+                self.mark_transform(&shifted);
+            } else {
+                self.invalidate_snapshot();
             }
-            self.invalidate_snapshot();
         }
     }
 
