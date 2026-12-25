@@ -7,7 +7,7 @@ use brul::gui::{
 use brul::kit::InputChange;
 use brul::{CapabilityContext, Dispatch, HookResult, PainterGuard, Value, ViewError};
 
-use crate::editor::{Editor, FieldDecor, InputSnapshot, TextContent, TextPainter};
+use crate::editor::{Editor, InputSnapshot, TextContent, TextPainter};
 use crate::layout::*;
 use crate::model::{Column, RowId, TableModel};
 use crate::view::{DEFAULT_NOTE, DEFAULT_TITLE, body_text_style};
@@ -16,7 +16,7 @@ type ActiveEditor<'a> = Option<(&'a Editor, TextKind)>;
 
 struct PainterSlot {
     key: TextContent,
-    decor: Option<FieldDecor>,
+    caret: bool,
     _guard: PainterGuard,
 }
 
@@ -736,12 +736,6 @@ impl TableApp {
                         TextContent::Static(text)
                     }
                 };
-                let decor = matches!(content, TextContent::Editing(_)).then_some(FieldDecor {
-                    caret: true,
-                    focus_ring: true,
-                    ring_inset: CELL_RING_INSET,
-                    focused: true,
-                });
                 let index = slot * Column::ALL.len() + column.index();
                 Self::set_painter(
                     context,
@@ -752,7 +746,7 @@ impl TableApp {
                         CELL_TEXT_ORIGIN,
                         VERTICAL_ALIGN,
                         body_text_style(),
-                        decor,
+                        active.is_some(),
                     ),
                 );
             }
@@ -791,12 +785,7 @@ impl TableApp {
                 TITLE_TEXT_ORIGIN,
                 CANVAS_TEXT_ALIGN,
                 body_text_style(),
-                Some(FieldDecor {
-                    caret: false,
-                    focus_ring: false,
-                    ring_inset: (0, 0),
-                    focused: focused == Some(ID_TITLE),
-                }),
+                false,
             ),
         );
         Self::set_painter(
@@ -808,18 +797,11 @@ impl TableApp {
                 NOTE_TEXT_ORIGIN,
                 CANVAS_TEXT_ALIGN,
                 body_text_style(),
-                Some(FieldDecor {
-                    caret: true,
-                    focus_ring: true,
-                    ring_inset: (0, 0),
-                    focused: focused == Some(ID_NOTE),
-                }),
+                focused == Some(ID_NOTE),
             ),
         );
 
-        if let Some(id) = focused {
-            context.focus(Some(id));
-        }
+        context.focus(focused);
         self.sync_ime(context);
         self.assign_state(context, scroll)
     }
@@ -832,7 +814,7 @@ impl TableApp {
     ) {
         if slot
             .as_ref()
-            .is_some_and(|current| current.key == painter.content && current.decor == painter.decor)
+            .is_some_and(|current| current.key == painter.content && current.caret == painter.caret)
         {
             return;
         }
@@ -840,11 +822,11 @@ impl TableApp {
             return;
         };
         let key = painter.content.clone();
-        let decor = painter.decor;
+        let caret = painter.caret;
         let guard = element.set_painter(Rc::new(painter));
         *slot = Some(PainterSlot {
             key,
-            decor,
+            caret,
             _guard: guard,
         });
     }

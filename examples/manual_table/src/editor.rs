@@ -1,14 +1,12 @@
 use brul::CapabilityContext;
 use brul::gui::{
-    CanvasPainter, Color, PaintCommand, PaintCtx, PaintGlyph, PaintRect, RawUiEvent, Rect,
-    TextStyle, VerticalAlign,
+    CanvasPainter, PaintCommand, PaintCtx, PaintGlyph, PaintRect, RawUiEvent, Rect, TextStyle,
+    VerticalAlign,
 };
 use brul::kit::InputChange;
 use brul::policy::InputState;
 
-use crate::layout::{
-    COLOR_BG, COLOR_BORDER, COLOR_CARET, COLOR_FOCUS, COLOR_SELECTION, COLOR_TEXT, text_max_width,
-};
+use crate::layout::{COLOR_CARET, COLOR_SELECTION, COLOR_TEXT, text_max_width};
 
 #[derive(Clone, Debug)]
 pub struct Snapshot {
@@ -125,21 +123,13 @@ pub enum TextContent {
     Editing(InputSnapshot),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FieldDecor {
-    pub caret: bool,
-    pub focus_ring: bool,
-    pub ring_inset: (i32, i32),
-    pub focused: bool,
-}
-
 #[derive(Clone, Debug)]
 pub struct TextPainter {
     pub content: TextContent,
     pub origin: (i32, i32),
     pub align: VerticalAlign,
     pub style: TextStyle,
-    pub decor: Option<FieldDecor>,
+    pub caret: bool,
 }
 
 impl TextPainter {
@@ -148,14 +138,14 @@ impl TextPainter {
         origin: (i32, i32),
         align: VerticalAlign,
         style: TextStyle,
-        decor: Option<FieldDecor>,
+        caret: bool,
     ) -> Self {
         Self {
             content,
             origin,
             align,
             style,
-            decor,
+            caret,
         }
     }
 
@@ -185,33 +175,6 @@ impl CanvasPainter for TextPainter {
         };
         let (ox, oy) = self.text_origin(rect, layout.size.height);
         let mut commands = Vec::new();
-
-        if let Some(decor) = self.decor
-            && decor.focus_ring
-            && decor.focused
-        {
-            let left = rect.x + decor.ring_inset.0;
-            let top = rect.y + decor.ring_inset.1;
-            let right = rect.x + rect.width as i32 - decor.ring_inset.0;
-            let bottom = rect.y + rect.height as i32 - decor.ring_inset.1;
-            commands.extend(edge_rects(left, top, right, bottom, 2, COLOR_FOCUS));
-            commands.extend(edge_rects(
-                left + 2,
-                top + 2,
-                right - 2,
-                bottom - 2,
-                1,
-                COLOR_BG,
-            ));
-            commands.extend(edge_rects(
-                left + 3,
-                top + 3,
-                right - 3,
-                bottom - 3,
-                1,
-                COLOR_BORDER,
-            ));
-        }
 
         for selection in layout.selection(anchor, caret) {
             commands.push(PaintCommand::Rect(PaintRect {
@@ -249,10 +212,7 @@ impl CanvasPainter for TextPainter {
             }
         }
 
-        if let Some(decor) = self.decor
-            && decor.focused
-            && decor.caret
-        {
+        if self.caret {
             let area = layout.caret_area(caret);
             commands.push(PaintCommand::Rect(PaintRect {
                 rect: [ox + area.x, oy + area.y, 2, area.height as i32],
@@ -261,35 +221,4 @@ impl CanvasPainter for TextPainter {
         }
         commands
     }
-}
-
-fn edge_rects(
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-    thickness: i32,
-    color: Color,
-) -> Vec<PaintCommand> {
-    vec![
-        PaintRect {
-            rect: [left, top, right - left, thickness],
-            color,
-        },
-        PaintRect {
-            rect: [left, bottom - thickness, right - left, thickness],
-            color,
-        },
-        PaintRect {
-            rect: [left, top, thickness, bottom - top],
-            color,
-        },
-        PaintRect {
-            rect: [right - thickness, top, thickness, bottom - top],
-            color,
-        },
-    ]
-    .into_iter()
-    .map(PaintCommand::Rect)
-    .collect()
 }

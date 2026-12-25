@@ -69,10 +69,7 @@ fn centered_style() -> WidgetStyle {
 
 fn focus_patch() -> WidgetStylePatch {
     WidgetStylePatch {
-        border_left: Some(COLOR_FOCUS),
-        border_top: Some(COLOR_FOCUS),
-        border_right: Some(COLOR_FOCUS),
-        border_bottom: Some(COLOR_FOCUS),
+        background: Some(Paint::Color(COLOR_FOCUS)),
         ..WidgetStylePatch::default()
     }
 }
@@ -91,12 +88,15 @@ fn title_widget() -> Widget {
             border_width: Sides::all(1),
             ..LayoutStyle::default()
         })
-        .with_styles(StyleSet::new(WidgetStyle {
-            background: Paint::Color(COLOR_FIELD),
-            border: border(COLOR_BORDER),
-            border_radius: 4,
-            ..centered_style()
-        }))
+        .with_styles(
+            StyleSet::new(WidgetStyle {
+                background: Paint::Color(COLOR_FIELD),
+                border: border(COLOR_BORDER),
+                border_radius: 4,
+                ..centered_style()
+            })
+            .with(StyleState::Focused, focus_patch()),
+        )
 }
 
 fn note_widget() -> Widget {
@@ -108,11 +108,14 @@ fn note_widget() -> Widget {
             height: Dimension::Px(NOTE_HEIGHT),
             ..LayoutStyle::default()
         })
-        .with_styles(StyleSet::new(WidgetStyle {
-            background: Paint::Color(COLOR_FIELD),
-            vertical_align: CANVAS_TEXT_ALIGN,
-            ..WidgetStyle::default()
-        }))
+        .with_styles(
+            StyleSet::new(WidgetStyle {
+                background: Paint::Color(COLOR_FIELD),
+                vertical_align: CANVAS_TEXT_ALIGN,
+                ..WidgetStyle::default()
+            })
+            .with(StyleState::Focused, focus_patch()),
+        )
 }
 
 fn button_widget(button: Button) -> Widget {
@@ -219,7 +222,8 @@ fn cell_widget(slot: usize, column: Column) -> Widget {
                     background: Some(Paint::Color(COLOR_HOVER)),
                     ..WidgetStylePatch::default()
                 },
-            ),
+            )
+            .with(StyleState::Focused, focus_patch()),
         )
 }
 

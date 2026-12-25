@@ -4,14 +4,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use brul::gui::{KeyCode, KeyModifiers, KeyPress, NamedKey, Size, WidgetId, WidgetTree};
+use brul::gui::{KeyCode, KeyModifiers, KeyPress, NamedKey, Paint, Size, WidgetId, WidgetTree};
 use brul::headless::Headless;
 use brul::{Runtime, ThemeChannel, ThemeIndex, Value, WindowKey};
 use brul_app_test::{DisplayCase, run};
 use brul_display_test::{Action, apply_action};
 use brul_window::NoopPlatformBackendFactory;
 use manual_table::capture::Scene;
-use manual_table::layout::{BODY_HEIGHT, BODY_Y, HEIGHT, ROW_HEIGHT, SLOTS, WIDTH, cell_id};
+use manual_table::layout::{
+    BODY_HEIGHT, BODY_Y, COLOR_FOCUS, COLOR_HOVER, COLOR_ROW_A, COLOR_ROW_B, HEIGHT, ROW_HEIGHT,
+    SLOTS, WIDTH, cell_id,
+};
 use manual_table::model::{Column, TableModel};
 
 const MAX_SCROLL: i64 = 100_000 * 34 - 424;
@@ -380,6 +383,119 @@ fn hover_clears_when_the_cursor_leaves_the_body_before_scrolling() {
             assert!(!tree.hovered(cell_id(slot, column.index())));
         }
     }
+}
+
+fn assert_focus_and_hover_styles(tree: &Rc<RefCell<WidgetTree>>, x: i32, y: i32) {
+    let hit = tree.borrow().hit(x, y).expect("hit");
+    let focused = tree.borrow().focused_id().expect("focused cell");
+    let mut tree = tree.borrow_mut();
+    let scene = tree.snapshot().expect("snapshot");
+    assert_eq!(
+        scene.item(focused).expect("focused").style.background,
+        Paint::Color(COLOR_FOCUS),
+        "focused cell background"
+    );
+    for slot in 0..SLOTS {
+        for column in Column::ALL {
+            let id = cell_id(slot, column.index());
+            let item = scene.item(id).expect("cell");
+            assert_eq!(item.state.focused, id == focused, "focus flag at {id:?}");
+            let expected = if id == focused {
+                Paint::Color(COLOR_FOCUS)
+            } else if hit == Some(id) {
+                Paint::Color(COLOR_HOVER)
+            } else {
+                Paint::Color(if slot % 2 == 0 {
+                    COLOR_ROW_A
+                } else {
+                    COLOR_ROW_B
+                })
+            };
+            assert_eq!(item.style.background, expected, "background at {id:?}");
+        }
+    }
+}
+
+#[test]
+fn focus_style_follows_keyboard_navigation_and_differs_from_hover() {
+    let (mut runtime, tree, mut headless) = setup();
+    let (x, y) = (40, BODY_Y + ROW_HEIGHT as i32 + ROW_HEIGHT as i32 / 2);
+    for action in [
+        Action::Hover(x, y),
+        Action::Press(x, y),
+        Action::Release(x, y),
+    ] {
+        step(&mut runtime, &tree, &mut headless, action);
+    }
+    assert_focus_and_hover_styles(&tree, x, y);
+
+    let mut separate = false;
+    for code in [
+        KeyCode::Named(NamedKey::End),
+        KeyCode::Named(NamedKey::PageUp),
+        KeyCode::Named(NamedKey::ArrowDown),
+        KeyCode::Named(NamedKey::Home),
+        KeyCode::Named(NamedKey::ArrowRight),
+    ] {
+        step(
+            &mut runtime,
+            &tree,
+            &mut headless,
+            Action::Key(
+                KeyPress {
+                    code,
+                    physical: None,
+                },
+                KeyModifiers::default(),
+            ),
+        );
+        assert_focus_and_hover_styles(&tree, x, y);
+        separate |= tree.borrow().focused_id() != tree.borrow().hit(x, y).expect("hit");
+    }
+    assert!(separate, "focus and hover never separated");
+}
+
+#[test]
+fn focus_clears_when_the_selected_row_leaves_the_viewport() {
+    let (mut runtime, tree, mut headless) = setup();
+    let (x, y) = (40, BODY_Y + ROW_HEIGHT as i32 / 2);
+    for action in [
+        Action::Hover(x, y),
+        Action::Press(x, y),
+        Action::Release(x, y),
+        Action::Wheel(x, y, 100_000),
+    ] {
+        step(&mut runtime, &tree, &mut headless, action);
+    }
+    assert_eq!(tree.borrow().focused_id(), None);
+    {
+        let mut guard = tree.borrow_mut();
+        let scene = guard.snapshot().expect("snapshot");
+        for slot in 0..SLOTS {
+            for column in Column::ALL {
+                let id = cell_id(slot, column.index());
+                let item = scene.item(id).expect("cell");
+                assert!(!item.state.focused, "focus flag at {id:?}");
+                assert_ne!(
+                    item.style.background,
+                    Paint::Color(COLOR_FOCUS),
+                    "focus background at {id:?}"
+                );
+            }
+        }
+    }
+
+    step(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        Action::Wheel(x, y, -100_000),
+    );
+    assert_eq!(
+        tree.borrow().focused_id(),
+        Some(cell_id(0, Column::Id.index()))
+    );
+    assert_focus_and_hover_styles(&tree, x, y);
 }
 
 #[test]

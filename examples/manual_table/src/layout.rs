@@ -39,7 +39,7 @@ pub const COLOR_ROW_B: Color = Color::rgb(33, 43, 59);
 pub const COLOR_HOVER: Color = Color::rgb(71, 92, 133);
 pub const COLOR_SELECTION: Color = Color::rgb(61, 102, 163);
 pub const COLOR_CARET: Color = Color::rgb(245, 250, 255);
-pub const COLOR_FOCUS: Color = Color::rgb(212, 212, 214);
+pub const COLOR_FOCUS: Color = Color::rgb(124, 92, 40);
 pub const COLOR_BUTTON: Color = Color::rgb(51, 64, 89);
 pub const COLOR_BUTTON_HOVER: Color = Color::rgb(74, 94, 135);
 pub const COLOR_BUTTON_ACTIVE: Color = Color::rgb(38, 54, 84);
@@ -50,7 +50,6 @@ pub const CANVAS_TEXT_ALIGN: VerticalAlign = VerticalAlign::Top;
 pub const TITLE_TEXT_ORIGIN: (i32, i32) = (9, 6);
 pub const NOTE_TEXT_ORIGIN: (i32, i32) = (10, 10);
 pub const CELL_TEXT_ORIGIN: (i32, i32) = (7, 3);
-pub const CELL_RING_INSET: (i32, i32) = (3, 1);
 
 pub fn text_max_width(width: u32, origin_x: i32) -> f32 {
     (width as i32 - 2 * origin_x).max(1) as f32
