@@ -31,6 +31,12 @@ pub(crate) struct ClipNode {
     pub range: ClipRange,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LineSliceMeta {
+    pub after: usize,
+    pub clip: ClipRange,
+}
+
 #[derive(Clone)]
 pub struct Scene {
     pub size: Size,
@@ -39,7 +45,7 @@ pub struct Scene {
     pub(crate) clips: Vec<ClipRect>,
     pub(crate) clip_nodes: Vec<ClipNode>,
     pub(crate) clip_node_index: HashMap<(WidgetId, bool), usize>,
-    pub(crate) segments: HashMap<WidgetId, Vec<usize>>,
+    pub(crate) line_slices: HashMap<WidgetId, LineSliceMeta>,
 }
 
 impl Scene {

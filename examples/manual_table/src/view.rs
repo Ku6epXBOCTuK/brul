@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use brul::gui::{
-    Align, CanvasSpec, Dimension, EventTarget, Justify, LayoutStyle, Paint, Sides, StyleSet,
-    StyleState, TextAlign, TextStyle, VerticalAlign, Widget, WidgetStyle, WidgetStylePatch,
+    Align, BorderMode, CanvasSpec, Dimension, Display, EventTarget, Justify, LayoutStyle, Paint,
+    Sides, StyleSet, StyleState, TextAlign, TextStyle, TrackSize, VerticalAlign, Widget,
+    WidgetStyle, WidgetStylePatch,
 };
 use brul::policy::{
     __BRUL_ATTACH_POINTER, __BRUL_ATTACH_SCROLL, __brul_attach_pointer_apply,
@@ -168,20 +169,18 @@ fn header_widget(column: Column) -> Widget {
     Widget::styled_text(column.label(), body_text_style())
         .with_id(header_id(index))
         .with_layout(LayoutStyle {
-            width: Dimension::Px(COLUMN_WIDTHS[index]),
-            height: Dimension::Px(HEADER_HEIGHT),
+            width: Dimension::Px(GRID_COLUMN_WIDTHS[index]),
+            height: Dimension::Px(HEADER_HEIGHT - 2),
             padding: Sides {
                 left: 7,
                 top: 6,
                 ..Sides::default()
             },
-            border_width: Sides::all(1),
             ..LayoutStyle::default()
         })
         .with_styles(
             StyleSet::new(WidgetStyle {
                 background: Paint::Color(COLOR_HEADER),
-                border: border(COLOR_BORDER),
                 ..centered_style()
             })
             .with(
@@ -205,15 +204,13 @@ fn cell_widget(slot: usize, column: Column) -> Widget {
         .with_id(cell_id(slot, index))
         .focusable(true)
         .with_layout(LayoutStyle {
-            width: Dimension::Px(COLUMN_WIDTHS[index]),
+            width: Dimension::Px(GRID_COLUMN_WIDTHS[index]),
             height: Dimension::Px(ROW_HEIGHT),
-            border_width: Sides::all(1),
             ..LayoutStyle::default()
         })
         .with_styles(
             StyleSet::new(WidgetStyle {
                 background: Paint::Color(row),
-                border: border(COLOR_BORDER),
                 ..centered_style()
             })
             .with(
@@ -306,50 +303,67 @@ pub fn view(
         ..LayoutStyle::default()
     });
 
+    let grid_columns = || {
+        GRID_COLUMN_WIDTHS
+            .iter()
+            .map(|&width| TrackSize::Px(width as f64))
+            .collect()
+    };
+
     let header = Widget::row(Column::ALL.into_iter().map(header_widget).collect())
-        .with_border_mode(brul::gui::BorderMode::Collapsed)
+        .with_border_mode(BorderMode::GridLines)
         .with_layout(LayoutStyle {
             width: Dimension::Px(USABLE_WIDTH),
             height: Dimension::Px(HEADER_HEIGHT),
-            align: Align::Stretch,
+            display: Display::Grid,
+            grid_template_columns: grid_columns(),
+            grid_template_rows: vec![TrackSize::Px((HEADER_HEIGHT - 2) as f64)],
+            border_width: Sides::all(1),
+            grid_line_width: 1,
             ..LayoutStyle::default()
-        });
+        })
+        .with_styles(StyleSet::new(WidgetStyle {
+            border: border(COLOR_BORDER),
+            grid_line_color: COLOR_BORDER,
+            ..WidgetStyle::default()
+        }));
 
-    let mut children = Vec::with_capacity(SLOTS + 1);
+    let mut cells = Vec::with_capacity(SLOTS * Column::ALL.len());
     for slot in 0..SLOTS {
-        children.push(
-            Widget::row(
-                Column::ALL
-                    .into_iter()
-                    .map(|column| cell_widget(slot, column))
-                    .collect(),
-            )
-            .with_id(slot_id(slot))
-            .with_layout(LayoutStyle {
-                width: Dimension::Px(USABLE_WIDTH),
-                height: Dimension::Px(ROW_HEIGHT),
-                align: Align::Stretch,
-                ..LayoutStyle::default()
-            }),
+        cells.extend(
+            Column::ALL
+                .into_iter()
+                .map(|column| cell_widget(slot, column)),
         );
     }
-    let body = Widget::column(children)
+    let body = Widget::row(cells)
         .with_id(ID_BODY)
-        .with_border_mode(brul::gui::BorderMode::Collapsed)
+        .with_border_mode(BorderMode::GridLines)
         .with_layout(LayoutStyle {
             width: Dimension::Px(USABLE_WIDTH),
             height: Dimension::Px(BODY_HEIGHT),
-            flex_direction: brul::gui::Direction::Column,
-            align: Align::Stretch,
+            display: Display::Grid,
+            grid_template_columns: grid_columns(),
+            grid_template_rows: vec![TrackSize::Px(ROW_HEIGHT as f64); SLOTS],
+            border_width: Sides::all(1),
+            grid_line_width: 1,
             ..LayoutStyle::default()
         })
         .with_styles(StyleSet::new(WidgetStyle {
             clip: true,
             scroll: true,
+            border: border(COLOR_BORDER),
+            grid_line_color: COLOR_BORDER,
             ..WidgetStyle::default()
         }));
 
-    let root = Widget::column(vec![top, note_widget(), header, body]).with_layout(LayoutStyle {
+    let table = Widget::column(vec![header, body]).with_layout(LayoutStyle {
+        width: Dimension::Px(USABLE_WIDTH),
+        align: Align::Stretch,
+        ..LayoutStyle::default()
+    });
+
+    let root = Widget::column(vec![top, note_widget(), table]).with_layout(LayoutStyle {
         width: Dimension::Px(WIDTH),
         height: Dimension::Px(HEIGHT),
         padding: Sides {

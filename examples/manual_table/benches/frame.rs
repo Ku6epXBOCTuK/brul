@@ -272,7 +272,7 @@ fn assert_frame_valid(probe: &mut Probe, label: &str) {
 
 fn assert_scene_changes(probe: &mut Probe, scenario: &str, mode: RenderMode) {
     let before = probe.pixels().expect("readback");
-    step_scenario(probe, scenario, 0);
+    step_scenario(probe, scenario, 1);
     probe.render(mode);
     let after = probe.pixels().expect("readback");
     assert_ne!(before, after, "{scenario}: pixels did not change");
@@ -281,7 +281,7 @@ fn assert_scene_changes(probe: &mut Probe, scenario: &str, mode: RenderMode) {
             probe.step(&Action::Hover(120, 80));
         }
         "scroll" => {
-            probe.step(&Action::Wheel(430, 400, 3));
+            probe.step(&Action::Wheel(430, 400, -3));
         }
         _ => {}
     }

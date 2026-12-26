@@ -1,9 +1,9 @@
-use super::borders::{self, BorderEdge};
+use super::grid_lines;
 use super::*;
 use crate::canvas::CanvasPainter;
 use crate::layout::{self, LayoutBox, Size};
 use crate::rect::ClipRect;
-use crate::widget::snapshot::ClipNode;
+use crate::widget::snapshot::{ClipNode, LineSliceMeta};
 use crate::{Border, BorderSegment, ClipRange, Scene, SceneItem};
 use std::collections::{HashMap, HashSet};
 
@@ -61,7 +61,7 @@ pub(super) fn build_scene(
         clips: Vec::new(),
         clip_nodes: Vec::new(),
         clip_node_index: HashMap::new(),
-        segments: HashMap::new(),
+        line_slices: HashMap::new(),
     };
     let mut ctx = BuildCtx {
         tree,
@@ -75,8 +75,7 @@ pub(super) fn build_scene(
     };
     build_widget(&mut ctx, root, ClipRange::default(), None, false);
     let regular = ctx.regular;
-    let slices = resolved_borders(&ctx);
-    assemble_segments(&mut ctx, regular, slices);
+    assemble_lines(&mut ctx, root, regular);
     scene
 }
 
@@ -118,7 +117,7 @@ fn build_widget(
     slot: Slot,
     clip: ClipRange,
     parent_clip: Option<usize>,
-    collapsed: bool,
+    hide_border: bool,
 ) {
     let node = &ctx.tree[slot.index()];
     if !node.state.visible {
@@ -126,14 +125,14 @@ fn build_widget(
     }
     if matches!(node.data, Content::Structure) {
         for child in ordered_children(ctx.tree, &node.children) {
-            build_widget(ctx, child, clip, parent_clip, collapsed);
+            build_widget(ctx, child, clip, parent_clip, hide_border);
         }
         return;
     }
 
     let layout_box = &ctx.boxes[slot.index()];
     let style = node.style();
-    let child_collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
+    let child_hide_border = hide_border || node.border_mode == BorderMode::GridLines;
     let canvas = canvas_clip(node, layout_box)
         .map(|rect| push_clip_node(ctx, node.id, parent_clip, rect, true));
     let at = ctx.scene.items.len();
@@ -144,7 +143,7 @@ fn build_widget(
         ctx.texts,
         ctx.painters,
         (clip, canvas),
-        child_collapsed,
+        hide_border,
         None,
     ));
     let (child_clip, child_parent) = if style.clip {
@@ -164,7 +163,7 @@ fn build_widget(
     ctx.child_clips.push(child_clip);
     ctx.regular += 1;
     for child in ordered_children(ctx.tree, &node.children) {
-        build_widget(ctx, child, child_clip, child_parent, child_collapsed);
+        build_widget(ctx, child, child_clip, child_parent, child_hide_border);
     }
 }
 
@@ -198,7 +197,7 @@ fn scene_item(
     texts: &HashMap<WidgetId, ShapedText>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     clips: (ClipRange, Option<ClipRange>),
-    collapsed: bool,
+    hide_border: bool,
     segment: Option<BorderSegment>,
 ) -> SceneItem {
     let (clip, canvas_clip) = clips;
@@ -260,7 +259,7 @@ fn scene_item(
         y: bounds.1,
         width: bounds.2,
         height: bounds.3,
-        border: if collapsed {
+        border: if hide_border {
             Border::empty()
         } else {
             Border::new(layout_style.border_width, style.border)
@@ -279,127 +278,105 @@ fn scene_item(
     }
 }
 
-struct BorderSlice {
-    after: usize,
-    node: usize,
-    owner: WidgetId,
-    clip: ClipRange,
-    segments: Vec<BorderSegment>,
-}
-
-fn resolved_borders(ctx: &BuildCtx<'_>) -> Vec<BorderSlice> {
+fn line_slices(ctx: &BuildCtx<'_>, root: Slot) -> HashMap<WidgetId, LineSliceMeta> {
     let tree = ctx.tree;
-    let order: Vec<WidgetId> = ctx
+    let regular = ctx.regular;
+    let position: HashMap<WidgetId, usize> = ctx
         .slots
         .iter()
-        .map(|&slot| tree[slot.index()].id)
-        .collect();
-    ctx.slots
-        .iter()
         .enumerate()
-        .filter(|&(_, &slot)| tree[slot.index()].border_mode == BorderMode::Collapsed)
-        .filter_map(|(node, &slot)| {
-            let mut edges = Vec::new();
-            collect_edges(tree, slot, slot, ctx.boxes, &mut edges);
-            let segments = borders::resolve(&edges);
-            if segments.is_empty() {
-                return None;
-            }
-            let mut ancestor = Some(slot);
-            let owner_node = loop {
-                let current = ancestor?;
-                if let Some(at) = order.iter().position(|&id| id == tree[current.index()].id) {
-                    break at;
-                }
-                ancestor = tree[current.index()].parent;
+        .map(|(at, &slot)| (tree[slot.index()].id, at))
+        .collect();
+    let mut slices = HashMap::new();
+    'roots: for slot in grid_line_roots(tree, root) {
+        let mut ancestor = Some(slot);
+        let owner_node = loop {
+            let Some(current) = ancestor else {
+                continue 'roots;
             };
-            let after = order
-                .iter()
-                .enumerate()
-                .skip(owner_node + 1)
-                .filter(|&(_, &id)| {
-                    let Some(&at) = ctx.scene.index.get(&id) else {
-                        return false;
-                    };
-                    let candidate = ctx.slots[at];
-                    tree[candidate.index()].z_order == ZOrder::Flow
-                        && is_descendant(tree, slot, candidate)
-                })
-                .map(|(at, _)| at)
-                .max()
-                .unwrap_or(owner_node);
-            Some(BorderSlice {
-                after: after.max(owner_node),
-                node,
-                owner: order[owner_node],
-                clip: ctx.child_clips[node],
-                segments,
+            if let Some(&at) = position.get(&tree[current.index()].id) {
+                break at;
+            }
+            ancestor = tree[current.index()].parent;
+        };
+        let after = ctx
+            .slots
+            .iter()
+            .enumerate()
+            .skip(owner_node + 1)
+            .filter(|&(_, &candidate)| {
+                tree[candidate.index()].z_order == ZOrder::Flow
+                    && is_descendant(tree, slot, candidate)
             })
-        })
-        .collect()
+            .map(|(at, _)| at)
+            .max()
+            .unwrap_or(owner_node);
+        slices.insert(
+            tree[slot.index()].id,
+            LineSliceMeta {
+                after: after.max(owner_node).min(regular),
+                clip: ctx.child_clips[owner_node],
+            },
+        );
+    }
+    slices
 }
 
-fn assemble_segments(ctx: &mut BuildCtx<'_>, regular: usize, mut slices: Vec<BorderSlice>) {
-    slices.sort_by_key(|slice| (slice.after, slice.node));
-    let scene = &mut ctx.scene;
-    let mut built = Vec::with_capacity(regular);
-    built.append(&mut scene.items);
-    let mut buckets: Vec<Vec<SceneItem>> = vec![Vec::new(); regular + 1];
-    for slice in &slices {
-        let at = slice.after.min(regular);
-        let owner_at = scene
-            .index
-            .get(&slice.owner)
-            .copied()
-            .unwrap_or(at.saturating_sub(1).min(regular - 1));
-        let style = built[owner_at].style;
-        let clip = slice.clip;
-        let id = built[at.min(regular - 1)].id;
-        for segment in &slice.segments {
-            buckets[at].push(SceneItem {
-                id,
-                owner: slice.owner,
-                x: segment.rect.x,
-                y: segment.rect.y,
-                width: segment.rect.width,
-                height: segment.rect.height,
-                border: Border::empty(),
-                content_x: 0,
-                content_y: 0,
-                content_width: 0,
-                content_height: 0,
-                state: WidgetState::default(),
-                style,
-                content: SnapshotContent::View,
-                effect: None,
-                clip,
-                canvas_clip: None,
-                segment: Some(*segment),
-            });
-        }
+fn segment_item(segment: BorderSegment, owner: WidgetId, slice: LineSliceMeta) -> SceneItem {
+    SceneItem {
+        id: owner,
+        owner,
+        x: segment.rect.x,
+        y: segment.rect.y,
+        width: segment.rect.width,
+        height: segment.rect.height,
+        border: Border::empty(),
+        content_x: 0,
+        content_y: 0,
+        content_width: 0,
+        content_height: 0,
+        state: WidgetState::default(),
+        style: WidgetStyle::default(),
+        content: SnapshotContent::View,
+        effect: None,
+        clip: slice.clip,
+        canvas_clip: None,
+        segment: Some(segment),
     }
+}
 
-    let mut items = Vec::with_capacity(regular + buckets.iter().map(Vec::len).sum::<usize>());
-    let mut index = HashMap::new();
-    let mut segments: HashMap<WidgetId, Vec<usize>> = HashMap::new();
-    for at in 0..regular {
-        let item = built[at].clone();
+fn rebuild_items(scene: &mut Scene, mut buckets: Vec<Vec<SceneItem>>) {
+    let regular: Vec<SceneItem> = scene
+        .items
+        .iter()
+        .filter(|item| item.segment.is_none())
+        .cloned()
+        .collect();
+    let mut items = Vec::with_capacity(regular.len() + buckets.iter().map(Vec::len).sum::<usize>());
+    let mut index = HashMap::with_capacity(regular.len());
+    for (at, item) in regular.into_iter().enumerate() {
         index.insert(item.id, items.len());
         items.push(item);
-        for segment in buckets[at].drain(..) {
-            let slot = items.len();
-            segments.entry(segment.owner).or_default().push(slot);
-            items.push(segment);
-        }
+        items.append(&mut buckets[at]);
     }
-    for segment in buckets[regular].drain(..) {
-        let slot = items.len();
-        segments.entry(segment.owner).or_default().push(slot);
-        items.push(segment);
+    if let Some(tail) = buckets.last_mut() {
+        items.append(tail);
     }
     scene.items = items;
     scene.index = index;
-    scene.segments = segments;
+}
+
+fn assemble_lines(ctx: &mut BuildCtx<'_>, root: Slot, regular: usize) {
+    let slices = line_slices(ctx, root);
+    let scene = &mut ctx.scene;
+    scene.line_slices = slices.clone();
+    let mut buckets: Vec<Vec<SceneItem>> = vec![Vec::new(); regular + 1];
+    for (segment, owner) in resolved_segments(ctx.tree, ctx.boxes) {
+        if let Some(&slice) = slices.get(&owner) {
+            buckets[slice.after.min(regular)].push(segment_item(segment, owner, slice));
+        }
+    }
+    rebuild_items(scene, buckets);
 }
 
 pub(super) fn patch_geometry(
@@ -418,8 +395,8 @@ pub(super) fn patch_geometry(
         }
     }
     compile_clips(scene);
-    let owners = collapsed_owners(tree, &slots);
-    refresh_segments(scene, tree, slot_index, boxes, &owners)
+    refresh_lines(scene, tree, boxes);
+    true
 }
 
 fn patch_geometry_subtree(
@@ -439,7 +416,7 @@ fn patch_geometry_subtree(
         let Some(&at) = scene.index.get(&node.id) else {
             return false;
         };
-        let collapsed = ancestor_collapsed(tree, slot);
+        let hide_border = ancestor_grid_lines(tree, slot);
         let clips = (scene.items[at].clip, scene.items[at].canvas_clip);
         scene.items[at] = scene_item(
             node,
@@ -447,7 +424,7 @@ fn patch_geometry_subtree(
             texts,
             painters,
             clips,
-            collapsed,
+            hide_border,
             None,
         );
         if let Some(rect) = canvas_clip(node, &boxes[slot.index()]) {
@@ -499,12 +476,12 @@ pub(super) fn patch_visual(
             texts,
             painters,
             clips,
-            ancestor_collapsed(tree, slot),
+            ancestor_grid_lines(tree, slot),
             None,
         );
     }
-    let owners = collapsed_owners(tree, &topmost_slots(tree, slot_index, changed));
-    refresh_segments(scene, tree, slot_index, boxes, &owners)
+    refresh_lines(scene, tree, boxes);
+    true
 }
 
 fn compile_clips(scene: &mut Scene) {
@@ -528,59 +505,23 @@ fn compile_clips(scene: &mut Scene) {
     scene.clips = clips;
 }
 
-fn collapsed_owners(tree: &[Node], slots: &[Slot]) -> HashSet<WidgetId> {
-    let mut owners = HashSet::new();
-    for &slot in slots {
-        let mut current = Some(slot);
-        while let Some(at) = current {
-            let node = &tree[at.index()];
-            if node.border_mode == BorderMode::Collapsed {
-                owners.insert(node.id);
-            }
-            current = node.parent;
+fn refresh_lines(scene: &mut Scene, tree: &[Node], boxes: &[LayoutBox]) {
+    if scene.line_slices.is_empty() {
+        return;
+    }
+    let slices = scene.line_slices.clone();
+    let regular = scene
+        .items
+        .iter()
+        .filter(|item| item.segment.is_none())
+        .count();
+    let mut buckets: Vec<Vec<SceneItem>> = vec![Vec::new(); regular + 1];
+    for (segment, owner) in resolved_segments(tree, boxes) {
+        if let Some(&slice) = slices.get(&owner) {
+            buckets[slice.after.min(regular)].push(segment_item(segment, owner, slice));
         }
     }
-    owners
-}
-
-fn refresh_segments(
-    scene: &mut Scene,
-    tree: &[Node],
-    slot_index: &HashMap<WidgetId, Slot>,
-    boxes: &[LayoutBox],
-    owners: &HashSet<WidgetId>,
-) -> bool {
-    for &owner_id in owners {
-        let Some(slots) = scene.segments.get(&owner_id).cloned() else {
-            continue;
-        };
-        let Some(&owner_slot) = slot_index.get(&owner_id) else {
-            return false;
-        };
-        let mut edges = Vec::new();
-        collect_edges(tree, owner_slot, owner_slot, boxes, &mut edges);
-        let segments = borders::resolve(&edges);
-        if segments.len() != slots.len() {
-            return false;
-        }
-        let style = scene
-            .index
-            .get(&owner_id)
-            .and_then(|&at| scene.items.get(at))
-            .map(|item| item.style);
-        for (&at, segment) in slots.iter().zip(&segments) {
-            let item = &mut scene.items[at];
-            item.segment = Some(*segment);
-            item.x = segment.rect.x;
-            item.y = segment.rect.y;
-            item.width = segment.rect.width;
-            item.height = segment.rect.height;
-            if let Some(style) = &style {
-                item.style = *style;
-            }
-        }
-    }
-    true
+    rebuild_items(scene, buckets);
 }
 
 pub(super) fn topmost_slots(
@@ -618,71 +559,57 @@ fn is_descendant(tree: &[Node], ancestor: Slot, mut slot: Slot) -> bool {
     false
 }
 
-fn collect_edges(
-    tree: &[Node],
-    slot: Slot,
-    origin: Slot,
-    boxes: &[LayoutBox],
-    out: &mut Vec<BorderEdge>,
-) {
-    let node = &tree[slot.index()];
-    if !node.state.visible || (node.border_mode == BorderMode::Collapsed && slot != origin) {
-        return;
-    }
-    if matches!(node.data, Content::Structure) {
-        for &child in &node.children {
-            collect_edges(tree, child, origin, boxes, out);
+fn root_slot(tree: &[Node]) -> Slot {
+    Slot(
+        tree.iter()
+            .position(|node| node.parent.is_none())
+            .unwrap_or(0) as u32,
+    )
+}
+
+fn grid_line_roots(tree: &[Node], root: Slot) -> Vec<Slot> {
+    fn walk(tree: &[Node], slot: Slot, out: &mut Vec<Slot>) {
+        let node = &tree[slot.index()];
+        if !node.state.visible {
+            return;
         }
-        return;
+        if node.border_mode == BorderMode::GridLines {
+            out.push(slot);
+        }
+        for &child in &node.children {
+            walk(tree, child, out);
+        }
     }
-    if !matches!(node.data, Content::PlatformView(_)) && slot_has_own_border(tree, slot, boxes) {
-        collect_edges_from_box(tree, slot, boxes, out);
-    }
-    for &child in &node.children {
-        collect_edges(tree, child, origin, boxes, out);
-    }
+    let mut roots = Vec::new();
+    walk(tree, root, &mut roots);
+    roots
 }
 
-fn slot_has_own_border(tree: &[Node], slot: Slot, boxes: &[LayoutBox]) -> bool {
-    let box_ = &boxes[slot.index()];
-    box_.width > 0 && box_.height > 0 && node_border(tree, slot).visible()
-}
-
-fn node_border(tree: &[Node], slot: Slot) -> Border {
-    let node = &tree[slot.index()];
-    Border::new(node.layout_style().border_width, node.style().border)
-}
-
-fn collect_edges_from_box(
-    tree: &[Node],
-    slot: Slot,
-    boxes: &[LayoutBox],
-    out: &mut Vec<BorderEdge>,
-) {
-    let box_ = &boxes[slot.index()];
-    let border = node_border(tree, slot);
-    let widths = border.widths;
-    let colors = border.colors;
-    let left = box_.x;
-    let top = box_.y;
-    let right = left + box_.width as i32 - widths.right as i32;
-    let bottom = top + box_.height as i32 - widths.bottom as i32;
-    let sides = [
-        (true, top, left, right, widths.top, colors.top),
-        (true, bottom, left, right, widths.bottom, colors.bottom),
-        (false, left, top, bottom, widths.left, colors.left),
-        (false, right, top, bottom, widths.right, colors.right),
-    ];
-    for (horizontal, line, start, end, width, color) in sides {
-        out.push(BorderEdge {
-            horizontal,
-            line,
-            start,
-            end,
-            width,
+fn resolved_segments(tree: &[Node], boxes: &[LayoutBox]) -> Vec<(BorderSegment, WidgetId)> {
+    let mut segments = Vec::new();
+    for slot in grid_line_roots(tree, root_slot(tree)) {
+        let node = &tree[slot.index()];
+        let style = node.style();
+        let layout_style = node.layout_style();
+        let color = grid_lines::effective_color(style.grid_line_color, style.opacity);
+        if layout_style.grid_line_width == 0 || color.a == 0 {
+            continue;
+        }
+        let cells: Vec<&LayoutBox> = ordered_children(tree, &node.children)
+            .filter(|&child| tree[child.index()].state.visible)
+            .map(|child| &boxes[child.index()])
+            .collect();
+        for segment in grid_lines::resolve(
+            &boxes[slot.index()],
+            &layout_style,
+            &cells,
+            layout_style.grid_line_width,
             color,
-        });
+        ) {
+            segments.push((segment, node.id));
+        }
     }
+    segments
 }
 
 pub(super) fn collect_hit(
@@ -765,13 +692,13 @@ pub(super) fn common_prefix(left: &[Slot], right: &[Slot]) -> usize {
         .count()
 }
 
-pub(super) fn ancestor_collapsed(tree: &[Node], slot: Slot) -> bool {
+pub(super) fn ancestor_grid_lines(tree: &[Node], slot: Slot) -> bool {
     let mut ancestor = tree[slot.index()].parent;
-    let mut collapsed = false;
+    let mut grid_lines = false;
     while let Some(current) = ancestor {
         let node = &tree[current.index()];
-        collapsed = collapsed || node.border_mode == BorderMode::Collapsed;
+        grid_lines = grid_lines || node.border_mode == BorderMode::GridLines;
         ancestor = node.parent;
     }
-    collapsed
+    grid_lines
 }

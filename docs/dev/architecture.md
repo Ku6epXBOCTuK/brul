@@ -173,6 +173,12 @@ The radius is at most half the shorter side. Color is RGBA8.
 One SDF formula describes rounding, fill, and border. A sampler checks it at the
 pixel center. The CPU frame uses the same `Rect::sample`.
 
+A `display: grid` container draws its outer frame with `border` and its inner
+lines with `grid-line-width` and `grid-line-color`. The container owns both;
+cells do not declare borders. Inner lines sit on shared track boundaries, draw
+once at any alpha, and a horizontal line owns each corner. Spans and gaps are
+not supported with grid lines.
+
 An image is a `Texture`. PNG is decoded to RGBA8. Tint is stored next to the
 pixels and multiplies RGBA at sample time. A theme change does not re-encode the
 image. Only PNG is decoded. Other formats come later.

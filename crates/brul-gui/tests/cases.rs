@@ -4,12 +4,12 @@ mod anchor;
 mod border_only;
 #[path = "cases/canvas.rs"]
 mod canvas;
-#[path = "cases/collapsed_borders.rs"]
-mod collapsed_borders;
 #[path = "cases/focus.rs"]
 mod focus;
 #[path = "cases/gradient.rs"]
 mod gradient;
+#[path = "cases/grid_lines.rs"]
+mod grid_lines;
 #[path = "cases/incremental.rs"]
 mod incremental;
 #[path = "cases/rect.rs"]

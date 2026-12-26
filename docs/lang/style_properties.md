@@ -35,6 +35,8 @@
 | `border-top-width` | `Px` | `0` | `Forbidden` | `Layout(BorderWidthSide(Top))` | `false` |
 | `border-right-width` | `Px` | `0` | `Forbidden` | `Layout(BorderWidthSide(Right))` | `false` |
 | `border-bottom-width` | `Px` | `0` | `Forbidden` | `Layout(BorderWidthSide(Bottom))` | `false` |
+| `grid-line-width` | `Px` | `0` | `Forbidden` | `Layout(GridLineWidth)` | `false` |
+| `grid-line-color` | `Color` | `none` | `Visual` | `Style(GridLineColor)` | `true` |
 | `border-radius` | `Px` | `0` | `Forbidden` | `Style(BorderRadius)` | `false` |
 | `font-size` | `Px` | `14` | `Forbidden` | `Text(Size)` | `false` |
 | `font-family` | `String` | `window` | `Forbidden` | `Text(Family)` | `false` |

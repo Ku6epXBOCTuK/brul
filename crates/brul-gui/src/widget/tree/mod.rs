@@ -11,11 +11,11 @@ use std::rc::Rc;
 use self::frame::HitScratch;
 use self::mechanism::StateChange;
 
-mod borders;
 mod caret;
 mod edit;
 mod focus;
 mod frame;
+mod grid_lines;
 mod input;
 mod mechanism;
 mod pass;
@@ -543,16 +543,6 @@ impl WidgetTree {
                 );
                 self.mark_visual(id);
             }
-        }
-    }
-
-    fn collapsed_ancestors(&self, mut slot: Slot, out: &mut Vec<WidgetId>) {
-        while let Some(parent) = self.nodes[slot.index()].parent {
-            let node = &self.nodes[parent.index()];
-            if node.border_mode == BorderMode::Collapsed {
-                out.push(node.id);
-            }
-            slot = parent;
         }
     }
 

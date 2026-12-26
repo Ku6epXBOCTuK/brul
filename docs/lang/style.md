@@ -89,6 +89,24 @@ forbidden in `.class:state`. Colors are visual. You can change `border-color`
 and `border-*-color` by state. To recolor only the top border use
 `border-top-color`.
 
+`grid-line-width` and `grid-line-color` set inner lines of a `display: grid`
+container. They are separate from `border`, so the outer frame and inner lines
+can have different widths and colors. `grid-line-width` is geometry and is
+forbidden in `.class:state`; `grid-line-color` is visual and can change by
+state. Lines sit on shared track boundaries and draw once at any alpha. A
+horizontal line owns each corner. Cells inside a grid with lines do not set
+their own border. Spans and gaps are not supported together with grid lines.
+
+```css
+.grid-table {
+  display: grid;
+  grid-template-columns: 80px 120px;
+  border: 2px theme.border-main;
+  grid-line-width: 1px;
+  grid-line-color: theme.border-muted;
+}
+```
+
 `box-shadow` is a shorthand of x offset, y offset, blur, and color:
 `box-shadow: 0px 10px 15px #3b82f640`. Offsets and blur are px. Offsets can be
 negative. Color is `Color` or `theme.*`. The shadow draws under the node
@@ -542,7 +560,22 @@ theme dark {
 }
 ```
 
-### 8. Rejected examples
+### 8. Grid lines
+
+```css
+.grid-table {
+  display: grid;
+  grid-template-columns: 80px 120px;
+  border: 2px theme.border-main;
+  grid-line-width: 1px;
+  grid-line-color: theme.border-muted;
+}
+.grid-table:hover {
+  grid-line-color: #60a5fa;
+}
+```
+
+### 9. Rejected examples
 
 Each invalid block must fail with the message fragment after `Error:`.
 

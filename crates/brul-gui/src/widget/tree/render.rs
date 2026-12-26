@@ -20,6 +20,22 @@ impl Pass<'_> {
             layout_style.height = Dimension::Px(self.viewport.height);
         }
         layout::validate(&layout_style)?;
+        if node.border_mode == BorderMode::GridLines {
+            let dense = layout_style.display == layout::Display::Grid
+                && layout_style.gap == 0
+                && layout_style.row_gap == 0
+                && layout_style.column_gap == 0
+                && layout_style.grid_template_areas.rows.is_empty()
+                && node.children.iter().all(|&child| {
+                    let child_style = self.tree[child.index()].layout_style();
+                    child_style.grid_column == layout::GridLine::default()
+                        && child_style.grid_row == layout::GridLine::default()
+                        && child_style.grid_area.is_empty()
+                });
+            if !dense {
+                return Err(WidgetError::InvalidGridLines);
+            }
+        }
         let key = slot.index() as u32;
 
         let mut keys = Vec::new();

@@ -185,6 +185,8 @@ pub enum WidgetError {
     NoLayout,
     #[error("invalid DPI scale")]
     InvalidScale,
+    #[error("grid lines require a dense display: grid container")]
+    InvalidGridLines,
     #[error("layout: {0}")]
     Layout(#[from] LayoutError),
     #[error("text: {0}")]

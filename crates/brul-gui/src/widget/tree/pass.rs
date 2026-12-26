@@ -260,7 +260,6 @@ impl WidgetTree {
             let Some(&slot) = self.index.get(&id) else {
                 continue;
             };
-            self.collapsed_ancestors(slot, &mut stack);
             for child in &self.nodes[slot.index()].children {
                 stack.push(self.nodes[child.index()].id);
             }

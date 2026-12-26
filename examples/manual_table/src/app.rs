@@ -718,12 +718,12 @@ impl TableApp {
                 .map(|slot| (slot, *row, *column, InputSnapshot::from_editor(editor)))
         });
         for slot in 0..SLOTS {
-            let y = (first + slot) as i32 * ROW_HEIGHT as i32 - scroll;
-            if let Some(element) = context.element_for(slot_id(slot)) {
-                element.set_offset(0, y);
-            }
+            let y = (first + slot) as i32 * ROW_HEIGHT as i32 - scroll - 1;
             let row = self.model.row_at_view(first + slot);
             for column in Column::ALL {
+                if let Some(element) = context.element_for(cell_id(slot, column.index())) {
+                    element.set_offset(GRID_COLUMN_X[column.index()], y);
+                }
                 let active = editing.as_ref().filter(|(edit_slot, edit_row, col, _)| {
                     *edit_slot == slot && Some(*edit_row) == row && *col == column
                 });

@@ -266,6 +266,14 @@ fields! {
         None,
         &[patch("anchor_flip", 24)],
     ),
+    LAYOUT_GRID_LINE_WIDTH: field(
+        StyleOwner::Layout,
+        "grid_line_width",
+        FieldType::U32,
+        FieldDefault::Zero,
+        None,
+        &[patch("grid_line_width", 25)],
+    ),
     WIDGET_BACKGROUND: field(
         StyleOwner::Widget,
         "background",
@@ -363,6 +371,14 @@ fields! {
         FieldDefault::Default,
         None,
         &[patch("cursor", 16)],
+    ),
+    WIDGET_GRID_LINE_COLOR: field(
+        StyleOwner::Widget,
+        "grid_line_color",
+        FieldType::Color,
+        FieldDefault::Default,
+        Some(TweenKind::Color),
+        &[patch("grid_line_color", 17)],
     ),
     TEXT_FAMILY: field(
         StyleOwner::Text,
@@ -476,6 +492,14 @@ fields! {
         None,
         &[patch("shadow", 8)],
     ),
+    TRANSITION_GRID_LINE_COLOR: field(
+        StyleOwner::Transition,
+        "grid_line_color",
+        FieldType::Duration,
+        FieldDefault::None,
+        None,
+        &[patch("grid_line_color", 9)],
+    ),
 }
 
 pub fn fields(owner: StyleOwner) -> impl Iterator<Item = &'static FieldSpec> {
@@ -523,6 +547,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn grid_line_width_is_geometry_and_grid_line_color_is_visual() {
+        use crate::{LayoutField, StatePolicy, StyleField, Target, Type};
+
+        let width = PROPERTIES
+            .iter()
+            .find(|spec| spec.name == "grid-line-width")
+            .expect("grid-line-width");
+        let color = PROPERTIES
+            .iter()
+            .find(|spec| spec.name == "grid-line-color")
+            .expect("grid-line-color");
+        assert_eq!(width.ty, Type::Px);
+        assert_eq!(width.in_state, StatePolicy::Forbidden);
+        assert_eq!(width.target, Target::Layout(LayoutField::GridLineWidth));
+        assert_eq!(color.ty, Type::Color);
+        assert_eq!(color.in_state, StatePolicy::Visual);
+        assert_eq!(color.target, Target::Style(StyleField::GridLineColor));
+        assert!(color.animatable);
     }
 
     #[test]

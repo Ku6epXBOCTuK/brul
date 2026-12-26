@@ -432,3 +432,42 @@ What changed:
 - The hover action now alternates two cells to produce a real state change in
   incremental mode; its 287 us `reactive` stage is `manual_table::project`
   application work, owned by BRUL-922.
+
+## 2026-12-26, container-owned grid lines (BRUL-930, BRUL-931)
+
+Measured on the same machine, toolchain, viewport and command as the BRUL-918
+and BRUL-920 sections:
+`cargo bench -p manual_table --bench frame -- --warm-up-time 0.5 --measurement-time 1 --sample-size 10`.
+The table now uses one outer border and container-owned inner grid lines on a
+`display: grid` container. Every cell is a flat `Widget` child instead of a
+nested bordered row of cells. Values are median in us.
+
+| Scenario | input | reactive | advance | layout | snapshot | gpu_buffers | submit |
+| -------- | ----: | -------: | ------: | -----: | -------: | ----------: | -----: |
+| stable   |   0.0 |      0.0 |     0.4 |    0.0 |     73.0 |       354.9 |   62.9 |
+| hover    |   1.8 |     86.2 |     0.3 |    0.0 |     85.5 |       407.6 |   79.5 |
+| scroll   |   1.7 |     98.2 |     0.3 |    0.0 |     72.3 |       354.4 |   68.0 |
+
+Forced GPU groups, median in us (`/incremental` uses
+`FramePolicy::Incremental`):
+
+| Scenario               | snapshot | gpu_buffers | submit | gpu_complete |
+| ---------------------- | -------: | ----------: | -----: | -----------: |
+| stable/gpu             |     82.8 |       362.5 |   69.7 |        732.5 |
+| stable/gpu/incremental |      0.1 |         0.0 |    0.0 |          2.3 |
+| hover/gpu              |     93.0 |       381.3 |   95.0 |       1363.2 |
+| hover/gpu/incremental  |     42.7 |        48.5 |  101.2 |        766.1 |
+| scroll/gpu             |     76.3 |       360.4 |   68.5 |        835.5 |
+| scroll/gpu/incremental |     65.4 |       296.4 |   72.4 |        855.9 |
+
+What changed:
+
+- Forced `gpu_buffers` at 100 000 rows rose from 143 to 363 us on stable. The
+  flat cell widgets add text instances that a forced frame rebuilds in full.
+- Incremental `gpu_buffers` on hover dropped from 160 to 49 us. A hover patch
+  changes the grid line color on the container and the background on one cell,
+  so the dirty item set is small.
+- `snapshot` on a forced frame dropped from 119 to 83 us. There are no per-cell
+  border strips to resolve; grid lines are emitted directly from the container
+  tracks.
+- `layout` stays at 0 us on hover and scroll. `submit` stays near 63-101 us.

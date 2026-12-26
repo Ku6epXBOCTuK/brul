@@ -129,7 +129,7 @@ pub enum ZOrder {
 pub enum BorderMode {
     #[default]
     Inset,
-    Collapsed,
+    GridLines,
 }
 
 pub struct Widget {

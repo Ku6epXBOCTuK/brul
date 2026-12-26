@@ -1,7 +1,6 @@
 use brul_gui::{
-    BorderColors, BorderMode, BorderWidths, Color, Dimension, Dirty, Frame, LayoutStyle, Paint,
-    Scene, Size, StyleSet, StyleState, TextEngine, Widget, WidgetId, WidgetStyle, WidgetStylePatch,
-    WidgetTree,
+    BorderMode, Color, Dimension, Dirty, Frame, LayoutStyle, Paint, Scene, Size, StyleSet,
+    StyleState, TextEngine, Widget, WidgetId, WidgetStyle, WidgetStylePatch, WidgetTree,
 };
 
 const SIZE: Size = Size {
@@ -178,7 +177,7 @@ fn replace_all_children_reuses_nodes_for_paint_changes() {
 }
 
 #[test]
-fn collapsed_borders_follow_visual_scroll_without_relayout() {
+fn grid_lines_follow_visual_scroll_without_relayout() {
     let color = Color::rgba(84, 105, 140, 180);
     let cell = |id: u32, width: u32| {
         Widget::text("x")
@@ -186,31 +185,29 @@ fn collapsed_borders_follow_visual_scroll_without_relayout() {
             .with_layout(LayoutStyle {
                 width: Dimension::Px(width),
                 height: Dimension::Px(20),
-                border_width: BorderWidths::all(1),
                 ..LayoutStyle::default()
             })
-            .with_styles(StyleSet::new(WidgetStyle {
-                border: BorderColors::all(color),
-                ..WidgetStyle::default()
-            }))
     };
-    let mut rows = Vec::new();
+    let mut cells = Vec::new();
     for row in 0..4 {
-        rows.push(Widget::row(vec![
-            cell(row * 2 + 1, 7),
-            cell(row * 2 + 2, 3),
-        ]));
+        cells.push(cell(row * 2 + 1, 7));
+        cells.push(cell(row * 2 + 2, 3));
     }
-    let list = Widget::column(rows)
+    let list = Widget::row(cells)
         .with_id(LIST)
-        .with_border_mode(BorderMode::Collapsed)
+        .with_border_mode(BorderMode::GridLines)
         .with_layout(LayoutStyle {
             width: Dimension::Px(10),
             height: Dimension::Px(60),
+            display: brul_gui::Display::Grid,
+            grid_template_columns: vec![brul_gui::TrackSize::Px(7.0), brul_gui::TrackSize::Px(3.0)],
+            grid_template_rows: vec![brul_gui::TrackSize::Px(20.0); 4],
+            grid_line_width: 1,
             ..LayoutStyle::default()
         })
         .with_styles(StyleSet::new(WidgetStyle {
             scroll: true,
+            grid_line_color: color,
             ..WidgetStyle::default()
         }));
     let mut tree = WidgetTree::new(list);

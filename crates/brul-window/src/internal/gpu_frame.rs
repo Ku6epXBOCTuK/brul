@@ -380,37 +380,40 @@ mod tests {
     }
 
     #[test]
-    fn hover_on_collapsed_cell_updates_border_segment_instances() {
-        let base = Color::rgb(84, 105, 140);
+    fn hover_on_grid_container_updates_line_segment_instances() {
+        let frame = Color::rgb(84, 105, 140);
+        let base = Color::rgb(120, 160, 200);
         let hover = Color::rgb(255, 200, 50);
         let cell = |id: u32| {
             Widget::text("x")
                 .with_id(WidgetId::new(id))
-                .with_layout(LayoutStyle {
-                    border_width: BorderWidths::all(1),
-                    ..fixed(20, 20)
-                })
-                .with_styles(
-                    StyleSet::new(WidgetStyle {
-                        border: BorderColors::all(base),
-                        ..WidgetStyle::default()
-                    })
-                    .with(
-                        StyleState::Hovered,
-                        WidgetStylePatch {
-                            border_left: Some(hover),
-                            border_top: Some(hover),
-                            border_right: Some(hover),
-                            border_bottom: Some(hover),
-                            ..WidgetStylePatch::default()
-                        },
-                    ),
-                )
+                .with_layout(fixed(20, 20))
         };
         let root = Widget::row(vec![cell(1), cell(2)])
             .with_id(WidgetId::new(99))
-            .with_border_mode(BorderMode::Collapsed)
-            .with_layout(fixed(40, 20));
+            .with_border_mode(BorderMode::GridLines)
+            .with_layout(LayoutStyle {
+                display: brul_gui::Display::Grid,
+                grid_template_columns: vec![brul_gui::TrackSize::Px(20.0); 2],
+                grid_template_rows: vec![brul_gui::TrackSize::Px(20.0)],
+                grid_line_width: 1,
+                border_width: BorderWidths::all(1),
+                ..fixed(40, 20)
+            })
+            .with_styles(
+                StyleSet::new(WidgetStyle {
+                    border: BorderColors::all(frame),
+                    grid_line_color: base,
+                    ..WidgetStyle::default()
+                })
+                .with(
+                    StyleState::Hovered,
+                    WidgetStylePatch {
+                        grid_line_color: Some(hover),
+                        ..WidgetStylePatch::default()
+                    },
+                ),
+            );
         let mut tree = WidgetTree::new(root);
         let mut engine = TextEngine::new();
         tree.layout(
@@ -426,7 +429,7 @@ mod tests {
         let (mut cache, _) = rebuilt(&initial, &mut engine, 1.0);
         tree.take_dirty();
 
-        assert!(tree.set_hovered(WidgetId::new(1), true));
+        assert!(tree.set_hovered(WidgetId::new(99), true));
         tree.reshape_text(&mut engine);
         let scene = tree.snapshot().expect("snapshot").clone();
         let dirty = tree.take_dirty();
