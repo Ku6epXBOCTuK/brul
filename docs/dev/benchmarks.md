@@ -550,3 +550,52 @@ What changed:
 - `order: Vec<usize>` and `view_pos` remove the `view_index` hash map and the
   `index` rebuild on sort. Sorting uses `sort_by`, not `sort_unstable_by`:
   string comparisons dominate, and the stable sort needs fewer of them.
+
+## 2026-12-26, tree topology and hot/cold split (BRUL-900, BRUL-901)
+
+Measured on the same machine and toolchain with
+`cargo bench -p brul --bench tree_topology -- --sample-size 10`. The bench
+installs a counting `GlobalAlloc`. Each synthetic tree has 60, 500 or 2000
+nodes: a root column, row containers, and text leaves. The build row counts
+allocations of `WidgetTree::new` only; the input `Widget` description is built
+before the measured call.
+
+| HotNode | ColdNode | Widget | WidgetTree |
+| ------: | -------: | -----: | ---------: |
+|      32 |     2928 |   1512 |       2056 |
+
+`ColdNode` holds `Option<Box<Transition>>`, so an inactive transition costs 8
+bytes instead of two inline `WidgetStyle` values. Every child traversal reads
+`HotNode` only: 32 bytes per step instead of a full `Node` with inline styles,
+layout, content and transition.
+
+Median and p95 over 200 samples with 10 warm-up passes:
+
+| Operation      | Nodes |  Median |     p95 | Allocs/op |
+| -------------- | ----: | ------: | ------: | --------: |
+| build          |    60 |  211 us |  284 us |        35 |
+| layout         |    60 |   38 us |   89 us |         0 |
+| hit            |    60 |  0.4 us |  0.5 us |         1 |
+| snapshot-hover |    60 |   14 us |   18 us |       1.1 |
+| build          |   500 | 1318 us | 2593 us |        51 |
+| layout         |   500 |  257 us |  610 us |         0 |
+| hit            |   500 |  0.6 us |  1.2 us |         1 |
+| snapshot-hover |   500 |  253 us |  681 us |       1.2 |
+| build          |  2000 | 4424 us | 7058 us |        61 |
+| layout         |  2000 | 1817 us | 3078 us |         0 |
+| hit            |  2000 |  0.8 us |  0.8 us |         1 |
+| snapshot-hover |  2000 |  952 us | 1967 us |       1.3 |
+
+What changed:
+
+- `Arena` owns `Vec<HotNode>`, `Vec<ColdNode>`, `links: Vec<Slot>` with
+  free-range reuse, the id index and the free-slot stack. Children live in
+  contiguous ranges; no container owns a `Vec<Slot>`.
+- Build allocations rise from 35 to 61 when the tree grows from 60 to 2000
+  nodes. That is flat vector and hash table growth, not one allocation per
+  container. Layout allocates zero times at every size.
+- `Pass`, `resolve_anchors`, `dirty_subtree`, scene patch and reconciliation
+  reuse one `Scratch` struct. The public `Widget` description and
+  `NodeShape.children: &[u32]` contract are unchanged.
+
+Run noise on this machine is above 20% for time; allocation counts are exact.

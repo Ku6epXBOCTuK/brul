@@ -9,12 +9,12 @@ impl WidgetTree {
     }
 
     pub fn path_to_id(&self, id: WidgetId) -> Vec<WidgetId> {
-        let Some(slot) = self.index.get(&id).copied() else {
+        let Some(slot) = self.arena.slot(id) else {
             return Vec::new();
         };
         self.path_to(slot)
             .into_iter()
-            .map(|slot| self.nodes[slot.index()].id)
+            .map(|slot| self.arena.hot(slot).id)
             .collect()
     }
 
@@ -23,7 +23,7 @@ impl WidgetTree {
         if slot == target {
             return true;
         }
-        for &child in &self.nodes[slot.index()].children {
+        for &child in self.arena.layout_children(slot) {
             if self.collect_path(child, target, path) {
                 return true;
             }
@@ -34,12 +34,11 @@ impl WidgetTree {
 
     pub(super) fn focusable_slots(&self) -> Vec<Slot> {
         let mut slots: Vec<Slot> = self
-            .index
-            .values()
-            .copied()
-            .filter(|slot| {
-                let node = &self.nodes[slot.index()];
-                node.focusable && node.state.visible && !node.state.disabled
+            .arena
+            .live_slots()
+            .filter(|&slot| {
+                let hot = self.arena.hot(slot);
+                hot.focusable && hot.state.visible && !hot.state.disabled
             })
             .collect();
         if let Some(scope) = self.modal_scope_slot() {
@@ -58,11 +57,11 @@ impl WidgetTree {
             let Some(previous) = self.modal_focus.take() else {
                 return;
             };
-            let Some(slot) = self.index.get(&previous).copied() else {
+            let Some(slot) = self.arena.slot(previous) else {
                 return;
             };
-            let node = &self.nodes[slot.index()];
-            let restore = node.focusable && node.state.visible && !node.state.disabled;
+            let hot = self.arena.hot(slot);
+            let restore = hot.focusable && hot.state.visible && !hot.state.disabled;
             let target = restore.then_some(slot);
             self.set_focused_slot(target);
             return;
@@ -93,21 +92,15 @@ impl WidgetTree {
     }
 
     fn topmost_modal(&self, slot: Slot) -> Option<Slot> {
-        let node = &self.nodes[slot.index()];
-        if node.z_order == ZOrder::Backdrop || !node.state.visible {
+        let hot = self.arena.hot(slot);
+        if hot.z_order == ZOrder::Backdrop || !hot.state.visible {
             return None;
         }
         let mut found = None;
-        for z_order in [ZOrder::Flow, ZOrder::Overlay] {
-            for &child in node
-                .children
-                .iter()
-                .filter(|child| self.nodes[child.index()].z_order == z_order)
-            {
-                found = self.topmost_modal(child).or(found);
-            }
+        for child in self.arena.scene_children(slot) {
+            found = self.topmost_modal(child).or(found);
         }
-        if found.is_none() && node.z_order == ZOrder::Overlay && node.modal {
+        if found.is_none() && hot.z_order == ZOrder::Overlay && self.arena.cold(slot).modal {
             Some(slot)
         } else {
             found
@@ -118,10 +111,10 @@ impl WidgetTree {
         if scope == slot {
             return true;
         }
-        self.nodes[scope.index()]
-            .children
+        self.arena
+            .layout_children(scope)
             .iter()
-            .any(|child| self.within_scope_slot(*child, slot))
+            .any(|&child| self.within_scope_slot(child, slot))
     }
 
     fn scope_focusable(&self, scope: Slot) -> Vec<Slot> {
@@ -131,15 +124,15 @@ impl WidgetTree {
     }
 
     fn collect_focusable(&self, slot: Slot, slots: &mut Vec<Slot>) {
-        let node = &self.nodes[slot.index()];
-        if !node.state.visible {
+        let hot = self.arena.hot(slot);
+        if !hot.state.visible {
             return;
         }
-        if node.focusable && !node.state.disabled {
+        if hot.focusable && !hot.state.disabled {
             slots.push(slot);
         }
-        for child in &node.children {
-            self.collect_focusable(*child, slots);
+        for &child in self.arena.layout_children(slot) {
+            self.collect_focusable(child, slots);
         }
     }
 
@@ -148,13 +141,13 @@ impl WidgetTree {
             return;
         }
         if let Some(previous) = self.focused_slot() {
-            let id = self.nodes[previous.index()].id;
+            let id = self.arena.hot(previous).id;
             self.set_state(id, StateChange::Animated, |state| state.focused = false);
         }
         if let Some(next) = slot {
-            let id = self.nodes[next.index()].id;
+            let id = self.arena.hot(next).id;
             self.set_state(id, StateChange::Animated, |state| state.focused = true);
         }
-        self.focused = slot.map(|slot| self.nodes[slot.index()].id);
+        self.focused = slot.map(|slot| self.arena.hot(slot).id);
     }
 }

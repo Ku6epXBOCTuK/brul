@@ -4,29 +4,30 @@ use crate::text::TextEngine;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct Pass<'a> {
-    pub(super) tree: &'a [Node],
+    pub(super) arena: &'a Arena,
     pub(super) layouter: &'a mut Layouter<Slot>,
+    pub(super) keys: &'a mut Vec<u32>,
     pub(super) stale: &'a HashSet<Slot>,
     pub(super) viewport: Size,
 }
 
 impl Pass<'_> {
     pub(super) fn build(&mut self, slot: Slot) -> Result<u32, WidgetError> {
-        let node = &self.tree[slot.index()];
-        let mut layout_style = node.layout_style();
-        if node.z_order != ZOrder::Flow {
+        let cold = self.arena.cold(slot);
+        let mut layout_style = self.arena.layout_style(slot);
+        if self.arena.hot(slot).z_order != ZOrder::Flow {
             layout_style.width = Dimension::Px(self.viewport.width);
             layout_style.height = Dimension::Px(self.viewport.height);
         }
         layout::validate(&layout_style)?;
-        if node.border_mode == BorderMode::GridLines {
+        if cold.border_mode == BorderMode::GridLines {
             let dense = layout_style.display == layout::Display::Grid
                 && layout_style.gap == 0
                 && layout_style.row_gap == 0
                 && layout_style.column_gap == 0
                 && layout_style.grid_template_areas.rows.is_empty()
-                && node.children.iter().all(|&child| {
-                    let child_style = self.tree[child.index()].layout_style();
+                && self.arena.layout_children(slot).iter().all(|&child| {
+                    let child_style = self.arena.layout_style(child);
                     child_style.grid_column == layout::GridLine::default()
                         && child_style.grid_row == layout::GridLine::default()
                         && child_style.grid_area.is_empty()
@@ -37,19 +38,19 @@ impl Pass<'_> {
         }
         let key = slot.index() as u32;
 
-        let mut keys = Vec::new();
-        let (direction, transparent) = match &node.data {
+        let start = self.keys.len();
+        let (direction, transparent) = match &cold.data {
             Content::View => {
-                keys.reserve(node.children.len());
-                for &child in &node.children {
-                    keys.push(self.build(child)?);
+                for &child in self.arena.layout_children(slot) {
+                    let child_key = self.build(child)?;
+                    self.keys.push(child_key);
                 }
                 (layout_style.flex_direction, false)
             }
             Content::Structure => {
-                keys.reserve(node.children.len());
-                for &child in &node.children {
-                    keys.push(self.build(child)?);
+                for &child in self.arena.layout_children(slot) {
+                    let child_key = self.build(child)?;
+                    self.keys.push(child_key);
                 }
                 (Direction::Row, true)
             }
@@ -64,18 +65,19 @@ impl Pass<'_> {
             NodeShape {
                 style: &layout_style,
                 direction,
-                offset: if node.z_order != ZOrder::Flow {
+                offset: if self.arena.hot(slot).z_order != ZOrder::Flow {
                     Some(Offset { x: 0, y: 0 })
                 } else {
-                    node.offset
+                    cold.offset
                 },
                 content: slot,
-                children: &keys,
+                children: &self.keys[start..],
                 transparent,
-                out_of_flow: node.z_order != ZOrder::Flow,
-                constrained: node.style().clip || node.style().scroll,
+                out_of_flow: self.arena.hot(slot).z_order != ZOrder::Flow,
+                constrained: self.arena.style(slot).clip || self.arena.style(slot).scroll,
             },
         );
+        self.keys.truncate(start);
         if self.stale.contains(&slot) {
             self.layouter.touch(key);
         }
@@ -84,13 +86,15 @@ impl Pass<'_> {
 }
 
 pub(super) fn measure_text(
-    node: &Node,
+    arena: &Arena,
+    slot: Slot,
     engine: &mut TextEngine,
     texts: &mut HashMap<WidgetId, TextVariants>,
     width: Option<u32>,
     scale: f32,
 ) -> Result<Size, WidgetError> {
-    let (content, styles, width) = match &node.data {
+    let cold = arena.cold(slot);
+    let (content, styles, width) = match &cold.data {
         Content::Text { content, styles } => (content.as_str(), styles, width),
         Content::Image(image) => {
             return Ok(Size {
@@ -102,7 +106,7 @@ pub(super) fn measure_text(
     };
 
     let mut styles = styles.clone();
-    if let Some(class) = &node.class {
+    if let Some(class) = &cold.class {
         styles.apply_layers(&class.text);
     }
     let max_width = width.map(|width| width as f32 / scale);
@@ -116,24 +120,23 @@ pub(super) fn measure_text(
         variants = variants.with(state, engine.layout(content, &style, max_width, scale)?);
     }
     let size = variants.base.size;
-    texts.insert(node.id, variants);
+    texts.insert(arena.hot(slot).id, variants);
     Ok(Size {
         width: size.width,
         height: size.height,
     })
 }
 
-pub(super) fn max_scroll_offset(nodes: &[Node], slot: Slot, boxes: &[LayoutBox]) -> Option<i32> {
-    let node = &nodes[slot.index()];
-    let state = node.scroll.as_ref()?;
+pub(super) fn max_scroll_offset(arena: &Arena, slot: Slot, boxes: &[LayoutBox]) -> Option<i32> {
+    let cold = arena.cold(slot);
+    let state = cold.scroll.as_ref()?;
     let viewport = &boxes[slot.index()];
     let content_bottom = if let Some(extent) = state.extent {
         i64::from(viewport.y) + i64::from(extent)
     } else {
-        node.children
-            .iter()
-            .filter(|&&child| nodes[child.index()].z_order == ZOrder::Flow)
-            .map(|&child| {
+        arena
+            .flow_children(slot)
+            .map(|child| {
                 let placed = &boxes[child.index()];
                 i64::from(placed.y) + i64::from(placed.height)
             })
@@ -144,45 +147,55 @@ pub(super) fn max_scroll_offset(nodes: &[Node], slot: Slot, boxes: &[LayoutBox])
     i32::try_from(overflow.max(0)).ok()
 }
 
-pub(super) fn scroll_shift(nodes: &[Node], slot: Slot, previous: i32, now: i32) -> (i32, i32) {
+pub(super) fn scroll_shift(arena: &Arena, slot: Slot, previous: i32, now: i32) -> (i32, i32) {
     let delta = now - previous;
-    match nodes[slot.index()].layout_style().flex_direction {
+    match arena.layout_style(slot).flex_direction {
         Direction::Column => (0, -delta),
         Direction::Row => (-delta, 0),
     }
 }
 
-pub(super) fn apply_scroll(nodes: &[Node], slot: Slot, boxes: &mut [LayoutBox]) {
-    if let Some(state) = &nodes[slot.index()].scroll
-        && state.offset != 0
+pub(super) fn apply_scroll(
+    arena: &Arena,
+    slot: Slot,
+    boxes: &mut [LayoutBox],
+    shifted: &mut Vec<Slot>,
+) {
+    let state = arena.cold(slot).scroll.as_ref();
+    if let Some(offset) = state
+        .filter(|state| state.offset != 0)
+        .map(|state| state.offset)
     {
-        let (dx, dy) = scroll_shift(nodes, slot, 0, state.offset);
-        shift_flow_subtree(nodes, slot, boxes, dx, dy);
+        let (dx, dy) = scroll_shift(arena, slot, 0, offset);
+        shift_flow_subtree(arena, slot, boxes, dx, dy, shifted);
     }
-    for &child in &nodes[slot.index()].children {
-        apply_scroll(nodes, child, boxes);
+    for &child in arena.layout_children(slot) {
+        apply_scroll(arena, child, boxes, shifted);
     }
 }
 
 pub(super) fn shift_scroll_subtree(
-    nodes: &[Node],
+    arena: &Arena,
     slot: Slot,
     boxes: &mut [LayoutBox],
     delta: (i32, i32),
-) -> Vec<Slot> {
-    shift_flow_subtree(nodes, slot, boxes, delta.0, delta.1)
+    out: &mut Vec<Slot>,
+) {
+    shift_flow_subtree(arena, slot, boxes, delta.0, delta.1, out);
 }
 
 pub(super) fn set_offset_visual(
-    nodes: &[Node],
+    arena: &Arena,
     slot: Slot,
     offset: Offset,
     boxes: &mut [LayoutBox],
-) -> Vec<Slot> {
-    let Some(parent) = nodes[slot.index()].parent else {
-        return Vec::new();
+    out: &mut Vec<Slot>,
+) {
+    let Some(parent) = arena.parent(slot) else {
+        out.clear();
+        return;
     };
-    let style = nodes[parent.index()].layout_style();
+    let style = arena.layout_style(parent);
     let parent_box = &boxes[parent.index()];
     let origin = (
         clamp_i32(
@@ -199,12 +212,12 @@ pub(super) fn set_offset_visual(
     let mut shift = (0, 0);
     let mut ancestor = Some(parent);
     while let Some(current) = ancestor {
-        if let Some(state) = &nodes[current.index()].scroll {
-            let (dx, dy) = scroll_shift(nodes, current, 0, state.offset);
+        if let Some(state) = arena.cold(current).scroll.as_ref() {
+            let (dx, dy) = scroll_shift(arena, current, 0, state.offset);
             shift.0 += dx;
             shift.1 += dy;
         }
-        ancestor = nodes[current.index()].parent;
+        ancestor = arena.parent(current);
     }
     let target = (
         clamp_i32(i64::from(origin.0) + i64::from(offset.x) + i64::from(shift.0)),
@@ -212,7 +225,7 @@ pub(super) fn set_offset_visual(
     );
     let current = &boxes[slot.index()];
     let delta = (target.0 - current.x, target.1 - current.y);
-    shift_subtree(nodes, slot, boxes, delta.0, delta.1)
+    shift_subtree(arena, slot, boxes, delta.0, delta.1, out);
 }
 
 fn clamp_i32(value: i64) -> i32 {
@@ -220,50 +233,47 @@ fn clamp_i32(value: i64) -> i32 {
 }
 
 fn shift_subtree(
-    nodes: &[Node],
+    arena: &Arena,
     slot: Slot,
     boxes: &mut [LayoutBox],
     dx: i32,
     dy: i32,
-) -> Vec<Slot> {
-    let mut shifted = Vec::new();
-    collect_shifted_subtree(nodes, slot, &mut shifted);
-    for &at in &shifted {
+    out: &mut Vec<Slot>,
+) {
+    out.clear();
+    collect_shifted_subtree(arena, slot, out);
+    for &at in out.iter() {
         boxes[at.index()].x += dx;
         boxes[at.index()].y += dy;
     }
-    shifted
 }
 
-fn collect_shifted_subtree(nodes: &[Node], slot: Slot, out: &mut Vec<Slot>) {
+fn collect_shifted_subtree(arena: &Arena, slot: Slot, out: &mut Vec<Slot>) {
     out.push(slot);
-    for &child in &nodes[slot.index()].children {
-        collect_shifted_subtree(nodes, child, out);
+    for &child in arena.layout_children(slot) {
+        collect_shifted_subtree(arena, child, out);
     }
 }
 
 fn shift_flow_subtree(
-    nodes: &[Node],
+    arena: &Arena,
     slot: Slot,
     boxes: &mut [LayoutBox],
     dx: i32,
     dy: i32,
-) -> Vec<Slot> {
-    let mut shifted = Vec::new();
-    collect_shifted_flow_subtree(nodes, slot, &mut shifted);
-    for &at in &shifted {
+    out: &mut Vec<Slot>,
+) {
+    out.clear();
+    collect_shifted_flow_subtree(arena, slot, out);
+    for &at in out.iter() {
         boxes[at.index()].x += dx;
         boxes[at.index()].y += dy;
     }
-    shifted
 }
 
-fn collect_shifted_flow_subtree(nodes: &[Node], slot: Slot, out: &mut Vec<Slot>) {
-    for &child in &nodes[slot.index()].children {
-        if nodes[child.index()].z_order != ZOrder::Flow {
-            continue;
-        }
+fn collect_shifted_flow_subtree(arena: &Arena, slot: Slot, out: &mut Vec<Slot>) {
+    for child in arena.flow_children(slot) {
         out.push(child);
-        collect_shifted_flow_subtree(nodes, child, out);
+        collect_shifted_flow_subtree(arena, child, out);
     }
 }

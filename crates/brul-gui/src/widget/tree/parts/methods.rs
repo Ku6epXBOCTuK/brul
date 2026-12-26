@@ -1,5 +1,6 @@
 use super::mechanism::StateChange;
 use super::*;
+
 fn same_class_table(
     a: Option<fn() -> &'static [Class]>,
     b: Option<fn() -> &'static [Class]>,
@@ -18,10 +19,9 @@ impl WidgetTree {
 
     pub fn with_theme(root: Widget, theme: ThemeIndex) -> Self {
         let mut tree = Self {
-            nodes: Vec::new(),
-            index: HashMap::new(),
-            free: Vec::new(),
-            root: Slot(0),
+            arena: Arena::new(),
+            scratch: Scratch::default(),
+            root: Slot::new(0),
             root_scroll: false,
             geometry: None,
             scene: None,
@@ -33,7 +33,6 @@ impl WidgetTree {
             pointer: None,
             hover_dirty: false,
             pressed: Vec::new(),
-            hit_scratch: HitScratch::default(),
             focused: None,
             modal_focus: None,
             modifiers: KeyModifiers::default(),
@@ -59,17 +58,17 @@ impl WidgetTree {
 
     #[cfg(debug_assertions)]
     pub fn debug_path(&self, id: WidgetId) -> String {
-        let Some(slot) = self.index.get(&id).copied() else {
+        let Some(slot) = self.arena.slot(id) else {
             return format!("Widget({})", id.get());
         };
         let path = self.path_to(slot);
-        let source = self.nodes[slot.index()].source.unwrap_or("unknown.brul");
+        let source = self.arena.cold(slot).source.unwrap_or("unknown.brul");
         let segments = path
             .iter()
             .enumerate()
             .map(|(index, &current)| {
-                let node = &self.nodes[current.index()];
-                let name = node.name.unwrap_or_else(|| match node.data.kind() {
+                let cold = self.arena.cold(current);
+                let name = cold.name.unwrap_or_else(|| match cold.data.kind() {
                     WidgetKind::View => "View",
                     WidgetKind::Structure => "Structure",
                     WidgetKind::Text => "Text",
@@ -80,8 +79,8 @@ impl WidgetTree {
                 let ordinal = if index == 0 {
                     1
                 } else {
-                    self.nodes[path[index - 1].index()]
-                        .children
+                    self.arena
+                        .layout_children(path[index - 1])
                         .iter()
                         .position(|&child| child == current)
                         .map_or(1, |position| position + 1)
@@ -138,13 +137,21 @@ impl WidgetTree {
         let source = source.or(inherited);
         #[cfg(not(debug_assertions))]
         let source = inherited;
-        let mut slots = Vec::with_capacity(children.len());
+        let start = self.scratch.insert_keys.len();
         for child in children {
-            slots.push(self.insert_with_source(child, source, None));
+            let slot = self.insert_with_source(child, source, None);
+            self.scratch.insert_keys.push(slot);
         }
         let class = static_class(self.theme, class_table, class_theme_count, &class_indices);
-        let node = Node {
+        let hot = HotNode {
             id,
+            parent,
+            children: ChildRange::empty(),
+            z_order,
+            state,
+            focusable,
+        };
+        let cold = ColdNode {
             data,
             layout,
             styles,
@@ -154,12 +161,9 @@ impl WidgetTree {
             class_name: None,
             class_resolver: None,
             class,
-            state,
             offset,
             anchor,
             drag_region,
-            focusable,
-            z_order,
             modal,
             effect,
             #[cfg(debug_assertions)]
@@ -167,56 +171,42 @@ impl WidgetTree {
             #[cfg(debug_assertions)]
             source,
             scroll: None,
-            parent,
             border_mode,
-            children: slots,
             transition: None,
         };
-        let slot = match self.free.pop() {
-            Some(slot) => {
-                self.nodes[slot.index()] = node;
-                slot
-            }
-            None => {
-                self.nodes.push(node);
-                Slot((self.nodes.len() - 1) as u32)
-            }
-        };
-        let count = self.nodes[slot.index()].children.len();
-        for index in 0..count {
-            let child = self.nodes[slot.index()].children[index];
-            self.nodes[child.index()].parent = Some(slot);
-        }
-        self.index.insert(id, slot);
+        let slots = &self.scratch.insert_keys[start..];
+        let slot = self.arena.insert(hot, cold, slots, parent);
+        self.scratch.insert_keys.truncate(start);
         self.sync_scroll(slot);
         self.stale.insert(slot);
         slot
     }
 
     fn remove(&mut self, slot: Slot) {
-        let id = self.nodes[slot.index()].id;
-        self.ime_caret_areas.remove(&id);
-        if self.focused == Some(id) {
-            self.focused = None;
+        self.scratch.remove_stack.clear();
+        self.scratch.remove_stack.push(slot);
+        while let Some(current) = self.scratch.remove_stack.pop() {
+            let id = self.arena.hot(current).id;
+            self.ime_caret_areas.remove(&id);
+            if self.focused == Some(id) {
+                self.focused = None;
+            }
+            if self.modal_focus == Some(id) {
+                self.modal_focus = None;
+            }
+            self.set_transition(current, None);
+            self.arena
+                .detach_children_extend(current, &mut self.scratch.remove_stack);
+            self.arena.release(current);
         }
-        if self.modal_focus == Some(id) {
-            self.modal_focus = None;
-        }
-        let children = std::mem::take(&mut self.nodes[slot.index()].children);
-        for child in children {
-            self.remove(child);
-        }
-        self.set_transition(slot, None);
-        self.index.remove(&self.nodes[slot.index()].id);
-        self.free.push(slot);
     }
 
     pub(super) fn focused_slot(&self) -> Option<Slot> {
-        self.focused.and_then(|id| self.index.get(&id).copied())
+        self.focused.and_then(|id| self.arena.slot(id))
     }
 
     pub fn platform_view(&self, id: WidgetId) -> Option<PlatformViewId> {
-        match &self.node(id)?.data {
+        match &self.cold_node(id)?.data {
             Content::PlatformView(spec) => Some(spec.id),
             _ => None,
         }
@@ -224,14 +214,18 @@ impl WidgetTree {
 
     pub fn focused_platform_view(&self) -> Option<PlatformViewId> {
         let slot = self.focused_slot()?;
-        match &self.nodes[slot.index()].data {
+        match &self.arena.cold(slot).data {
             Content::PlatformView(spec) => Some(spec.id),
             _ => None,
         }
     }
 
-    pub(super) fn node(&self, id: WidgetId) -> Option<&Node> {
-        self.index.get(&id).map(|slot| &self.nodes[slot.index()])
+    pub(super) fn node(&self, id: WidgetId) -> Option<&HotNode> {
+        self.arena.slot(id).map(|slot| self.arena.hot(slot))
+    }
+
+    pub(super) fn cold_node(&self, id: WidgetId) -> Option<&ColdNode> {
+        self.arena.slot(id).map(|slot| self.arena.cold(slot))
     }
 
     pub fn set_root_scroll(&mut self, scroll: bool) {
@@ -240,11 +234,9 @@ impl WidgetTree {
     }
 
     pub fn replace_root(&mut self, root: Widget) {
-        self.nodes.clear();
-        self.index.clear();
+        self.arena.clear();
         self.painters.clear();
         self.ime_caret_areas.clear();
-        self.free.clear();
         self.stale.clear();
         self.transitioning.clear();
         self.geometry = None;
@@ -260,35 +252,31 @@ impl WidgetTree {
         count: usize,
         children: Vec<Widget>,
     ) -> bool {
-        let Some(slot) = self.index.get(&parent).copied() else {
+        let Some(slot) = self.arena.slot(parent) else {
             return false;
         };
-        if !self.nodes[slot.index()].data.is_group() {
+        if !matches!(
+            self.arena.cold(slot).data,
+            Content::View | Content::Structure
+        ) {
             return false;
         }
-        let current = &self.nodes[slot.index()].children;
+        let current = self.arena.layout_children(slot);
         if start > current.len() || count > current.len() - start {
             return false;
         }
-        let kept: Vec<WidgetId> = current
-            .iter()
-            .enumerate()
-            .filter(|(at, _)| *at < start || *at >= start + count)
-            .map(|(_, &child)| self.nodes[child.index()].id)
-            .collect();
-        let mut desired = Vec::with_capacity(kept.len() + children.len());
-        let mut kept = kept.into_iter();
-        for _ in 0..start {
-            if let Some(id) = kept.next() {
-                desired.push(ChildSpec::Keep(id));
-            }
+        let mut desired = Vec::with_capacity(current.len() - count + children.len());
+        for &child in &current[..start] {
+            desired.push(ChildSpec::Keep(self.arena.hot(child).id));
         }
         desired.extend(
             children
                 .into_iter()
                 .map(|child| ChildSpec::New(Box::new(child))),
         );
-        desired.extend(kept.map(ChildSpec::Keep));
+        for &child in &current[start + count..] {
+            desired.push(ChildSpec::Keep(self.arena.hot(child).id));
+        }
         self.set_children_by_id(parent, desired)
     }
 
@@ -303,170 +291,202 @@ impl WidgetTree {
     }
 
     pub fn set_children_by_id(&mut self, parent: WidgetId, desired: Vec<ChildSpec>) -> bool {
-        let Some(slot) = self.index.get(&parent).copied() else {
+        self.scratch.by_id.clear();
+        self.scratch.reconcile_slots.clear();
+        self.scratch.reconcile_next.clear();
+        self.scratch.reconcile_paint.clear();
+        let Some(slot) = self.arena.slot(parent) else {
             return false;
         };
-        if !self.nodes[slot.index()].data.is_group() {
+        self.reconcile_children(slot, desired)
+    }
+
+    fn reconcile_children(&mut self, slot: Slot, desired: Vec<ChildSpec>) -> bool {
+        if !matches!(
+            self.arena.cold(slot).data,
+            Content::View | Content::Structure
+        ) {
             return false;
         }
-        let old = self.nodes[slot.index()].children.clone();
-        let order: Vec<WidgetId> = old
-            .iter()
-            .map(|&child| self.nodes[child.index()].id)
-            .collect();
-        let mut old_by_id: HashMap<WidgetId, Slot> = old
-            .into_iter()
-            .map(|child| (self.nodes[child.index()].id, child))
-            .collect();
+        let old_start = self.scratch.reconcile_slots.len();
+        self.scratch
+            .reconcile_slots
+            .extend_from_slice(self.arena.layout_children(slot));
+        for &child in &self.scratch.reconcile_slots[old_start..] {
+            self.scratch.by_id.insert(self.arena.hot(child).id, child);
+        }
         if desired
             .iter()
-            .any(|spec| matches!(spec, ChildSpec::Keep(id) if !old_by_id.contains_key(id)))
+            .any(|spec| matches!(spec, ChildSpec::Keep(id) if !self.scratch.by_id.contains_key(id)))
         {
             return false;
         }
-        let mut paint = Vec::new();
-        let mut layout = order
-            != desired
+        let mut layout = self.scratch.reconcile_slots[old_start..].len() != desired.len();
+        if !layout {
+            layout = self.scratch.reconcile_slots[old_start..]
                 .iter()
-                .map(|spec| match spec {
-                    ChildSpec::Keep(id) => *id,
-                    ChildSpec::New(widget) => widget.id(),
-                })
-                .collect::<Vec<_>>();
-        let mut next = Vec::with_capacity(desired.len());
+                .zip(&desired)
+                .any(|(&child, spec)| {
+                    let id = match spec {
+                        ChildSpec::Keep(id) => *id,
+                        ChildSpec::New(widget) => widget.id(),
+                    };
+                    self.arena.hot(child).id != id
+                });
+        }
+        let next_start = self.scratch.reconcile_next.len();
         for spec in desired {
             match spec {
                 ChildSpec::Keep(id) => {
-                    next.push(old_by_id.remove(&id).expect("checked above"));
+                    let child = self.scratch.by_id.remove(&id).expect("checked above");
+                    self.scratch.reconcile_next.push(child);
                 }
                 ChildSpec::New(widget) => {
                     let widget = *widget;
                     let id = widget.id();
-                    if let Some(existing) = old_by_id.remove(&id) {
-                        layout |= self.reconcile_node(existing, widget, &mut paint);
-                        next.push(existing);
+                    if let Some(existing) = self.scratch.by_id.remove(&id) {
+                        layout |= self.reconcile_node(existing, widget);
+                        self.scratch.reconcile_next.push(existing);
                     } else {
-                        next.push(self.insert_with_source(widget, None, Some(slot)));
+                        let child = self.insert_with_source(widget, None, Some(slot));
+                        self.scratch.reconcile_next.push(child);
                         layout = true;
                     }
                 }
             }
         }
-        layout |= !old_by_id.is_empty();
-        for (_, removed) in old_by_id {
-            self.remove(removed);
-        }
-        for &child in &next {
-            self.nodes[child.index()].parent = Some(slot);
-        }
-        self.nodes[slot.index()].children = next;
+        layout |= self.collect_unused(old_start, self.scratch.reconcile_slots.len());
+        let next = &self.scratch.reconcile_next[next_start..];
+        self.arena.set_children(slot, next);
+        self.scratch.reconcile_next.truncate(next_start);
+        self.scratch.reconcile_slots.truncate(old_start);
         if layout {
             self.invalidate_layout();
         } else {
-            for id in paint {
+            for at in 0..self.scratch.reconcile_paint.len() {
+                let id = self.scratch.reconcile_paint[at];
                 self.mark_dirty(id);
             }
         }
         true
     }
 
-    fn reconcile_node(&mut self, slot: Slot, widget: Widget, paint: &mut Vec<WidgetId>) -> bool {
-        let id = widget.id();
-        let node = &self.nodes[slot.index()];
-        let mut layout = node.layout != widget.layout
-            || node.border_mode != widget.border_mode
-            || node.offset != widget.offset
-            || node.anchor != widget.anchor
-            || node.focusable != widget.focusable
-            || node.modal != widget.modal;
-        let class = static_class(
-            self.theme,
-            widget.class_table,
-            widget.class_theme_count,
-            &widget.class_indices,
-        );
-        let data_changed = !node.data.same(&widget.data);
+    fn reconcile_node(&mut self, slot: Slot, widget: Widget) -> bool {
+        let Widget {
+            data,
+            children,
+            layout,
+            border_mode,
+            styles,
+            class_table,
+            class_theme_count,
+            class_indices,
+            state,
+            offset,
+            anchor,
+            drag_region,
+            focusable,
+            z_order,
+            modal,
+            effect,
+            #[cfg(debug_assertions)]
+            name,
+            #[cfg(debug_assertions)]
+            source,
+            id: _,
+        } = widget;
+        let cold = self.arena.cold(slot);
+        let mut layout_changed = cold.layout != layout
+            || cold.border_mode != border_mode
+            || cold.offset != offset
+            || cold.anchor != anchor
+            || self.arena.hot(slot).focusable != focusable
+            || cold.modal != modal;
+        let class = static_class(self.theme, class_table, class_theme_count, &class_indices);
+        let data_changed = !cold.data.same(&data);
         let shaped_changed = data_changed
-            || node.styles != widget.styles
-            || !same_class_table(node.class_table, widget.class_table)
-            || node.class_theme_count != widget.class_theme_count
-            || node.class_indices != widget.class_indices
-            || node.class != class;
+            || cold.styles != styles
+            || !same_class_table(cold.class_table, class_table)
+            || cold.class_theme_count != class_theme_count
+            || cold.class_indices != class_indices
+            || cold.class != class;
         let changed = shaped_changed
-            || node.state != widget.state
-            || node.drag_region != widget.drag_region
-            || node.z_order != widget.z_order
-            || node.effect != widget.effect;
-        if matches!(widget.data, Content::Text { .. }) && shaped_changed {
-            layout = true;
+            || self.arena.hot(slot).state != state
+            || cold.drag_region != drag_region
+            || self.arena.hot(slot).z_order != z_order
+            || cold.effect != effect;
+        if matches!(data, Content::Text { .. }) && shaped_changed {
+            layout_changed = true;
         }
         if changed {
-            paint.push(id);
+            self.scratch.reconcile_paint.push(self.arena.hot(slot).id);
         }
-        self.update_visual(slot, StateChange::Animated, |node| {
-            node.data = widget.data;
-            node.layout = widget.layout;
-            node.border_mode = widget.border_mode;
-            node.styles = widget.styles;
-            node.class_table = widget.class_table;
-            node.class_theme_count = widget.class_theme_count;
-            node.class_indices = widget.class_indices;
-            node.class = class;
-            node.state = widget.state;
-            node.offset = widget.offset;
-            node.anchor = widget.anchor;
-            node.drag_region = widget.drag_region;
-            node.focusable = widget.focusable;
-            node.z_order = widget.z_order;
-            node.modal = widget.modal;
-            node.effect = widget.effect;
+        self.update_visual(slot, StateChange::Animated, |hot, cold| {
+            hot.state = state;
+            hot.z_order = z_order;
+            hot.focusable = focusable;
+            cold.data = data;
+            cold.layout = layout;
+            cold.border_mode = border_mode;
+            cold.styles = styles;
+            cold.class_table = class_table;
+            cold.class_theme_count = class_theme_count;
+            cold.class_indices = class_indices;
+            cold.class = class;
+            cold.offset = offset;
+            cold.anchor = anchor;
+            cold.drag_region = drag_region;
+            cold.modal = modal;
+            cold.effect = effect;
             #[cfg(debug_assertions)]
             {
-                node.name = widget.name;
-                node.source = widget.source;
+                cold.name = name;
+                cold.source = source;
             }
         });
         if changed {
             self.sync_scroll(slot);
         }
-        let old = std::mem::take(&mut self.nodes[slot.index()].children);
-        let order: Vec<WidgetId> = old
-            .iter()
-            .map(|&child| self.nodes[child.index()].id)
-            .collect();
-        let mut old_by_id: HashMap<WidgetId, Slot> = old
-            .into_iter()
-            .map(|child| (self.nodes[child.index()].id, child))
-            .collect();
-        layout |= order != widget.children.iter().map(Widget::id).collect::<Vec<_>>();
-        let mut next = Vec::with_capacity(widget.children.len());
-        for child in widget.children {
+        let children_start = self.scratch.reconcile_slots.len();
+        self.scratch
+            .reconcile_slots
+            .extend_from_slice(self.arena.layout_children(slot));
+        for &child in &self.scratch.reconcile_slots[children_start..] {
+            self.scratch.by_id.insert(self.arena.hot(child).id, child);
+        }
+        layout_changed |= self.scratch.reconcile_slots[children_start..].len() != children.len();
+        if !layout_changed {
+            layout_changed = self.scratch.reconcile_slots[children_start..]
+                .iter()
+                .zip(&children)
+                .any(|(&child, expected)| self.arena.hot(child).id != expected.id());
+        }
+        let next_start = self.scratch.reconcile_next.len();
+        for child in children {
             let child_id = child.id();
-            if let Some(existing) = old_by_id.remove(&child_id) {
-                layout |= self.reconcile_node(existing, child, paint);
-                next.push(existing);
+            if let Some(existing) = self.scratch.by_id.remove(&child_id) {
+                layout_changed |= self.reconcile_node(existing, child);
+                self.scratch.reconcile_next.push(existing);
             } else {
-                next.push(self.insert_with_source(child, None, Some(slot)));
-                layout = true;
+                let inserted = self.insert_with_source(child, None, Some(slot));
+                self.scratch.reconcile_next.push(inserted);
+                layout_changed = true;
             }
         }
-        layout |= !old_by_id.is_empty();
-        for (_, removed) in old_by_id {
-            self.remove(removed);
-        }
-        for &child in &next {
-            self.nodes[child.index()].parent = Some(slot);
-        }
-        self.nodes[slot.index()].children = next;
-        layout
+        layout_changed |= self.collect_unused(children_start, self.scratch.reconcile_slots.len());
+        let next = &self.scratch.reconcile_next[next_start..];
+        self.arena.set_children(slot, next);
+        self.scratch.reconcile_next.truncate(next_start);
+        self.scratch.reconcile_slots.truncate(children_start);
+        layout_changed
     }
 
     pub fn contains(&self, id: WidgetId) -> bool {
-        self.index.contains_key(&id)
+        self.arena.contains(id)
     }
 
     pub fn set_painter(&mut self, id: WidgetId, painter: Rc<dyn CanvasPainter>) -> u64 {
-        if !self.index.contains_key(&id) {
+        if !self.arena.contains(id) {
             return 0;
         }
         let token = self.next_painter_token;
@@ -489,6 +509,23 @@ impl WidgetTree {
             return;
         }
         self.remove_painter(id);
+    }
+
+    fn collect_unused(&mut self, start: usize, end: usize) -> bool {
+        self.scratch.reconcile_removed.clear();
+        for at in start..end {
+            let child = self.scratch.reconcile_slots[at];
+            let id = self.arena.hot(child).id;
+            if self.scratch.by_id.remove(&id).is_some() {
+                self.scratch.reconcile_removed.push(child);
+            }
+        }
+        let removed = !self.scratch.reconcile_removed.is_empty();
+        for at in 0..self.scratch.reconcile_removed.len() {
+            let child = self.scratch.reconcile_removed[at];
+            self.remove(child);
+        }
+        removed
     }
 
     fn invalidate(&mut self) {

@@ -1,12 +1,13 @@
-use super::frame::{HitScratch, collect_hit};
+use super::arena::HitScratch;
+use super::frame::collect_hit;
 use super::*;
 
 impl WidgetTree {
     pub fn hit(&self, x: i32, y: i32) -> Result<Option<WidgetId>, WidgetError> {
         let geometry = self.geometry.as_ref().ok_or(WidgetError::NoLayout)?;
         let mut scratch = HitScratch::default();
-        collect_hit(&self.nodes, self.root, &geometry.boxes, &mut scratch, x, y);
-        Ok(scratch.path.last().map(|slot| self.nodes[slot.index()].id))
+        collect_hit(&self.arena, self.root, &geometry.boxes, &mut scratch, x, y);
+        Ok(scratch.path.last().map(|&slot| self.arena.hot(slot).id))
     }
 
     pub fn focused(&self) -> Option<WidgetId> {
@@ -30,7 +31,6 @@ impl WidgetTree {
     }
 
     pub fn raw_key(&mut self, key: impl Into<KeyPress>) -> Vec<DispatchEvent> {
-        let key = key.into();
-        vec![self.key_event(&key)]
+        vec![self.key_event(&key.into())]
     }
 }

@@ -5,9 +5,8 @@ use crate::layout;
 impl WidgetTree {
     fn text_origin(&self, slot: Slot, text_height: u32) -> Option<(i32, i32, i32)> {
         let geometry = self.geometry.as_ref()?;
-        let node = &self.nodes[slot.index()];
         let placed = geometry.boxes.get(slot.index())?;
-        let style = node.layout_style();
+        let style = self.arena.layout_style(slot);
         let content_height = placed.height.saturating_sub(layout::inset_y(&style));
         let content_x = placed
             .x
@@ -15,9 +14,10 @@ impl WidgetTree {
         let content_y = placed
             .y
             .saturating_add(style.border_width.top.saturating_add(style.padding.top) as i32);
-        let offset = node
-            .styles
-            .resolve(node.state)
+        let offset = self
+            .arena
+            .styles(slot)
+            .resolve(self.arena.hot(slot).state)
             .vertical_align
             .offset(content_height, text_height) as i32;
         Some((content_x, content_y, offset))
@@ -29,7 +29,7 @@ impl WidgetTree {
     }
 
     pub fn set_ime_caret_area(&mut self, id: WidgetId, area: Option<CaretArea>) -> bool {
-        if !self.index.contains_key(&id) {
+        if !self.arena.contains(id) {
             return false;
         }
         match area {
@@ -43,7 +43,7 @@ impl WidgetTree {
     }
 
     pub fn caret_area_at(&self, id: WidgetId, byte: usize) -> Option<CaretArea> {
-        let slot = self.index.get(&id).copied()?;
+        let slot = self.arena.slot(id)?;
         let cached = self.texts.get(&id)?;
         let (content_x, content_y, offset) = self.text_origin(slot, cached.base.size.height)?;
         let position = cached.base.caret(byte);
@@ -58,7 +58,7 @@ impl WidgetTree {
     }
 
     pub fn caret_at_pixel(&self, id: WidgetId, x: i32, y: i32) -> Option<usize> {
-        let slot = self.index.get(&id).copied()?;
+        let slot = self.arena.slot(id)?;
         let cached = self.texts.get(&id)?;
         let (content_x, content_y, offset) = self.text_origin(slot, cached.base.size.height)?;
         let local_x = x.saturating_sub(content_x);

@@ -1,3 +1,4 @@
+use super::arena::HitScratch;
 use super::grid_lines;
 use super::*;
 use crate::canvas::CanvasPainter;
@@ -7,36 +8,22 @@ use crate::widget::snapshot::{ClipNode, LineSliceMeta};
 use crate::{Border, BorderSegment, ClipRange, Scene, SceneItem};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Default)]
-pub(super) struct HitScratch {
-    pub clips: Vec<ClipRect>,
-    pub path: Vec<Slot>,
-    pub active: Vec<WidgetId>,
+#[derive(Clone, Copy)]
+pub(super) struct SceneSources<'a> {
+    pub(super) texts: &'a HashMap<WidgetId, TextVariants>,
+    pub(super) painters: &'a HashMap<WidgetId, Rc<dyn CanvasPainter>>,
 }
 
-impl HitScratch {
-    pub fn clear(&mut self) {
-        self.clips.clear();
-        self.path.clear();
-    }
-}
-
-fn ordered_children<'a>(tree: &'a [Node], children: &'a [Slot]) -> impl Iterator<Item = Slot> + 'a {
-    [ZOrder::Backdrop, ZOrder::Flow, ZOrder::Overlay]
-        .into_iter()
-        .flat_map(move |z_order| {
-            children
-                .iter()
-                .copied()
-                .filter(move |&child| tree[child.index()].z_order == z_order)
-        })
+pub(super) struct PatchScratch<'a> {
+    pub(super) buckets: &'a mut Vec<Vec<SceneItem>>,
+    pub(super) slots: &'a mut HashSet<Slot>,
+    pub(super) topmost: &'a mut Vec<Slot>,
 }
 
 struct BuildCtx<'a> {
-    tree: &'a [Node],
+    arena: &'a Arena,
     boxes: &'a [LayoutBox],
-    texts: &'a HashMap<WidgetId, TextVariants>,
-    painters: &'a HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    sources: SceneSources<'a>,
     scene: &'a mut Scene,
     slots: Vec<Slot>,
     child_clips: Vec<ClipRange>,
@@ -44,11 +31,11 @@ struct BuildCtx<'a> {
 }
 
 pub(super) fn build_scene(
-    tree: &[Node],
+    arena: &Arena,
     root: Slot,
     geometry: &Geometry,
-    texts: &HashMap<WidgetId, TextVariants>,
-    painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    sources: SceneSources<'_>,
+    buckets: &mut Vec<Vec<SceneItem>>,
 ) -> Scene {
     let root_box = &geometry.boxes[root.index()];
     let mut scene = Scene {
@@ -64,10 +51,9 @@ pub(super) fn build_scene(
         line_slices: HashMap::new(),
     };
     let mut ctx = BuildCtx {
-        tree,
+        arena,
         boxes: &geometry.boxes,
-        texts,
-        painters,
+        sources,
         scene: &mut scene,
         slots: Vec::new(),
         child_clips: Vec::new(),
@@ -75,7 +61,7 @@ pub(super) fn build_scene(
     };
     build_widget(&mut ctx, root, ClipRange::default(), None, false);
     let regular = ctx.regular;
-    assemble_lines(&mut ctx, root, regular);
+    assemble_lines(&mut ctx, root, regular, buckets);
     scene
 }
 
@@ -119,29 +105,29 @@ fn build_widget(
     parent_clip: Option<usize>,
     hide_border: bool,
 ) {
-    let node = &ctx.tree[slot.index()];
-    if !node.state.visible {
+    let cold = ctx.arena.cold(slot);
+    if !ctx.arena.hot(slot).state.visible {
         return;
     }
-    if matches!(node.data, Content::Structure) {
-        for child in ordered_children(ctx.tree, &node.children) {
+    if matches!(cold.data, Content::Structure) {
+        for child in ctx.arena.scene_children(slot) {
             build_widget(ctx, child, clip, parent_clip, hide_border);
         }
         return;
     }
 
     let layout_box = &ctx.boxes[slot.index()];
-    let style = node.style();
-    let child_hide_border = hide_border || node.border_mode == BorderMode::GridLines;
-    let canvas = canvas_clip(node, layout_box)
-        .map(|rect| push_clip_node(ctx, node.id, parent_clip, rect, true));
+    let style = ctx.arena.style(slot);
+    let child_hide_border = hide_border || cold.border_mode == BorderMode::GridLines;
+    let canvas = canvas_clip(ctx.arena, slot, layout_box)
+        .map(|rect| push_clip_node(ctx, ctx.arena.hot(slot).id, parent_clip, rect, true));
     let at = ctx.scene.items.len();
-    ctx.scene.index.insert(node.id, at);
+    ctx.scene.index.insert(ctx.arena.hot(slot).id, at);
     ctx.scene.items.push(scene_item(
-        node,
+        ctx.arena,
+        slot,
         layout_box,
-        ctx.texts,
-        ctx.painters,
+        ctx.sources,
         (clip, canvas),
         hide_border,
         None,
@@ -154,7 +140,7 @@ fn build_widget(
             layout_box.height,
             style.border_radius,
         );
-        let range = push_clip_node(ctx, node.id, parent_clip, rect, false);
+        let range = push_clip_node(ctx, ctx.arena.hot(slot).id, parent_clip, rect, false);
         (range, Some(ctx.scene.clip_nodes.len() - 1))
     } else {
         (clip, parent_clip)
@@ -162,13 +148,14 @@ fn build_widget(
     ctx.slots.push(slot);
     ctx.child_clips.push(child_clip);
     ctx.regular += 1;
-    for child in ordered_children(ctx.tree, &node.children) {
+    for child in ctx.arena.scene_children(slot) {
         build_widget(ctx, child, child_clip, child_parent, child_hide_border);
     }
 }
 
-fn canvas_clip(node: &Node, layout_box: &LayoutBox) -> Option<ClipRect> {
-    let layout_style = node.layout_style();
+fn canvas_clip(arena: &Arena, slot: Slot, layout_box: &LayoutBox) -> Option<ClipRect> {
+    let cold = arena.cold(slot);
+    let layout_style = arena.layout_style(slot);
     let x = layout_box.x.saturating_add(
         layout_style
             .border_width
@@ -187,22 +174,24 @@ fn canvas_clip(node: &Node, layout_box: &LayoutBox) -> Option<ClipRect> {
     let height = layout_box
         .height
         .saturating_sub(layout::inset_y(&layout_style));
-    (matches!(node.data, Content::Canvas(_)) && width > 0 && height > 0)
+    (matches!(cold.data, Content::Canvas(_)) && width > 0 && height > 0)
         .then(|| ClipRect::new(x, y, width, height, 0))
 }
 
 fn scene_item(
-    node: &Node,
+    arena: &Arena,
+    slot: Slot,
     layout_box: &LayoutBox,
-    texts: &HashMap<WidgetId, TextVariants>,
-    painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    sources: SceneSources<'_>,
     clips: (ClipRange, Option<ClipRange>),
     hide_border: bool,
     segment: Option<BorderSegment>,
 ) -> SceneItem {
     let (clip, canvas_clip) = clips;
-    let layout_style = node.layout_style();
-    let style = node.style();
+    let hot = arena.hot(slot);
+    let cold = arena.cold(slot);
+    let layout_style = arena.layout_style(slot);
+    let style = arena.style(slot);
     let content_x = layout_box.x.saturating_add(
         layout_style
             .border_width
@@ -221,18 +210,19 @@ fn scene_item(
     let content_height = layout_box
         .height
         .saturating_sub(layout::inset_y(&layout_style));
-    let content = match &node.data {
+    let content = match &cold.data {
         Content::View | Content::Structure => SnapshotContent::View,
         Content::Text { .. } => SnapshotContent::Text {
-            layout: texts
-                .get(&node.id)
-                .map(|variants| variants.resolve(node.state)),
+            layout: sources
+                .texts
+                .get(&hot.id)
+                .map(|variants| variants.resolve(hot.state)),
         },
         Content::Image(image) => SnapshotContent::Image {
             image: image.clone(),
         },
         Content::Canvas(_) => SnapshotContent::Canvas {
-            painter: painters.get(&node.id).cloned(),
+            painter: sources.painters.get(&hot.id).cloned(),
         },
         Content::PlatformView(spec) => SnapshotContent::PlatformView { spec: spec.clone() },
     };
@@ -253,8 +243,8 @@ fn scene_item(
         },
     );
     SceneItem {
-        id: node.id,
-        owner: node.id,
+        id: hot.id,
+        owner: hot.id,
         x: bounds.0,
         y: bounds.1,
         width: bounds.2,
@@ -268,10 +258,10 @@ fn scene_item(
         content_y,
         content_width,
         content_height,
-        state: node.state,
+        state: hot.state,
         style,
         content,
-        effect: node.effect.clone(),
+        effect: cold.effect.clone(),
         clip,
         canvas_clip,
         segment,
@@ -279,25 +269,25 @@ fn scene_item(
 }
 
 fn line_slices(ctx: &BuildCtx<'_>, root: Slot) -> HashMap<WidgetId, LineSliceMeta> {
-    let tree = ctx.tree;
+    let arena = ctx.arena;
     let regular = ctx.regular;
     let position: HashMap<WidgetId, usize> = ctx
         .slots
         .iter()
         .enumerate()
-        .map(|(at, &slot)| (tree[slot.index()].id, at))
+        .map(|(at, &slot)| (arena.hot(slot).id, at))
         .collect();
     let mut slices = HashMap::new();
-    'roots: for slot in grid_line_roots(tree, root) {
+    'roots: for slot in grid_line_roots(arena, root) {
         let mut ancestor = Some(slot);
         let owner_node = loop {
             let Some(current) = ancestor else {
                 continue 'roots;
             };
-            if let Some(&at) = position.get(&tree[current.index()].id) {
+            if let Some(&at) = position.get(&arena.hot(current).id) {
                 break at;
             }
-            ancestor = tree[current.index()].parent;
+            ancestor = arena.parent(current);
         };
         let after = ctx
             .slots
@@ -305,14 +295,14 @@ fn line_slices(ctx: &BuildCtx<'_>, root: Slot) -> HashMap<WidgetId, LineSliceMet
             .enumerate()
             .skip(owner_node + 1)
             .filter(|&(_, &candidate)| {
-                tree[candidate.index()].z_order == ZOrder::Flow
-                    && is_descendant(tree, slot, candidate)
+                arena.hot(candidate).z_order == ZOrder::Flow
+                    && is_descendant(arena, slot, candidate)
             })
             .map(|(at, _)| at)
             .max()
             .unwrap_or(owner_node);
         slices.insert(
-            tree[slot.index()].id,
+            arena.hot(slot).id,
             LineSliceMeta {
                 after: after.max(owner_node).min(regular),
                 clip: ctx.child_clips[owner_node],
@@ -345,7 +335,7 @@ fn segment_item(segment: BorderSegment, owner: WidgetId, slice: LineSliceMeta) -
     }
 }
 
-fn rebuild_items(scene: &mut Scene, mut buckets: Vec<Vec<SceneItem>>) {
+fn rebuild_items(scene: &mut Scene, buckets: &mut [Vec<SceneItem>]) {
     let regular: Vec<SceneItem> = scene
         .items
         .iter()
@@ -366,12 +356,17 @@ fn rebuild_items(scene: &mut Scene, mut buckets: Vec<Vec<SceneItem>>) {
     scene.index = index;
 }
 
-fn assemble_lines(ctx: &mut BuildCtx<'_>, root: Slot, regular: usize) {
+fn assemble_lines(
+    ctx: &mut BuildCtx<'_>,
+    root: Slot,
+    regular: usize,
+    buckets: &mut Vec<Vec<SceneItem>>,
+) {
     let slices = line_slices(ctx, root);
     let scene = &mut ctx.scene;
     scene.line_slices = slices.clone();
-    let mut buckets: Vec<Vec<SceneItem>> = vec![Vec::new(); regular + 1];
-    for (segment, owner) in resolved_segments(ctx.tree, ctx.boxes) {
+    prepare_buckets(buckets, regular);
+    for (segment, owner) in resolved_segments(ctx.arena, ctx.boxes) {
         if let Some(&slice) = slices.get(&owner) {
             buckets[slice.after.min(regular)].push(segment_item(segment, owner, slice));
         }
@@ -379,70 +374,81 @@ fn assemble_lines(ctx: &mut BuildCtx<'_>, root: Slot, regular: usize) {
     rebuild_items(scene, buckets);
 }
 
+fn prepare_buckets(buckets: &mut Vec<Vec<SceneItem>>, regular: usize) {
+    buckets.resize_with(regular + 1, Vec::new);
+    for bucket in buckets.iter_mut() {
+        bucket.clear();
+    }
+}
+
 pub(super) fn patch_geometry(
     scene: &mut Scene,
-    tree: &[Node],
-    slot_index: &HashMap<WidgetId, Slot>,
+    arena: &Arena,
     boxes: &[LayoutBox],
-    texts: &HashMap<WidgetId, TextVariants>,
-    painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    sources: SceneSources<'_>,
     changed: &HashSet<WidgetId>,
+    scratch: PatchScratch<'_>,
 ) -> bool {
-    let slots = topmost_slots(tree, slot_index, changed);
-    for &slot in &slots {
-        if !patch_geometry_subtree(scene, tree, boxes, texts, painters, slot) {
+    let PatchScratch {
+        buckets,
+        slots,
+        topmost,
+    } = scratch;
+    topmost_slots(arena, changed, slots, topmost);
+    for &slot in topmost.iter() {
+        if !patch_geometry_subtree(scene, arena, boxes, sources, slot) {
             return false;
         }
     }
     compile_clips(scene);
-    refresh_lines(scene, tree, boxes);
+    refresh_lines(scene, arena, boxes, buckets);
     true
 }
 
 fn patch_geometry_subtree(
     scene: &mut Scene,
-    tree: &[Node],
+    arena: &Arena,
     boxes: &[LayoutBox],
-    texts: &HashMap<WidgetId, TextVariants>,
-    painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    sources: SceneSources<'_>,
     slot: Slot,
 ) -> bool {
-    let node = &tree[slot.index()];
-    if !node.state.visible {
+    let cold = arena.cold(slot);
+    if !arena.hot(slot).state.visible {
         return true;
     }
-    let style = node.style();
-    if !matches!(node.data, Content::Structure) {
-        let Some(&at) = scene.index.get(&node.id) else {
+    let style = arena.style(slot);
+    if !matches!(cold.data, Content::Structure) {
+        let id = arena.hot(slot).id;
+        let Some(&at) = scene.index.get(&id) else {
             return false;
         };
-        let hide_border = ancestor_grid_lines(tree, slot);
+        let hide_border = ancestor_grid_lines(arena, slot);
         let clips = (scene.items[at].clip, scene.items[at].canvas_clip);
         scene.items[at] = scene_item(
-            node,
+            arena,
+            slot,
             &boxes[slot.index()],
-            texts,
-            painters,
+            sources,
             clips,
             hide_border,
             None,
         );
-        if let Some(rect) = canvas_clip(node, &boxes[slot.index()]) {
-            let Some(&index) = scene.clip_node_index.get(&(node.id, true)) else {
+        if let Some(rect) = canvas_clip(arena, slot, &boxes[slot.index()]) {
+            let Some(&index) = scene.clip_node_index.get(&(id, true)) else {
                 return false;
             };
             scene.clip_nodes[index].rect = rect;
         }
         if style.clip
-            && let Some(&index) = scene.clip_node_index.get(&(node.id, false))
+            && let Some(&index) = scene.clip_node_index.get(&(id, false))
         {
             let box_ = &boxes[slot.index()];
             scene.clip_nodes[index].rect =
                 ClipRect::new(box_.x, box_.y, box_.width, box_.height, style.border_radius);
         }
     }
-    for &child in &node.children {
-        if !patch_geometry_subtree(scene, tree, boxes, texts, painters, child) {
+    for child in arena.scene_children(slot) {
+        if !patch_geometry_subtree(scene, arena, boxes, sources, child) {
             return false;
         }
     }
@@ -451,36 +457,34 @@ fn patch_geometry_subtree(
 
 pub(super) fn patch_visual(
     scene: &mut Scene,
-    tree: &[Node],
-    slot_index: &HashMap<WidgetId, Slot>,
+    arena: &Arena,
     boxes: &[LayoutBox],
-    texts: &HashMap<WidgetId, TextVariants>,
-    painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
+    sources: SceneSources<'_>,
     changed: &HashSet<WidgetId>,
+    buckets: &mut Vec<Vec<SceneItem>>,
 ) -> bool {
     for &id in changed {
-        let Some(&slot) = slot_index.get(&id) else {
+        let Some(slot) = arena.slot(id) else {
             return false;
         };
         let Some(&at) = scene.index.get(&id) else {
             continue;
         };
-        let node = &tree[slot.index()];
-        if !node.state.visible {
+        if !arena.hot(slot).state.visible {
             return false;
         }
         let clips = (scene.items[at].clip, scene.items[at].canvas_clip);
         scene.items[at] = scene_item(
-            node,
+            arena,
+            slot,
             &boxes[slot.index()],
-            texts,
-            painters,
+            sources,
             clips,
-            ancestor_grid_lines(tree, slot),
+            ancestor_grid_lines(arena, slot),
             None,
         );
     }
-    refresh_lines(scene, tree, boxes);
+    refresh_lines(scene, arena, boxes, buckets);
     true
 }
 
@@ -505,7 +509,12 @@ fn compile_clips(scene: &mut Scene) {
     scene.clips = clips;
 }
 
-fn refresh_lines(scene: &mut Scene, tree: &[Node], boxes: &[LayoutBox]) {
+fn refresh_lines(
+    scene: &mut Scene,
+    arena: &Arena,
+    boxes: &[LayoutBox],
+    buckets: &mut Vec<Vec<SceneItem>>,
+) {
     if scene.line_slices.is_empty() {
         return;
     }
@@ -515,8 +524,8 @@ fn refresh_lines(scene: &mut Scene, tree: &[Node], boxes: &[LayoutBox]) {
         .iter()
         .filter(|item| item.segment.is_none())
         .count();
-    let mut buckets: Vec<Vec<SceneItem>> = vec![Vec::new(); regular + 1];
-    for (segment, owner) in resolved_segments(tree, boxes) {
+    prepare_buckets(buckets, regular);
+    for (segment, owner) in resolved_segments(arena, boxes) {
         if let Some(&slice) = slices.get(&owner) {
             buckets[slice.after.min(regular)].push(segment_item(segment, owner, slice));
         }
@@ -525,32 +534,28 @@ fn refresh_lines(scene: &mut Scene, tree: &[Node], boxes: &[LayoutBox]) {
 }
 
 pub(super) fn topmost_slots(
-    tree: &[Node],
-    slot_index: &HashMap<WidgetId, Slot>,
+    arena: &Arena,
     ids: &HashSet<WidgetId>,
-) -> Vec<Slot> {
-    let slots: HashSet<Slot> = ids
-        .iter()
-        .filter_map(|id| slot_index.get(id).copied())
-        .collect();
-    slots
-        .iter()
-        .copied()
-        .filter(|&slot| {
-            let mut parent = tree[slot.index()].parent;
-            while let Some(current) = parent {
-                if slots.contains(&current) {
-                    return false;
-                }
-                parent = tree[current.index()].parent;
+    slots: &mut HashSet<Slot>,
+    out: &mut Vec<Slot>,
+) {
+    slots.clear();
+    out.clear();
+    slots.extend(ids.iter().filter_map(|id| arena.slot(*id)));
+    out.extend(slots.iter().copied().filter(|&slot| {
+        let mut parent = arena.parent(slot);
+        while let Some(current) = parent {
+            if slots.contains(&current) {
+                return false;
             }
-            true
-        })
-        .collect()
+            parent = arena.parent(current);
+        }
+        true
+    }));
 }
 
-fn is_descendant(tree: &[Node], ancestor: Slot, mut slot: Slot) -> bool {
-    while let Some(parent) = tree[slot.index()].parent {
+fn is_descendant(arena: &Arena, ancestor: Slot, mut slot: Slot) -> bool {
+    while let Some(parent) = arena.parent(slot) {
         if parent == ancestor {
             return true;
         }
@@ -559,44 +564,43 @@ fn is_descendant(tree: &[Node], ancestor: Slot, mut slot: Slot) -> bool {
     false
 }
 
-fn root_slot(tree: &[Node]) -> Slot {
-    Slot(
-        tree.iter()
-            .position(|node| node.parent.is_none())
-            .unwrap_or(0) as u32,
-    )
+fn root_slot(arena: &Arena) -> Slot {
+    arena
+        .indices()
+        .find(|&slot| arena.parent(slot).is_none())
+        .unwrap_or_else(|| Slot::new(0))
 }
 
-fn grid_line_roots(tree: &[Node], root: Slot) -> Vec<Slot> {
-    fn walk(tree: &[Node], slot: Slot, out: &mut Vec<Slot>) {
-        let node = &tree[slot.index()];
-        if !node.state.visible {
+fn grid_line_roots(arena: &Arena, root: Slot) -> Vec<Slot> {
+    fn walk(arena: &Arena, slot: Slot, out: &mut Vec<Slot>) {
+        if !arena.hot(slot).state.visible {
             return;
         }
-        if node.border_mode == BorderMode::GridLines {
+        if arena.cold(slot).border_mode == BorderMode::GridLines {
             out.push(slot);
         }
-        for &child in &node.children {
-            walk(tree, child, out);
+        for &child in arena.layout_children(slot) {
+            walk(arena, child, out);
         }
     }
     let mut roots = Vec::new();
-    walk(tree, root, &mut roots);
+    walk(arena, root, &mut roots);
     roots
 }
 
-fn resolved_segments(tree: &[Node], boxes: &[LayoutBox]) -> Vec<(BorderSegment, WidgetId)> {
+fn resolved_segments(arena: &Arena, boxes: &[LayoutBox]) -> Vec<(BorderSegment, WidgetId)> {
     let mut segments = Vec::new();
-    for slot in grid_line_roots(tree, root_slot(tree)) {
-        let node = &tree[slot.index()];
-        let style = node.style();
-        let layout_style = node.layout_style();
+    for slot in grid_line_roots(arena, root_slot(arena)) {
+        let id = arena.hot(slot).id;
+        let style = arena.style(slot);
+        let layout_style = arena.layout_style(slot);
         let color = grid_lines::effective_color(style.grid_line_color, style.opacity);
         if layout_style.grid_line_width == 0 || color.a == 0 {
             continue;
         }
-        let cells: Vec<&LayoutBox> = ordered_children(tree, &node.children)
-            .filter(|&child| tree[child.index()].state.visible)
+        let cells: Vec<&LayoutBox> = arena
+            .scene_children(slot)
+            .filter(|&child| arena.hot(child).state.visible)
             .map(|child| &boxes[child.index()])
             .collect();
         for segment in grid_lines::resolve(
@@ -606,32 +610,33 @@ fn resolved_segments(tree: &[Node], boxes: &[LayoutBox]) -> Vec<(BorderSegment, 
             layout_style.grid_line_width,
             color,
         ) {
-            segments.push((segment, node.id));
+            segments.push((segment, id));
         }
     }
     segments
 }
 
 pub(super) fn collect_hit(
-    tree: &[Node],
+    arena: &Arena,
     slot: Slot,
     boxes: &[LayoutBox],
     scratch: &mut HitScratch,
     x: i32,
     y: i32,
 ) -> bool {
-    let node = &tree[slot.index()];
-    let structure = matches!(node.data, Content::Structure);
-    if node.z_order == ZOrder::Backdrop
-        || !node.state.visible
-        || matches!(node.data, Content::PlatformView(_))
+    let hot = arena.hot(slot);
+    let cold = arena.cold(slot);
+    let structure = matches!(cold.data, Content::Structure);
+    if hot.z_order == ZOrder::Backdrop
+        || !hot.state.visible
+        || matches!(cold.data, Content::PlatformView(_))
         || (!structure && !contains(&boxes[slot.index()], x, y))
         || !scratch.clips.iter().all(|clip| clip.contains(x, y))
     {
         return false;
     }
 
-    let style = node.style();
+    let style = arena.style(slot);
     let clip = style.clip.then(|| {
         let layout_box = &boxes[slot.index()];
         ClipRect::new(
@@ -648,17 +653,9 @@ pub(super) fn collect_hit(
     scratch.path.push(slot);
 
     let mut hit = false;
-    for z_order in [ZOrder::Overlay, ZOrder::Flow] {
-        for &child in node.children.iter().rev() {
-            if tree[child.index()].z_order != z_order {
-                continue;
-            }
-            if collect_hit(tree, child, boxes, scratch, x, y) {
-                hit = true;
-                break;
-            }
-        }
-        if hit {
+    for child in arena.hit_children(slot) {
+        if collect_hit(arena, child, boxes, scratch, x, y) {
+            hit = true;
             break;
         }
     }
@@ -669,7 +666,7 @@ pub(super) fn collect_hit(
     if hit {
         return true;
     }
-    if node.z_order != ZOrder::Flow || structure {
+    if hot.z_order != ZOrder::Flow || structure {
         scratch.path.pop();
         return false;
     }
@@ -692,13 +689,12 @@ pub(super) fn common_prefix(left: &[WidgetId], right: &[WidgetId]) -> usize {
         .count()
 }
 
-pub(super) fn ancestor_grid_lines(tree: &[Node], slot: Slot) -> bool {
-    let mut ancestor = tree[slot.index()].parent;
+pub(super) fn ancestor_grid_lines(arena: &Arena, slot: Slot) -> bool {
+    let mut ancestor = arena.parent(slot);
     let mut grid_lines = false;
     while let Some(current) = ancestor {
-        let node = &tree[current.index()];
-        grid_lines = grid_lines || node.border_mode == BorderMode::GridLines;
-        ancestor = node.parent;
+        grid_lines = grid_lines || arena.cold(current).border_mode == BorderMode::GridLines;
+        ancestor = arena.parent(current);
     }
     grid_lines
 }

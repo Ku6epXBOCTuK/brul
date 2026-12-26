@@ -1,4 +1,5 @@
-use super::frame::{HitScratch, collect_hit, common_prefix};
+use super::arena::HitScratch;
+use super::frame::{collect_hit, common_prefix};
 use super::mechanism::StateChange;
 use super::*;
 use crate::Cursor;
@@ -22,14 +23,14 @@ impl WidgetTree {
     pub fn hit_active(&self, x: i32, y: i32) -> Result<Option<WidgetId>, WidgetError> {
         let geometry = self.geometry.as_ref().ok_or(WidgetError::NoLayout)?;
         let mut scratch = HitScratch::default();
-        collect_hit(&self.nodes, self.root, &geometry.boxes, &mut scratch, x, y);
+        collect_hit(&self.arena, self.root, &geometry.boxes, &mut scratch, x, y);
         let mut active = None;
         for &slot in &scratch.path {
-            let node = &self.nodes[slot.index()];
-            if node.state.disabled || !node.state.visible {
+            let hot = self.arena.hot(slot);
+            if hot.state.disabled || !hot.state.visible {
                 break;
             }
-            active = Some(node.id);
+            active = Some(hot.id);
         }
         Ok(active)
     }
@@ -39,8 +40,8 @@ impl WidgetTree {
             .iter()
             .rev()
             .find_map(|id| {
-                let slot = self.index.get(id)?;
-                let cursor = self.nodes[slot.index()].style().cursor;
+                let slot = self.arena.slot(*id)?;
+                let cursor = self.arena.style(slot).cursor;
                 (cursor != Cursor::Default).then_some(cursor)
             })
             .unwrap_or_default()
@@ -89,7 +90,7 @@ impl WidgetTree {
 
     fn hover_diff(&mut self) -> Vec<DispatchEvent> {
         let old = std::mem::take(&mut self.hovered);
-        let new = std::mem::take(&mut self.hit_scratch.active);
+        let new = std::mem::take(&mut self.scratch.hit.active);
         let common = common_prefix(&old, &new);
 
         let mut events = Vec::new();
@@ -102,14 +103,14 @@ impl WidgetTree {
             }
         }
         self.hovered = new;
-        self.hit_scratch.active = old;
+        self.scratch.hit.active = old;
         events
     }
 
     pub fn pointer_raw_down(&mut self, x: i32, y: i32) -> Result<Vec<DispatchEvent>, WidgetError> {
         self.hit_path(x, y)?;
         self.collect_active_path();
-        let path = std::mem::take(&mut self.hit_scratch.active);
+        let path = std::mem::take(&mut self.scratch.hit.active);
         self.pressed.clear();
         let modifiers = self.modifiers;
 
@@ -119,11 +120,10 @@ impl WidgetTree {
         let mut dragging = false;
         let mut blocked = false;
         for &id in path.iter().rev() {
-            let Some(&slot) = self.index.get(&id) else {
+            let Some(slot) = self.arena.slot(id) else {
                 continue;
             };
-            let node = &self.nodes[slot.index()];
-            let region = node.drag_region;
+            let region = self.arena.cold(slot).drag_region;
             events.push(DispatchEvent::raw(id, RawEvent::press(x, y, modifiers)));
             if dragging || blocked {
                 continue;
@@ -145,7 +145,7 @@ impl WidgetTree {
         self.hit_path(x, y)?;
         self.collect_active_path();
         let pressed = std::mem::take(&mut self.pressed);
-        let path = std::mem::take(&mut self.hit_scratch.active);
+        let path = std::mem::take(&mut self.scratch.hit.active);
 
         let modifiers = self.modifiers;
         let mut events = vec![DispatchEvent::Raw(RawUiEvent::window(RawEvent::release(
@@ -155,7 +155,7 @@ impl WidgetTree {
         for &id in pressed.iter().rev() {
             events.push(DispatchEvent::raw(id, RawEvent::release(x, y, modifiers)));
         }
-        self.hit_scratch.active = path;
+        self.scratch.hit.active = path;
         Ok(events)
     }
 
@@ -194,38 +194,34 @@ impl WidgetTree {
     }
 
     fn collect_active_path(&mut self) {
-        let HitScratch { path, active, .. } = &mut self.hit_scratch;
-        active_path(&self.nodes, &self.index, path, active);
+        let HitScratch { path, active, .. } = &mut self.scratch.hit;
+        active_path(&self.arena, path, active);
     }
 
     pub(super) fn hit_path(&mut self, x: i32, y: i32) -> Result<(), WidgetError> {
-        self.hit_scratch.clear();
-        let nodes = &self.nodes;
+        self.scratch.hit.clear();
         let geometry = self.geometry.as_ref().ok_or(WidgetError::NoLayout)?;
-        let scratch = &mut self.hit_scratch;
-        let root = self.root;
-        collect_hit(nodes, root, &geometry.boxes, scratch, x, y);
+        collect_hit(
+            &self.arena,
+            self.root,
+            &geometry.boxes,
+            &mut self.scratch.hit,
+            x,
+            y,
+        );
         Ok(())
     }
 }
 
-fn active_path(
-    nodes: &[Node],
-    index: &HashMap<WidgetId, Slot>,
-    path: &[Slot],
-    out: &mut Vec<WidgetId>,
-) {
+fn active_path(arena: &Arena, path: &[Slot], out: &mut Vec<WidgetId>) {
     out.clear();
     for &slot in path {
-        let Some(node) = nodes.get(slot.index()) else {
+        let Some(hot) = arena.live_slot(slot) else {
             break;
         };
-        if node.state.disabled || !node.state.visible {
+        if hot.state.disabled || !hot.state.visible {
             break;
         }
-        if index.get(&node.id) != Some(&slot) {
-            break;
-        }
-        out.push(node.id);
+        out.push(hot.id);
     }
 }

@@ -1,4 +1,4 @@
-use super::frame::{build_scene, patch_geometry, patch_visual};
+use super::frame::{PatchScratch, SceneSources, build_scene, patch_geometry, patch_visual};
 use super::mechanism::StateChange;
 use super::render::{Pass, apply_scroll, measure_text};
 use super::style::Transition;
@@ -6,7 +6,6 @@ use super::*;
 use crate::Rect;
 use crate::layout::{AnchorAlign, AnchorSide, LayoutBox, Size};
 use crate::text::TextEngine;
-use std::collections::HashSet;
 use std::time::Duration;
 
 impl WidgetTree {
@@ -36,30 +35,25 @@ impl WidgetTree {
     ) -> Result<(), WidgetError> {
         let previous = self.geometry.take();
         let mut boxes = previous.map(|geometry| geometry.boxes).unwrap_or_default();
-        boxes.resize(self.nodes.len(), LayoutBox::default());
+        boxes.resize(self.arena.len(), LayoutBox::default());
 
         self.layouter.begin();
         let key = {
             let mut pass = Pass {
-                tree: &self.nodes,
+                arena: &self.arena,
                 layouter: &mut self.layouter,
+                keys: &mut self.scratch.keys,
                 stale: &self.stale,
                 viewport,
             };
             pass.build(self.root)?
         };
-        self.texts.retain(|id, _| self.index.contains_key(id));
+        self.texts.retain(|id, _| self.arena.contains(*id));
 
         let mut failed = None;
         self.layouter.finish();
         self.layouter.compute(key, viewport, |content, width| {
-            let size = measure_text(
-                &self.nodes[content.index()],
-                engine,
-                &mut self.texts,
-                width,
-                scale,
-            );
+            let size = measure_text(&self.arena, *content, engine, &mut self.texts, width, scale);
             match size {
                 Ok(size) => size,
                 Err(error) => {
@@ -72,8 +66,19 @@ impl WidgetTree {
             return Err(error);
         }
         self.layouter.collect_into(key, &mut boxes);
-        apply_scroll(&self.nodes, self.root, &mut boxes);
-        resolve_anchors(&self.nodes, self.root, &mut boxes, viewport);
+        apply_scroll(
+            &self.arena,
+            self.root,
+            &mut boxes,
+            &mut self.scratch.shifted,
+        );
+        resolve_anchors(
+            &self.arena,
+            self.root,
+            &mut boxes,
+            viewport,
+            &mut self.scratch.anchor_slots,
+        );
 
         self.geometry = Some(Geometry {
             viewport,
@@ -117,7 +122,7 @@ impl WidgetTree {
 
     pub fn rect(&self, id: WidgetId) -> Option<Rect> {
         let geometry = self.geometry.as_ref()?;
-        let slot = self.index.get(&id)?;
+        let slot = self.arena.slot(id)?;
         let bounds = geometry.boxes.get(slot.index())?;
         Some(Rect::new(bounds.x, bounds.y, bounds.width, bounds.height))
     }
@@ -130,9 +135,9 @@ impl WidgetTree {
 
     pub fn content_origin(&self, id: WidgetId) -> Option<(i32, i32)> {
         let geometry = self.geometry.as_ref()?;
-        let slot = self.index.get(&id)?;
+        let slot = self.arena.slot(id)?;
         let bounds = geometry.boxes.get(slot.index())?;
-        let style = self.nodes[slot.index()].layout_style();
+        let style = self.arena.layout_style(slot);
         Some((
             bounds
                 .x
@@ -172,11 +177,14 @@ impl WidgetTree {
         let rebuild = self.scene.is_none() || delta.rebuild;
         if rebuild || !self.patch_scene(&delta, &geometry) {
             let scene = build_scene(
-                &self.nodes,
+                &self.arena,
                 self.root,
                 &geometry,
-                &self.texts,
-                &self.painters,
+                SceneSources {
+                    texts: &self.texts,
+                    painters: &self.painters,
+                },
+                &mut self.scratch.buckets,
             );
             self.scene = Some(scene);
         }
@@ -193,30 +201,40 @@ impl WidgetTree {
         let Some(scene) = self.scene.as_mut() else {
             return false;
         };
-        let geometry_ids: HashSet<WidgetId> = delta.geometry.iter().copied().collect();
-        let visual_ids: HashSet<WidgetId> = delta.visual.iter().copied().collect();
-        if !geometry_ids.is_empty()
+        self.scratch.geometry_ids.clear();
+        self.scratch
+            .geometry_ids
+            .extend(delta.geometry.iter().copied());
+        self.scratch.visual_ids.clear();
+        self.scratch.visual_ids.extend(delta.visual.iter().copied());
+        let sources = SceneSources {
+            texts: &self.texts,
+            painters: &self.painters,
+        };
+        if !self.scratch.geometry_ids.is_empty()
             && !patch_geometry(
                 scene,
-                &self.nodes,
-                &self.index,
+                &self.arena,
                 &geometry.boxes,
-                &self.texts,
-                &self.painters,
-                &geometry_ids,
+                sources,
+                &self.scratch.geometry_ids,
+                PatchScratch {
+                    buckets: &mut self.scratch.buckets,
+                    slots: &mut self.scratch.slots,
+                    topmost: &mut self.scratch.topmost,
+                },
             )
         {
             return false;
         }
-        if !visual_ids.is_empty()
+        if !self.scratch.visual_ids.is_empty()
             && !patch_visual(
                 scene,
-                &self.nodes,
-                &self.index,
+                &self.arena,
                 &geometry.boxes,
-                &self.texts,
-                &self.painters,
-                &visual_ids,
+                sources,
+                &self.scratch.visual_ids,
+                &mut self.scratch.buckets,
             )
         {
             return false;
@@ -250,21 +268,23 @@ impl WidgetTree {
         dirty
     }
 
-    pub(super) fn dirty_subtree(&self, ids: HashSet<WidgetId>) -> Vec<WidgetId> {
-        let mut expanded = HashSet::with_capacity(ids.len());
-        let mut stack: Vec<WidgetId> = ids.into_iter().collect();
-        while let Some(id) = stack.pop() {
-            if !expanded.insert(id) {
+    pub(super) fn dirty_subtree(&mut self, root: WidgetId) {
+        self.scratch.dirty_stack.clear();
+        self.scratch.dirty_set.clear();
+        if let Some(slot) = self.arena.slot(root) {
+            self.scratch.dirty_stack.push(self.arena.hot(slot).id);
+        }
+        while let Some(id) = self.scratch.dirty_stack.pop() {
+            if !self.scratch.dirty_set.insert(id) {
                 continue;
             }
-            let Some(&slot) = self.index.get(&id) else {
+            let Some(slot) = self.arena.slot(id) else {
                 continue;
             };
-            for child in &self.nodes[slot.index()].children {
-                stack.push(self.nodes[child.index()].id);
+            for &child in self.arena.layout_children(slot) {
+                self.scratch.dirty_stack.push(self.arena.hot(child).id);
             }
         }
-        expanded.into_iter().collect()
     }
 
     pub fn animating(&self) -> bool {
@@ -272,9 +292,10 @@ impl WidgetTree {
     }
 
     fn animated_effects(&self) -> bool {
-        self.nodes.iter().any(|node| {
-            node.effect.as_ref().is_some_and(|effect| effect.animated)
-                || matches!(&node.data, Content::Canvas(spec) if spec.animated)
+        self.arena.indices().any(|slot| {
+            let cold = self.arena.cold(slot);
+            cold.effect.as_ref().is_some_and(|effect| effect.animated)
+                || matches!(&cold.data, Content::Canvas(spec) if spec.animated)
         })
     }
 
@@ -282,54 +303,46 @@ impl WidgetTree {
         if delta.is_zero() {
             return self.animating();
         }
-        let animated: Vec<_> = self
-            .nodes
-            .iter()
-            .filter(|node| {
-                matches!(&node.data, Content::Image(image) if image.is_external())
-                    || matches!(&node.data, Content::Canvas(spec) if spec.animated)
-            })
-            .map(|node| node.id)
-            .collect();
-        let mut seen = HashSet::new();
-        let mut changed = Vec::new();
+        self.scratch.seen_textures.clear();
+        self.scratch.changed.clear();
         let mut external_animating = false;
-        for &id in &animated {
-            let Some(&slot) = self.index.get(&id) else {
-                continue;
-            };
-            match &self.nodes[slot.index()].data {
-                Content::Image(image) => {
-                    let result = image.advance(delta, &mut seen);
-                    external_animating |= result.animating;
-                    if result.changed {
-                        changed.push(id);
+        for slot in self.arena.indices() {
+            let (hot, cold) = self.arena.get(slot);
+            match &cold.data {
+                Content::Image(image) if image.is_external() => {
+                    if self.arena.contains(hot.id) {
+                        let result = image.advance(delta, &mut self.scratch.seen_textures);
+                        external_animating |= result.animating;
+                        if result.changed {
+                            self.scratch.changed.push(hot.id);
+                        }
                     }
                 }
-                Content::Canvas(spec) if spec.animated => changed.push(id),
+                Content::Canvas(spec) if spec.animated && self.arena.contains(hot.id) => {
+                    self.scratch.changed.push(hot.id);
+                }
                 _ => {}
             }
         }
         self.external_animating = external_animating;
-        for id in changed.iter().copied() {
+        for at in 0..self.scratch.changed.len() {
+            let id = self.scratch.changed[at];
             self.mark_dirty(id);
         }
         let mut running = false;
-        for index in 0..self.nodes.len() {
-            let (id, active) = {
-                let node = &mut self.nodes[index];
-                let Some(transition) = node.transition.as_mut() else {
-                    continue;
-                };
-                (node.id, transition.advance(delta))
+        for slot in self.arena.indices() {
+            let id = self.arena.hot(slot).id;
+            let Some(transition) = self.arena.cold_mut(slot).transition.as_mut() else {
+                continue;
             };
+            let active = transition.advance(delta);
             if !active {
-                self.set_transition(Slot(index as u32), None);
+                self.set_transition(slot, None);
             }
             running |= active;
             self.mark_dirty(id);
         }
-        running || !changed.is_empty() || self.external_animating
+        running || !self.scratch.changed.is_empty() || self.external_animating
     }
 
     pub(super) fn set_transition(&mut self, slot: Slot, transition: Option<Transition>) {
@@ -338,20 +351,22 @@ impl WidgetTree {
         } else {
             self.transitioning.remove(&slot);
         }
-        self.nodes[slot.index()].transition = transition;
+        self.arena.cold_mut(slot).transition = transition.map(Box::new);
     }
 
     pub(super) fn update_visual(
         &mut self,
         slot: Slot,
         change: StateChange,
-        update: impl FnOnce(&mut Node),
+        update: impl FnOnce(&mut HotNode, &mut ColdNode),
     ) -> WidgetStyle {
-        let previous = self.nodes[slot.index()].style();
-        update(&mut self.nodes[slot.index()]);
-        let styles = self.nodes[slot.index()].styles();
-        let target = styles.resolve(self.nodes[slot.index()].state);
-        let active = self.nodes[slot.index()].transition.as_ref();
+        let previous = self.arena.style(slot);
+        let (hot, cold) = self.arena.get_mut(slot);
+        update(hot, cold);
+        let styles = self.arena.styles(slot);
+        let state = self.arena.hot(slot).state;
+        let target = styles.resolve(state);
+        let active = self.arena.cold(slot).transition.as_ref();
         let from = match (change, active) {
             (StateChange::Animated, Some(active)) if active.to == target => return target,
             (StateChange::Animated, Some(active)) => active.style(),
@@ -378,23 +393,24 @@ struct Placement {
     flip: bool,
 }
 
-fn resolve_anchors(nodes: &[Node], root: Slot, boxes: &mut [LayoutBox], viewport: Size) {
-    let mut parents = HashMap::with_capacity(nodes.len());
-    for (parent, node) in nodes.iter().enumerate() {
-        for &child in &node.children {
-            parents.insert(child, Slot(parent as u32));
+fn resolve_anchors(
+    arena: &Arena,
+    root: Slot,
+    boxes: &mut [LayoutBox],
+    viewport: Size,
+    anchored: &mut Vec<(Slot, Anchor)>,
+) {
+    anchored.clear();
+    for slot in arena.indices() {
+        if let Some(anchor) = arena.cold(slot).anchor {
+            anchored.push((slot, anchor));
         }
     }
-    let anchors: Vec<(Slot, Anchor)> = nodes
-        .iter()
-        .enumerate()
-        .filter_map(|(index, node)| node.anchor.map(|anchor| (Slot(index as u32), anchor)))
-        .collect();
-    for (slot, anchor) in anchors {
-        let Some(target) = find_target(nodes, root, slot, anchor.target, &parents) else {
+    for &(slot, anchor) in anchored.iter() {
+        let Some(target) = find_target(arena, root, slot, anchor.target) else {
             continue;
         };
-        let layout = nodes[slot.index()].layout_style();
+        let layout = arena.layout_style(slot);
         let placement = Placement {
             side: layout.anchor_side,
             gap: layout.anchor_gap,
@@ -404,50 +420,41 @@ fn resolve_anchors(nodes: &[Node], root: Slot, boxes: &mut [LayoutBox], viewport
         let target_box = boxes[target.index()].clone();
         let own_box = boxes[slot.index()].clone();
         let (x, y) = anchor_position(placement, &target_box, &own_box, viewport);
-        shift_layout(slot, boxes, x - own_box.x, y - own_box.y, nodes);
+        shift_layout(arena, slot, boxes, x - own_box.x, y - own_box.y);
     }
 }
 
-fn find_target(
-    nodes: &[Node],
-    root: Slot,
-    slot: Slot,
-    target: WidgetId,
-    parents: &HashMap<Slot, Slot>,
-) -> Option<Slot> {
-    let mut ancestor = parents.get(&slot).copied();
+fn find_target(arena: &Arena, root: Slot, slot: Slot, target: WidgetId) -> Option<Slot> {
+    let mut ancestor = arena.parent(slot);
     while let Some(current) = ancestor {
-        if let Some(found) = find_in_subtree(nodes, current, slot, target) {
+        if let Some(found) = find_in_subtree(arena, current, slot, target) {
             return Some(found);
         }
         if current == root {
             break;
         }
-        ancestor = parents.get(&current).copied();
+        ancestor = arena.parent(current);
     }
     None
 }
 
-fn find_in_subtree(nodes: &[Node], slot: Slot, skip: Slot, target: WidgetId) -> Option<Slot> {
-    if slot != skip && nodes[slot.index()].id == target {
+fn find_in_subtree(arena: &Arena, slot: Slot, skip: Slot, target: WidgetId) -> Option<Slot> {
+    if slot != skip && arena.hot(slot).id == target {
         return Some(slot);
     }
-    nodes[slot.index()]
-        .children
+    arena
+        .layout_children(slot)
         .iter()
         .copied()
-        .find_map(|child| find_in_subtree(nodes, child, skip, target))
+        .find_map(|child| find_in_subtree(arena, child, skip, target))
 }
 
-fn shift_layout(slot: Slot, boxes: &mut [LayoutBox], dx: i32, dy: i32, nodes: &[Node]) {
+fn shift_layout(arena: &Arena, slot: Slot, boxes: &mut [LayoutBox], dx: i32, dy: i32) {
     let own = &mut boxes[slot.index()];
     own.x += dx;
     own.y += dy;
-    for &child in &nodes[slot.index()].children {
-        if nodes[child.index()].z_order != ZOrder::Flow {
-            continue;
-        }
-        shift_layout(child, boxes, dx, dy, nodes);
+    for child in arena.flow_children(slot) {
+        shift_layout(arena, child, boxes, dx, dy);
     }
 }
 

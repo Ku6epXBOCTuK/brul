@@ -210,15 +210,15 @@ fn update_style<C>(
 
 impl<C> Layouter<C> {
     pub fn touch(&mut self, key: u32) {
-        let Some(entry) = self.entries.get(&key) else {
-            return;
-        };
-        match entry.node {
-            Some(node) => self.tree.mark_dirty(node).expect("layout tree"),
-            None => {
-                for child in entry.children.clone() {
-                    self.touch(child);
-                }
+        self.stack.clear();
+        self.stack.push(key);
+        while let Some(current) = self.stack.pop() {
+            let Some(entry) = self.entries.get(&current) else {
+                continue;
+            };
+            match entry.node {
+                Some(node) => self.tree.mark_dirty(node).expect("layout tree"),
+                None => self.stack.extend(entry.children.iter().copied().rev()),
             }
         }
     }

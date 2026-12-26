@@ -35,7 +35,7 @@ pub use snapshot::{BorderSegment, ClipRange, Scene, SceneItem, SnapshotContent};
 pub use state::StateId;
 pub use style::{Class, Layers, StyleSet, StyleState, Transitions, WidgetStyle, WidgetStylePatch};
 pub use text::TextStyleSet;
-pub use tree::{ChildSpec, WidgetTree};
+pub use tree::{ChildSpec, NODE_SIZES, WidgetTree};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct WidgetId(u32);

@@ -1,3 +1,4 @@
+use super::arena::ScrollState;
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -13,17 +14,17 @@ impl WidgetTree {
         change: StateChange,
         update: impl FnOnce(&mut WidgetState),
     ) -> bool {
-        let Some(&slot) = self.index.get(&id) else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
         let mut changed = false;
         let mut hit_changed = false;
-        self.update_visual(slot, change, |node| {
-            let before = node.state;
-            update(&mut node.state);
-            changed = node.state != before;
+        self.update_visual(slot, change, |hot, _| {
+            let before = hot.state;
+            update(&mut hot.state);
+            changed = hot.state != before;
             hit_changed =
-                node.state.disabled != before.disabled || node.state.visible != before.visible;
+                hot.state.disabled != before.disabled || hot.state.visible != before.visible;
         });
         if !changed {
             return false;
@@ -42,18 +43,18 @@ impl WidgetTree {
     pub fn focusables(&self) -> Vec<WidgetId> {
         self.focusable_slots()
             .into_iter()
-            .map(|slot| self.nodes[slot.index()].id)
+            .map(|slot| self.arena.hot(slot).id)
             .collect()
     }
 
     pub fn set_focused(&mut self, id: Option<WidgetId>) -> bool {
         let slot = match id {
             Some(id) => {
-                let Some(slot) = self.index.get(&id).copied() else {
+                let Some(slot) = self.arena.slot(id) else {
                     return false;
                 };
-                let node = &self.nodes[slot.index()];
-                if !node.focusable || !node.state.visible || node.state.disabled {
+                let hot = self.arena.hot(slot);
+                if !hot.focusable || !hot.state.visible || hot.state.disabled {
                     return false;
                 }
                 Some(slot)
@@ -68,15 +69,14 @@ impl WidgetTree {
     }
 
     pub fn modal_scope(&self) -> Option<WidgetId> {
-        self.modal_scope_slot()
-            .map(|slot| self.nodes[slot.index()].id)
+        self.modal_scope_slot().map(|slot| self.arena.hot(slot).id)
     }
 
     pub fn within_scope(&self, scope: WidgetId, id: WidgetId) -> bool {
-        let Some(scope) = self.index.get(&scope).copied() else {
+        let Some(scope) = self.arena.slot(scope) else {
             return false;
         };
-        let Some(slot) = self.index.get(&id).copied() else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
         self.within_scope_slot(scope, slot)
@@ -99,44 +99,50 @@ impl WidgetTree {
     }
 
     pub(super) fn sync_scroll(&mut self, slot: Slot) {
-        let node = &self.nodes[slot.index()];
-        let scrollable = matches!(node.data, Content::View)
-            && (node.style().scroll || (self.root_scroll && slot == self.root));
-        if scrollable && node.scroll.is_none() {
-            self.nodes[slot.index()].scroll = Some(ScrollState {
+        let scrollable = matches!(self.arena.cold(slot).data, Content::View)
+            && (self.arena.style(slot).scroll || (self.root_scroll && slot == self.root));
+        if scrollable && self.arena.cold(slot).scroll.is_none() {
+            self.arena.cold_mut(slot).scroll = Some(ScrollState {
                 offset: 0,
                 extent: None,
             });
         } else if !scrollable {
-            self.nodes[slot.index()].scroll = None;
+            self.arena.cold_mut(slot).scroll = None;
         }
     }
 
     pub fn scrollable(&self, id: WidgetId) -> bool {
-        let Some(slot) = self.index.get(&id).copied() else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
-        let node = &self.nodes[slot.index()];
-        matches!(node.data, Content::View) && node.scroll.is_some()
+        matches!(self.arena.cold(slot).data, Content::View)
+            && self.arena.cold(slot).scroll.is_some()
     }
 
     pub fn scroll_offset(&self, id: WidgetId) -> i32 {
-        self.node(id)
-            .and_then(|node| node.scroll.as_ref())
+        self.cold_node(id)
+            .and_then(|cold| cold.scroll.as_ref())
             .map_or(0, |state| state.offset)
     }
 
     fn shift_scroll(&mut self, slot: Slot, previous: i32) {
-        let now = self.nodes[slot.index()]
+        let now = self
+            .arena
+            .cold(slot)
             .scroll
             .as_ref()
             .map_or(0, |state| state.offset);
         if now != previous {
             if let Some(geometry) = self.geometry.as_mut() {
-                let delta = render::scroll_shift(&self.nodes, slot, previous, now);
-                let shifted =
-                    render::shift_scroll_subtree(&self.nodes, slot, &mut geometry.boxes, delta);
-                self.mark_geometry(&shifted);
+                let delta = render::scroll_shift(&self.arena, slot, previous, now);
+                render::shift_scroll_subtree(
+                    &self.arena,
+                    slot,
+                    &mut geometry.boxes,
+                    delta,
+                    &mut self.scratch.shifted,
+                );
+                self.mark_geometry();
             } else {
                 self.invalidate_snapshot();
             }
@@ -144,10 +150,10 @@ impl WidgetTree {
     }
 
     pub fn set_scroll_extent(&mut self, id: WidgetId, extent: Option<u32>) -> bool {
-        let Some(slot) = self.index.get(&id).copied() else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
-        let Some(state) = self.nodes[slot.index()].scroll.as_mut() else {
+        let Some(state) = self.arena.cold_mut(slot).scroll.as_mut() else {
             return false;
         };
         if state.extent == extent {
@@ -157,8 +163,10 @@ impl WidgetTree {
         let max = self
             .geometry
             .as_ref()
-            .and_then(|geometry| render::max_scroll_offset(&self.nodes, slot, &geometry.boxes));
-        let state = self.nodes[slot.index()]
+            .and_then(|geometry| render::max_scroll_offset(&self.arena, slot, &geometry.boxes));
+        let state = self
+            .arena
+            .cold_mut(slot)
             .scroll
             .as_mut()
             .expect("scroll state");
@@ -174,17 +182,17 @@ impl WidgetTree {
         if dy == 0 {
             return false;
         }
-        let Some(slot) = self.index.get(&id).copied() else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
         let Some(max) = self
             .geometry
             .as_ref()
-            .and_then(|geometry| render::max_scroll_offset(&self.nodes, slot, &geometry.boxes))
+            .and_then(|geometry| render::max_scroll_offset(&self.arena, slot, &geometry.boxes))
         else {
             return false;
         };
-        let Some(state) = self.nodes[slot.index()].scroll.as_mut() else {
+        let Some(state) = self.arena.cold_mut(slot).scroll.as_mut() else {
             return false;
         };
         let previous = state.offset;

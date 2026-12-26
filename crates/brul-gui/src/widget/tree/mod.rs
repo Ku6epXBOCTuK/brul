@@ -8,9 +8,10 @@ use crate::text::TextLayout;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use self::frame::HitScratch;
+use self::arena::{Arena, ChildRange, ColdNode, HotNode, Scratch, Slot};
 use self::mechanism::StateChange;
 
+mod arena;
 mod caret;
 mod edit;
 mod focus;
@@ -21,15 +22,6 @@ mod mechanism;
 mod pass;
 mod pointer;
 mod render;
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-struct Slot(u32);
-
-impl Slot {
-    fn index(self) -> usize {
-        self.0 as usize
-    }
-}
 
 #[cfg(debug_assertions)]
 fn debug_ordinal(number: usize) -> String {
@@ -45,60 +37,8 @@ fn debug_ordinal(number: usize) -> String {
     format!("{number}{suffix}")
 }
 
-struct Node {
-    id: WidgetId,
-    data: Content,
-    layout: LayoutStyle,
-    styles: StyleSet,
-    class_table: Option<fn() -> &'static [Class]>,
-    class_theme_count: usize,
-    class_indices: Vec<usize>,
-    class_name: Option<String>,
-    class_resolver: Option<fn(ThemeIndex, &str) -> Option<Class>>,
-    class: Option<Class>,
-    state: WidgetState,
-    offset: Option<Offset>,
-    anchor: Option<Anchor>,
-    drag_region: DragRegion,
-    focusable: bool,
-    z_order: ZOrder,
-    modal: bool,
-    effect: Option<EffectSpec>,
-    #[cfg(debug_assertions)]
-    name: Option<&'static str>,
-    #[cfg(debug_assertions)]
-    source: Option<&'static str>,
-    scroll: Option<ScrollState>,
-    parent: Option<Slot>,
-    border_mode: BorderMode,
-    children: Vec<Slot>,
-    transition: Option<Transition>,
-}
-
-impl Node {
-    fn style(&self) -> WidgetStyle {
-        match &self.transition {
-            Some(transition) => transition.style(),
-            None => self.styles().resolve(self.state),
-        }
-    }
-
-    fn styles(&self) -> StyleSet {
-        let mut styles = self.styles.clone();
-        if let Some(class) = &self.class {
-            styles.apply_layers(&class.style, class.transitions);
-        }
-        styles
-    }
-
-    fn layout_style(&self) -> LayoutStyle {
-        let mut layout = self.layout.clone();
-        if let Some(class) = &self.class {
-            layout.apply(&class.layout);
-        }
-        layout
-    }
-}
+#[doc(hidden)]
+pub const NODE_SIZES: (usize, usize) = (size_of::<HotNode>(), size_of::<ColdNode>());
 
 pub enum ChildSpec {
     Keep(WidgetId),
@@ -106,9 +46,8 @@ pub enum ChildSpec {
 }
 
 pub struct WidgetTree {
-    nodes: Vec<Node>,
-    index: HashMap<WidgetId, Slot>,
-    free: Vec<Slot>,
+    arena: Arena,
+    scratch: Scratch,
     root: Slot,
     root_scroll: bool,
     geometry: Option<Geometry>,
@@ -121,7 +60,6 @@ pub struct WidgetTree {
     pointer: Option<(i32, i32)>,
     hover_dirty: bool,
     pressed: Vec<WidgetId>,
-    hit_scratch: HitScratch,
     focused: Option<WidgetId>,
     modal_focus: Option<WidgetId>,
     modifiers: KeyModifiers,
@@ -140,11 +78,6 @@ pub struct WidgetTree {
     layouter: Layouter<Slot>,
     theme: ThemeIndex,
     theme_check: Option<fn(ThemeIndex) -> bool>,
-}
-
-struct ScrollState {
-    offset: i32,
-    extent: Option<u32>,
 }
 
 struct Geometry {
@@ -276,13 +209,14 @@ impl WidgetTree {
         }
         self.theme = theme;
         let mut updates = Vec::new();
-        for node in &self.nodes {
-            let dynamic = node
+        for slot in self.arena.indices() {
+            let cold = self.arena.cold(slot);
+            let dynamic = cold
                 .class_name
                 .as_deref()
-                .zip(node.class_resolver)
+                .zip(cold.class_resolver)
                 .and_then(|(name, resolver)| resolver(theme, name));
-            updates.push((node.id, dynamic));
+            updates.push((self.arena.hot(slot).id, dynamic));
         }
         let mut changed = false;
         for (id, class) in updates {
@@ -297,16 +231,16 @@ impl WidgetTree {
         name: Option<String>,
         resolver: Option<fn(ThemeIndex, &str) -> Option<Class>>,
     ) -> bool {
-        let Some(&slot) = self.index.get(&id) else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
-        let node = &mut self.nodes[slot.index()];
-        if node.class_name == name {
-            node.class_resolver = resolver;
+        let cold = self.arena.cold_mut(slot);
+        if cold.class_name == name {
+            cold.class_resolver = resolver;
             return false;
         }
-        node.class_name = name.clone();
-        node.class_resolver = resolver;
+        cold.class_name = name.clone();
+        cold.class_resolver = resolver;
         let class = name
             .as_deref()
             .and_then(|name| resolver.and_then(|resolver| resolver(self.theme, name)));
@@ -326,15 +260,15 @@ impl WidgetTree {
     }
 
     fn apply_class_inner(&mut self, id: WidgetId, dynamic: Option<Class>) -> bool {
-        let Some(&slot) = self.index.get(&id) else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
-        let node = &self.nodes[slot.index()];
+        let cold = self.arena.cold(slot);
         let mut class = static_class(
             self.theme,
-            node.class_table,
-            node.class_theme_count,
-            &node.class_indices,
+            cold.class_table,
+            cold.class_theme_count,
+            &cold.class_indices,
         );
         let has_base = class.is_some();
         if has_base {
@@ -346,25 +280,25 @@ impl WidgetTree {
         }
         let class = class.filter(|class| !class.is_empty());
         let (layout, old_text, style) = {
-            let node = &self.nodes[slot.index()];
-            if node.class == class {
+            let cold = self.arena.cold(slot);
+            if cold.class == class {
                 return false;
             }
             (
-                node.layout_style(),
-                node.class
+                self.arena.layout_style(slot),
+                cold.class
                     .as_ref()
                     .map(|class| class.text.clone())
                     .unwrap_or_default(),
-                node.style(),
+                self.arena.style(slot),
             )
         };
-        let target = self.update_visual(slot, StateChange::Animated, |node| {
-            node.class = class;
+        let target = self.update_visual(slot, StateChange::Animated, |_, cold| {
+            cold.class = class;
         });
-        let node = &self.nodes[slot.index()];
-        let relayout = node.layout_style() != layout
-            || node
+        let cold = self.arena.cold(slot);
+        let relayout = self.arena.layout_style(slot) != layout
+            || cold
                 .class
                 .as_ref()
                 .map(|class| class.text.clone())
@@ -396,12 +330,12 @@ impl WidgetTree {
     }
 
     pub fn set_text(&mut self, id: WidgetId, content: String) -> bool {
-        let Some(&slot) = self.index.get(&id) else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
         let Content::Text {
             content: current, ..
-        } = &mut self.nodes[slot.index()].data
+        } = &mut self.arena.cold_mut(slot).data
         else {
             return false;
         };
@@ -420,10 +354,10 @@ impl WidgetTree {
     }
 
     pub fn set_image(&mut self, id: WidgetId, image: Image) -> bool {
-        let Some(&slot) = self.index.get(&id) else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
-        let Content::Image(current) = &mut self.nodes[slot.index()].data else {
+        let Content::Image(current) = &mut self.arena.cold_mut(slot).data else {
             return false;
         };
         if current.ptr_eq(&image) {
@@ -440,24 +374,30 @@ impl WidgetTree {
     }
 
     fn fixed_content_box(&self, slot: Slot) -> bool {
-        let layer = self.nodes[slot.index()].layout_style();
+        let layer = self.arena.layout_style(slot);
         self.geometry.is_some()
             && matches!(layer.width, Dimension::Px(_))
             && matches!(layer.height, Dimension::Px(_))
     }
 
     pub fn set_offset(&mut self, id: WidgetId, x: i32, y: i32) -> bool {
-        let Some(&slot) = self.index.get(&id) else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
         let offset = Offset { x, y };
-        if self.nodes[slot.index()].offset == Some(offset) {
+        if self.arena.cold(slot).offset == Some(offset) {
             return false;
         }
-        self.nodes[slot.index()].offset = Some(offset);
+        self.arena.cold_mut(slot).offset = Some(offset);
         if let Some(geometry) = self.geometry.as_mut() {
-            let shifted = render::set_offset_visual(&self.nodes, slot, offset, &mut geometry.boxes);
-            self.mark_geometry(&shifted);
+            render::set_offset_visual(
+                &self.arena,
+                slot,
+                offset,
+                &mut geometry.boxes,
+                &mut self.scratch.shifted,
+            );
+            self.mark_geometry();
         } else {
             self.invalidate_snapshot();
         }
@@ -465,13 +405,13 @@ impl WidgetTree {
     }
 
     pub fn set_effect(&mut self, id: WidgetId, effect: EffectSpec) -> bool {
-        let Some(&slot) = self.index.get(&id) else {
+        let Some(slot) = self.arena.slot(id) else {
             return false;
         };
-        if self.nodes[slot.index()].effect.as_ref() == Some(&effect) {
+        if self.arena.cold(slot).effect.as_ref() == Some(&effect) {
             return false;
         }
-        self.nodes[slot.index()].effect = Some(effect);
+        self.arena.cold_mut(slot).effect = Some(effect);
         self.mark_dirty(id);
         true
     }
@@ -492,13 +432,13 @@ impl WidgetTree {
         self.scene_stale = true;
     }
 
-    fn mark_geometry(&mut self, shifted: &[Slot]) {
+    fn mark_geometry(&mut self) {
         self.hover_dirty = true;
         if self.rebuild {
             return;
         }
-        for &slot in shifted {
-            self.geometry_dirty.insert(self.nodes[slot.index()].id);
+        for &slot in &self.scratch.shifted {
+            self.geometry_dirty.insert(self.arena.hot(slot).id);
         }
         self.scene_stale = true;
     }
@@ -507,7 +447,8 @@ impl WidgetTree {
         if self.rebuild {
             return;
         }
-        for id in self.dirty_subtree([id].into_iter().collect()) {
+        self.dirty_subtree(id);
+        for &id in &self.scratch.dirty_set {
             self.visual_dirty.insert(id);
         }
         self.scene_stale = true;
@@ -524,21 +465,16 @@ impl WidgetTree {
         let scale = geometry.scale;
         let mut boxes = Vec::with_capacity(reshapes.len());
         for slot in reshapes {
-            let layer = self.nodes[slot.index()].layout_style();
+            let layer = self.arena.layout_style(slot);
             let width = geometry.boxes[slot.index()]
                 .width
                 .saturating_sub(crate::layout::inset_x(&layer));
-            boxes.push((self.nodes[slot.index()].id, Some(width)));
+            boxes.push((self.arena.hot(slot).id, Some(width)));
         }
         for (id, width) in boxes {
-            if let Some(&slot) = self.index.get(&id) {
-                let _ = render::measure_text(
-                    &self.nodes[slot.index()],
-                    engine,
-                    &mut self.texts,
-                    width,
-                    scale,
-                );
+            if let Some(slot) = self.arena.slot(id) {
+                let _ =
+                    render::measure_text(&self.arena, slot, engine, &mut self.texts, width, scale);
                 self.mark_visual(id);
             }
         }
