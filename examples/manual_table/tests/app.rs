@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use brul::gui::{KeyCode, KeyModifiers, KeyPress, NamedKey, Paint, Size, WidgetId, WidgetTree};
 use brul::headless::Headless;
-use brul::{Runtime, ThemeChannel, ThemeIndex, Value, WindowKey};
+use brul::{Runtime, ThemeChannel, ThemeIndex, WindowKey};
 use brul_app_test::{DisplayCase, run};
 use brul_display_test::{Action, apply_action};
 use brul_window::NoopPlatformBackendFactory;
@@ -66,26 +66,14 @@ fn scenarios_project_observable_state() {
     assert_eq!(captures.len(), SCENARIOS.len());
     for (capture, (name, focus, sort, scroll)) in captures.iter().zip(SCENARIOS) {
         assert_eq!(capture.name, name);
-        assert_eq!(
-            capture.state("rows"),
-            Some(&Value::from(100_000.0)),
-            "{name}: rows"
-        );
+        assert_eq!(capture.state("rows"), Some("100000"), "{name}: rows");
         assert_eq!(
             capture.state("scroll"),
-            Some(&Value::from(scroll as f64)),
+            Some(scroll.to_string().as_str()),
             "{name}: scroll"
         );
-        assert_eq!(
-            capture.state("focus").and_then(Value::as_text),
-            Some(focus),
-            "{name}: focus"
-        );
-        assert_eq!(
-            capture.state("sort").and_then(Value::as_text),
-            Some(sort),
-            "{name}: sort"
-        );
+        assert_eq!(capture.state("focus"), Some(focus), "{name}: focus");
+        assert_eq!(capture.state("sort"), Some(sort), "{name}: sort");
         assert_eq!(
             capture.frame().len(),
             (WIDTH * HEIGHT * 4) as usize,
@@ -112,16 +100,19 @@ fn one_header_click_sorts_once() {
         Action::Release(430, 236),
     );
     assert_eq!(
-        runtime.component().borrow().read("sort"),
-        Ok(Value::from("title-asc"))
+        runtime.component().borrow().state_text("sort").as_deref(),
+        Ok("title-asc")
     );
 }
 
 fn scroll_offset(runtime: &Runtime) -> f64 {
-    match runtime.component().borrow().read("scroll") {
-        Ok(Value::Number(value)) => value,
-        other => panic!("scroll: {other:?}"),
-    }
+    runtime
+        .component()
+        .borrow()
+        .state_text("scroll")
+        .expect("scroll")
+        .parse()
+        .expect("scroll number")
 }
 
 fn step(
@@ -144,11 +135,8 @@ fn step(
 fn setup() -> (Runtime, Rc<RefCell<WidgetTree>>, Headless) {
     let mut runtime = Runtime::from_defs(
         vec![Scene::window()],
-        None,
-        Scene::names(),
+        Scene::seeds,
         ThemeChannel::new(ThemeIndex::new(0)),
-        &Scene::seeds(),
-        None,
         Arc::new(NoopPlatformBackendFactory),
     )
     .expect("runtime");
@@ -247,13 +235,8 @@ fn cell_navigation_scrolls_selected_cell_into_view() {
         step(&mut runtime, &tree, &mut headless, action);
     }
     assert_eq!(
-        runtime
-            .component()
-            .borrow()
-            .read("focus")
-            .expect("focus")
-            .as_text(),
-        Some("cell")
+        runtime.component().borrow().state_text("focus").as_deref(),
+        Ok("cell")
     );
     assert_eq!(scroll_offset(&runtime), 0.0);
 

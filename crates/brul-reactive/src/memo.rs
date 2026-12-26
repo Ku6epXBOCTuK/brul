@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::marker::PhantomData;
 use std::rc::Rc;
 
 use crate::ReactiveHandle;
@@ -21,7 +20,7 @@ use crate::graph::{self, Kind};
 pub struct Memo<T> {
     handle: ReactiveHandle,
     id: u32,
-    value: PhantomData<fn() -> T>,
+    cell: Rc<MemoCell<T>>,
 }
 
 impl<T> Clone for Memo<T> {
@@ -29,7 +28,7 @@ impl<T> Clone for Memo<T> {
         Self {
             handle: self.handle.clone(),
             id: self.id,
-            value: PhantomData,
+            cell: Rc::clone(&self.cell),
         }
     }
 }
@@ -41,25 +40,19 @@ struct MemoCell<T> {
 
 impl<T: Clone + 'static> Memo<T> {
     pub(crate) fn new(handle: ReactiveHandle, compute: impl Fn() -> T + 'static) -> Self {
-        let memo = Self {
-            id: handle.graph.create(
-                Kind::Memo,
-                Rc::new(MemoCell {
-                    compute: RefCell::new(Box::new(compute)),
-                    value: RefCell::new(None),
-                }),
-            ),
-            handle,
-            value: PhantomData,
-        };
-        memo.handle.graph.set_dirty(memo.id, true);
-        memo
+        let cell = Rc::new(MemoCell {
+            compute: RefCell::new(Box::new(compute)),
+            value: RefCell::new(None),
+        });
+        let id = handle.graph.create(Kind::Memo, None);
+        handle.graph.set_dirty(id, true);
+        Self { handle, id, cell }
     }
 
     pub fn get(&self) -> T {
         self.refresh();
-        let cell = self.handle.graph.payload::<MemoCell<T>>(self.id);
-        cell.value
+        self.cell
+            .value
             .borrow()
             .clone()
             .expect("memo computed after refresh")
@@ -71,12 +64,11 @@ impl<T: Clone + 'static> Memo<T> {
             return;
         }
         self.handle.graph.clear_dependencies(self.id);
-        let cell = self.handle.graph.payload::<MemoCell<T>>(self.id);
         let value = {
-            let compute = cell.compute.borrow();
+            let compute = self.cell.compute.borrow();
             graph::with_tracker(&self.handle.graph, self.id, &**compute)
         };
-        *cell.value.borrow_mut() = Some(value);
+        *self.cell.value.borrow_mut() = Some(value);
         self.handle.graph.set_dirty(self.id, false);
     }
 }

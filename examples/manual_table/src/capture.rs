@@ -1,4 +1,3 @@
-use brul::Value;
 use brul::gui::Size;
 use brul_app_test::DisplayCase;
 
@@ -12,12 +11,8 @@ impl DisplayCase for Scene {
         view::window()
     }
 
-    fn names() -> &'static [&'static str] {
-        view::names()
-    }
-
-    fn seeds() -> Vec<(&'static str, Value)> {
-        view::seeds()
+    fn seeds(component: &mut brul::Component) -> Result<(), brul::CoreError> {
+        view::seeds(component)
     }
 
     fn size() -> Size {

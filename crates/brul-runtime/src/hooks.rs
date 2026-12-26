@@ -2,14 +2,13 @@ use std::cell::RefCell;
 use std::ops::BitOr;
 use std::rc::Rc;
 
+use super::core::{Component, CoreError};
+use super::{CapabilityContext, ComponentHandle, StateId, ViewError};
 use brul_event::{EventSet, RawEventSet};
 use brul_gui::{CanvasPainter, Class, EventTarget, RawUiEvent, UiEvent, WidgetId, WidgetTree};
-use brul_script::{Component, Dyn, Error as ScriptError};
 
-use super::{CapabilityContext, ComponentHandle, StateId, ViewError};
-
-pub type Param = fn(&mut Component) -> Result<Dyn, ScriptError>;
-pub type Apply = fn(&CapabilityContext, &[Dyn]) -> Result<(), ViewError>;
+pub type Param = fn(&mut Component) -> Result<(), CoreError>;
+pub type Apply = fn(&CapabilityContext) -> Result<(), ViewError>;
 pub type HookResult = Result<Dispatch, ViewError>;
 pub type EventHook = fn(&CapabilityContext, &UiEvent) -> HookResult;
 pub type RawEventHook = fn(&CapabilityContext, &RawUiEvent) -> HookResult;
@@ -123,11 +122,10 @@ pub struct Hooks {
 }
 
 pub fn apply(context: &CapabilityContext, params: &[Param], apply: Apply) -> Result<(), ViewError> {
-    let mut values = Vec::with_capacity(params.len());
     for param in params {
-        values.push(param(&mut context.component().borrow_mut())?);
+        param(&mut context.component().borrow_mut())?;
     }
-    apply(context, &values)
+    apply(context)
 }
 
 pub struct PainterGuard {

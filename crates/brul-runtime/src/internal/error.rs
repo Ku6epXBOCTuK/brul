@@ -1,20 +1,13 @@
-use brul_script::Error as ScriptError;
-use brul_syntax::TypeName;
+use crate::CoreError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ViewError {
     #[error(transparent)]
-    Script(#[from] ScriptError),
+    Core(#[from] CoreError),
     #[error(transparent)]
     Style(#[from] brul_gui::style::StyleError),
     #[error(transparent)]
     Edit(#[from] brul_gui::EditError),
-    #[error("{} expects {}, got {}", .target, .expected, .found)]
-    Expected {
-        target: String,
-        expected: &'static str,
-        found: &'static str,
-    },
     #[error("cannot decode video source: {0}")]
     DecodeIo(#[from] std::io::Error),
     #[error("cannot decode video frame: {0}")]
@@ -28,18 +21,6 @@ pub enum ViewError {
 }
 
 impl ViewError {
-    pub fn expected<E: TypeName + ?Sized>(
-        target: impl Into<String>,
-        expected: &E,
-        found: &'static str,
-    ) -> Self {
-        Self::Expected {
-            target: target.into(),
-            expected: expected.type_name(),
-            found,
-        }
-    }
-
     pub fn is_unknown_theme(&self) -> bool {
         matches!(
             self,

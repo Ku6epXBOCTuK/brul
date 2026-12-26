@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use brul::gui::{ImeKind, KeyModifiers, KeyPress, Size, WidgetTree};
 use brul::headless::{FrameStages, Headless};
-use brul::{Runtime, ThemeChannel, ThemeIndex, Value, WindowKey};
+use brul::{Runtime, ThemeChannel, ThemeIndex, WindowKey};
 use brul_display_test::{Action, apply_action};
 use brul_window::NoopPlatformBackendFactory;
 use criterion::measurement::WallTime;
@@ -45,19 +45,16 @@ impl Probe {
             width: WIDTH,
             height: HEIGHT,
         };
-        let seeds: Vec<(&'static str, Value)> = vec![
-            ("rows", Value::from(rows as f64)),
-            ("scroll", Value::from(0.0)),
-            ("focus", Value::from("note")),
-            ("sort", Value::from("none")),
-        ];
         let mut runtime = Runtime::from_defs(
             vec![window],
-            None,
-            view::names(),
+            move |component| {
+                component.slot::<usize>("rows", 100_000)?.set(rows);
+                component.slot::<i32>("scroll", 0)?;
+                component.slot::<String>("focus", "note".to_owned())?;
+                component.slot::<String>("sort", "none".to_owned())?;
+                Ok(())
+            },
             ThemeChannel::new(ThemeIndex::new(0)),
-            &seeds,
-            None,
             Arc::new(NoopPlatformBackendFactory),
         )
         .expect("runtime");

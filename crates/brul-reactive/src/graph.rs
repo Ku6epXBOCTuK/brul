@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
@@ -19,7 +18,7 @@ struct Node {
     dirty: bool,
     queued: bool,
     disposed: bool,
-    payload: Option<Rc<dyn Any>>,
+    effect: Option<Rc<dyn Fn()>>,
 }
 
 #[derive(Default)]
@@ -41,7 +40,7 @@ pub(crate) struct Graph {
 }
 
 impl Graph {
-    pub(crate) fn create(&self, kind: Kind, payload: Rc<dyn Any>) -> u32 {
+    pub(crate) fn create(&self, kind: Kind, effect: Option<Rc<dyn Fn()>>) -> u32 {
         let mut arena = self.arena.borrow_mut();
         let node = Node {
             kind,
@@ -51,7 +50,7 @@ impl Graph {
             dirty: false,
             queued: false,
             disposed: false,
-            payload: Some(payload),
+            effect,
         };
         arena.live += 1;
         match arena.free.pop() {
@@ -68,18 +67,6 @@ impl Graph {
 
     pub(crate) fn live_nodes(&self) -> usize {
         self.arena.borrow().live
-    }
-
-    pub(crate) fn payload<T: 'static>(&self, id: u32) -> Rc<T> {
-        let any = self.arena.borrow().nodes[id as usize]
-            .payload
-            .as_ref()
-            .map(Rc::clone);
-        let any = any.expect("node payload missing");
-        match any.downcast::<T>() {
-            Ok(value) => value,
-            Err(_) => panic!("node payload type"),
-        }
     }
 
     pub(crate) fn track(&self, source: u32) {
@@ -124,9 +111,12 @@ impl Graph {
         }
         self.clear_dependencies(id);
         self.set_dirty(id, false);
-        let callback = self.payload::<RefCell<Box<dyn Fn()>>>(id);
-        let callback = callback.borrow();
-        with_tracker(graph, id, &**callback);
+        let callback = self.arena.borrow().nodes[id as usize]
+            .effect
+            .as_ref()
+            .map(Rc::clone)
+            .expect("effect callback is present");
+        with_tracker(graph, id, &*callback);
     }
 
     pub(crate) fn notify(&self, id: u32) {
@@ -212,7 +202,7 @@ impl Graph {
         node.disposed = true;
         node.dirty = false;
         node.queued = false;
-        node.payload = None;
+        node.effect = None;
         node.subscribers.clear();
         node.subscriber_index.clear();
         let dependencies = std::mem::take(&mut node.dependencies);
@@ -278,8 +268,8 @@ pub(crate) fn untrack<R>(graph: &Rc<Graph>, f: impl FnOnce() -> R) -> R {
 mod tests {
     use super::*;
 
-    fn callback() -> Rc<dyn Any> {
-        Rc::new(RefCell::new(Box::new(|| {}) as Box<dyn Fn()>))
+    fn callback() -> Option<Rc<dyn Fn()>> {
+        Some(Rc::new(|| {}))
     }
 
     fn slots(graph: &Graph) -> usize {
@@ -304,7 +294,7 @@ mod tests {
         let graph = Graph::default();
         let base = slots(&graph);
         for _ in 0..5 {
-            let id = graph.create(Kind::Signal, Rc::new(RefCell::new(0)));
+            let id = graph.create(Kind::Signal, None);
             graph.dispose(id);
         }
         assert_eq!(
@@ -317,7 +307,7 @@ mod tests {
     #[test]
     fn subscriber_index_survives_removal_and_resubscription() {
         let graph = Graph::default();
-        let source = graph.create(Kind::Signal, Rc::new(RefCell::new(0)));
+        let source = graph.create(Kind::Signal, None);
         let first = graph.create(Kind::Effect, callback());
         let second = graph.create(Kind::Effect, callback());
         let third = graph.create(Kind::Effect, callback());
@@ -360,7 +350,7 @@ mod tests {
     #[test]
     fn dispose_removes_the_subscriber_index() {
         let graph = Graph::default();
-        let source = graph.create(Kind::Signal, Rc::new(RefCell::new(0)));
+        let source = graph.create(Kind::Signal, None);
         let effect = graph.create(Kind::Effect, callback());
         graph.subscribe(source, effect);
         graph.dispose(effect);

@@ -1,17 +1,14 @@
 use super::*;
+use crate::{FrameworkCommand, Host};
+use dispatch::{typed_component, typed_dispatch, typed_flag};
 
 pub(super) fn command_host(
     app: Option<Box<dyn Host>>,
 ) -> (CommandHost, Rc<RefCell<Vec<WindowCommand>>>) {
     let commands = Rc::new(RefCell::new(Vec::new()));
-    (
-        CommandHost {
-            commands: Rc::clone(&commands),
-            app,
-            windows: Rc::new(HashMap::new()),
-        },
-        commands,
-    )
+    let mut host = CommandHost::new(Rc::clone(&commands), HashMap::new());
+    host.app = app;
+    (host, commands)
 }
 
 pub(super) struct Recorder {
@@ -19,52 +16,47 @@ pub(super) struct Recorder {
 }
 
 impl Host for Recorder {
-    fn call(&mut self, name: &str, _arguments: &[Value]) -> Result<Value, Error> {
+    fn call(&mut self, name: &'static str) -> Result<(), CoreError> {
         self.calls.borrow_mut().push(name.to_owned());
-        Ok(Value::Null)
+        Ok(())
     }
 }
 
 #[test]
-pub(super) fn set_always_on_top_takes_exactly_one_flag() {
+pub(super) fn set_always_on_top_reaches_the_window_commands() {
     let (mut host, commands) = command_host(None);
     assert_eq!(
-        host.call("setAlwaysOnTop", &[]),
-        Err(Error::Arity {
-            name: "setAlwaysOnTop".to_owned(),
-            expected: "one",
-        })
-    );
-    assert_eq!(
-        host.call("setAlwaysOnTop", &[Value::Number(1.0)]),
-        Err(Error::Argument {
-            name: "setAlwaysOnTop",
-            expected: "Bool",
-            found: "Number",
-        })
-    );
-    assert_eq!(
-        host.call("setAlwaysOnTop", &[Value::Bool(true)]),
-        Ok(Value::Null)
+        host.framework_call(FrameworkCommand::SetAlwaysOnTop(true)),
+        Ok(())
     );
     assert_eq!(*commands.borrow(), vec![WindowCommand::AlwaysOnTop(true)]);
 }
 
 #[test]
 pub(super) fn every_host_builtin_is_dispatched() {
-    let (mut host, _) = command_host(None);
-    let names: Vec<_> = BUILTINS
-        .iter()
-        .filter(|builtin| matches!(builtin.emit, BuiltinEmit::Host { .. }))
-        .map(|builtin| builtin.name)
-        .collect();
-    assert!(!names.is_empty());
-    for name in names {
-        assert!(
-            !matches!(host.call(name, &[]), Err(Error::UnknownFunction(_))),
+    let commands = Rc::new(RefCell::new(Vec::new()));
+    let mut windows = HashMap::new();
+    windows.insert("Settings".to_owned(), WindowKey(1));
+    let mut host = CommandHost::new(Rc::clone(&commands), windows);
+    for (name, _, _) in crate::HOST_MARKERS {
+        let command = match *name {
+            "setAlwaysOnTop" => FrameworkCommand::SetAlwaysOnTop(true),
+            "openWindow" => FrameworkCommand::OpenWindow("Settings".to_owned()),
+            "exit" => FrameworkCommand::Exit,
+            "closeWindow" => FrameworkCommand::CloseWindow,
+            "dragWindow" => FrameworkCommand::DragWindow,
+            "showWindow" => FrameworkCommand::ShowWindow,
+            "hideWindow" => FrameworkCommand::HideWindow,
+            "focusWindow" => FrameworkCommand::FocusWindow,
+            other => panic!("no typed command for {other}"),
+        };
+        assert_eq!(
+            host.framework_call(command),
+            Ok(()),
             "{name} is not dispatched"
         );
     }
+    assert_eq!(commands.borrow().len(), crate::HOST_MARKERS.len());
 }
 
 #[test]
@@ -78,7 +70,7 @@ pub(super) fn every_host_builtin_has_a_marker() {
         .collect();
     assert!(!names.is_empty());
     for (name, marker) in names {
-        let entry = crate::builtins::HOST_MARKERS
+        let entry = crate::HOST_MARKERS
             .iter()
             .find(|(marker_name, _, _)| *marker_name == name)
             .unwrap_or_else(|| panic!("{name} has no generated marker"));
@@ -88,21 +80,18 @@ pub(super) fn every_host_builtin_has_a_marker() {
 }
 
 #[test]
-pub(super) fn the_builtin_commands_take_no_arguments() {
+pub(super) fn the_builtin_commands_reach_the_window() {
     let (mut host, commands) = command_host(None);
-    assert_eq!(host.call("exit", &[]), Ok(Value::Null));
-    assert_eq!(host.call("closeWindow", &[]), Ok(Value::Null));
-    assert_eq!(host.call("dragWindow", &[]), Ok(Value::Null));
-    assert_eq!(host.call("showWindow", &[]), Ok(Value::Null));
-    assert_eq!(host.call("hideWindow", &[]), Ok(Value::Null));
-    assert_eq!(host.call("focusWindow", &[]), Ok(Value::Null));
-    assert_eq!(
-        host.call("exit", &[Value::Number(1.0)]),
-        Err(Error::Arity {
-            name: "exit".to_owned(),
-            expected: "no",
-        })
-    );
+    for command in [
+        FrameworkCommand::Exit,
+        FrameworkCommand::CloseWindow,
+        FrameworkCommand::DragWindow,
+        FrameworkCommand::ShowWindow,
+        FrameworkCommand::HideWindow,
+        FrameworkCommand::FocusWindow,
+    ] {
+        assert_eq!(host.framework_call(command), Ok(()));
+    }
     assert_eq!(
         *commands.borrow(),
         vec![
@@ -121,26 +110,15 @@ pub(super) fn open_window_finds_a_declared_name() {
     let commands = Rc::new(RefCell::new(Vec::new()));
     let mut windows = HashMap::new();
     windows.insert("Settings".to_owned(), WindowKey(1));
-    let mut host = CommandHost {
-        commands: Rc::clone(&commands),
-        app: None,
-        windows: Rc::new(windows),
-    };
+    let mut host = CommandHost::new(Rc::clone(&commands), windows);
 
     assert_eq!(
-        host.call("openWindow", &[Value::String("Settings".into())]),
-        Ok(Value::Null)
+        host.framework_call(FrameworkCommand::OpenWindow("Settings".to_owned())),
+        Ok(())
     );
     assert_eq!(
-        host.call("openWindow", &[Value::String("Missing".into())]),
-        Err(Error::UnknownWindow("Missing".to_owned()))
-    );
-    assert_eq!(
-        host.call("openWindow", &[]),
-        Err(Error::Arity {
-            name: "openWindow".to_owned(),
-            expected: "one",
-        })
+        host.framework_call(FrameworkCommand::OpenWindow("Missing".to_owned())),
+        Err(CoreError::UnknownWindow("Missing".to_owned()))
     );
     assert_eq!(*commands.borrow(), vec![WindowCommand::Open(WindowKey(1))]);
 }
@@ -149,8 +127,8 @@ pub(super) fn open_window_finds_a_declared_name() {
 pub(super) fn an_unknown_command_without_a_host_is_an_error() {
     let (mut host, _commands) = command_host(None);
     assert_eq!(
-        host.call("appCommand", &[]),
-        Err(Error::UnknownFunction("appCommand".to_owned()))
+        host.framework_call(FrameworkCommand::App("appCommand")),
+        Err(CoreError::UnknownCommand("appCommand".to_owned()))
     );
 }
 
@@ -161,16 +139,20 @@ pub(super) fn commands_reach_the_application_host() {
         calls: Rc::clone(&calls),
     };
     let (mut host, _commands) = command_host(Some(Box::new(recorder)));
-    assert_eq!(host.call("appCommand", &[]), Ok(Value::Null));
+    assert_eq!(
+        host.framework_call(FrameworkCommand::App("appCommand")),
+        Ok(())
+    );
     assert_eq!(*calls.borrow(), vec!["appCommand".to_owned()]);
 }
+
 #[test]
 pub(super) fn every_before_assembly_becomes_a_window_command() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &[]);
+    let component = typed_component(graph.clone());
     component.borrow_mut().every(500.0, "tick").expect("every");
-    let (_, ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
+    let (_, ui) = typed_dispatch(&component, Widget::text(""), |_| Vec::new());
     assert_eq!(
         *ui.commands.borrow(),
         vec![WindowCommand::Timer(TimerCommand::Start {
@@ -187,8 +169,14 @@ pub(super) fn every_before_assembly_becomes_a_window_command() {
 pub(super) fn every_from_a_handler_is_scheduled_without_an_app_host() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &[]);
-    let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
+    let component = typed_component(graph.clone());
+    component
+        .borrow_mut()
+        .register_event_call("schedule", |component: &mut Component| {
+            component.every(1000.0, "tick")?;
+            Ok(())
+        });
+    let (_, mut ui) = typed_dispatch(&component, Widget::text(""), |_| Vec::new());
     assert_eq!(
         ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(0), "schedule".into())).into()])
             .expect("dispatch"),
@@ -206,8 +194,8 @@ pub(super) fn every_from_a_handler_is_scheduled_without_an_app_host() {
 pub(super) fn dispatch_ignores_events_without_a_handler() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &[]);
-    let (id, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
+    let component = typed_component(graph.clone());
+    let (id, mut ui) = typed_dispatch(&component, Widget::text(""), |_| Vec::new());
     let other = Widget::text("other").id();
     assert!(
         ui.dispatch(&[
@@ -217,15 +205,15 @@ pub(super) fn dispatch_ignores_events_without_a_handler() {
         .expect("dispatch")
         .is_empty()
     );
-    assert!(ui.component.borrow().read("ran").is_err());
+    assert!(!typed_flag(&ui.component, "ran"));
 }
 
 #[test]
 pub(super) fn dispatch_returns_commands_it_cannot_handle() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &[]);
-    let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
+    let component = typed_component(graph.clone());
+    let (_, mut ui) = typed_dispatch(&component, Widget::text(""), |_| Vec::new());
     ui.commands.borrow_mut().push(WindowCommand::Focus);
     assert_eq!(
         ui.dispatch(&[]).expect("dispatch"),
@@ -237,12 +225,12 @@ pub(super) fn dispatch_returns_commands_it_cannot_handle() {
 pub(super) fn a_failing_handler_reaches_the_caller_as_a_typed_error() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    fn failing_click(_: &mut Component, _: &[Dyn]) -> Result<Dyn, Error> {
-        Err(Error::UnknownFunction("boom".to_owned()))
+    fn failing_click(_: &mut Component) -> Result<(), CoreError> {
+        Err(CoreError::UnknownCommand("boom".to_owned()))
     }
 
-    let component = component_with(graph.clone(), &[]);
-    let (id, mut ui) = dispatching(&component, Widget::text(""), |_| {
+    let component = typed_component(graph.clone());
+    let (id, mut ui) = typed_dispatch(&component, Widget::text(""), |_| {
         vec![Handler::new(
             &component,
             None,
@@ -256,29 +244,6 @@ pub(super) fn a_failing_handler_reaches_the_caller_as_a_typed_error() {
         .expect_err("handler failed");
     assert!(matches!(
         error,
-        crate::RunError::Script(Error::UnknownFunction(name)) if name == "boom"
+        crate::RunError::Core(CoreError::UnknownCommand(name)) if name == "boom"
     ));
-}
-
-pub(super) fn child_view(
-    theme: ThemeIndex,
-    _build: &mut Build,
-    component: &ComponentHandle,
-) -> Result<Built, ViewError> {
-    if theme == ThemeIndex::new(1) {
-        return Err(unknown_theme());
-    }
-    let text = Widget::text("child");
-    let id = text.id();
-    Ok(Built {
-        widget: text,
-        bindings: Vec::new(),
-        handlers: vec![Handler::new(
-            component,
-            Some(id),
-            EventKind::Click,
-            raise_call,
-        )],
-        props: Vec::new(),
-    })
 }

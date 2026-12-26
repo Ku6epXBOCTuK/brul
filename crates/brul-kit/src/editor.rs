@@ -1,5 +1,5 @@
 use crate::{
-    CapabilityContext, Event, Object, RawEvent, RawUiEvent, UiEvent, Value,
+    CapabilityContext, Event, RawEvent, RawUiEvent, UiEvent,
     gui::{
         CaretArea, EditBuffer, EventTarget, ImeApplyOutcome, InputGeometry, KeyCode, KeyModifiers,
         KeyPress, LineBreakMode, NamedKey, TextError, TextLayout, TextStyle, apply_ime,
@@ -257,11 +257,7 @@ pub enum InputChange {
 }
 
 pub fn emit_input(build: &CapabilityContext, target: EventTarget, value: &str, caret: usize) {
-    let object = Object::builder()
-        .field("value", value)
-        .field("caret", caret as f64)
-        .into();
-    build.emit("input", vec![Value::Object(object)]);
+    build.emit("input");
     build.emit_event(UiEvent::at(target, Event::input(value.to_owned(), caret)));
 }
 

@@ -1,7 +1,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::component::ComponentHandle;
+use super::ComponentHandle;
 use super::event::EventQueue;
 use super::hooks::Hooks;
 use super::slot::Slots;
@@ -121,10 +121,6 @@ impl Build {
 
     pub fn last_component(&self) -> Option<&ComponentHandle> {
         self.components.last()
-    }
-
-    pub(crate) fn queue(&self) -> &EventQueue {
-        &self.queue
     }
 
     pub fn finish(self) -> BuildParts {

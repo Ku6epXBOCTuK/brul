@@ -1,26 +1,20 @@
 use super::*;
-use crate::{Scope, Signal, TestTheme};
+use crate::{Scope, TestTheme};
 
 use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use std::time::Duration;
 
 use brul_gui::{Direction, Size, TextEngine, Texture, Widget};
-use brul_syntax::markup::PropType;
 use brul_syntax::script::{BUILTINS, BuiltinEmit};
 use brul_window::{TimerCommand, WindowCommand, WindowKey};
 
 use crate::run::generated_built;
 use crate::{
-    Binding, BindingTarget, Component, Dyn, Error, EventSet, Expression, RawEventSet, RowInfo,
-    RowKey, Script, ViewError,
+    Binding, BindingTarget, Component, CoreError, EventSet, Expression, RawEventSet, RowInfo,
+    RowKey, ViewError,
 };
-
-const NAMES: &[&str] = &[
-    "shown", "label", "colour", "title", "on", "off", "x", "y", "ran", "seen", "code", "accent",
-    "missing", "icon", "value", "script", "cleaned", "attach", "window", "first", "second",
-    "handled", "count",
-];
 
 fn unknown_theme() -> ViewError {
     ViewError::from(crate::gui::style::StyleError::from(
@@ -30,8 +24,8 @@ fn unknown_theme() -> ViewError {
 
 macro_rules! typed_read {
     ($macro:ident, $name:literal, $ty:ty) => {{
-        fn read(component: &mut Component) -> Result<$ty, Error> {
-            (&component.read($name)?).try_into()
+        fn read(component: &mut Component) -> Result<$ty, CoreError> {
+            Ok(component.slot::<$ty>($name, Default::default())?.get())
         }
         Rc::new(read) as Rc<dyn Expression<$ty>>
     }};
@@ -55,9 +49,8 @@ macro_rules! number {
     };
 }
 
-fn shown(component: &mut Component) -> Result<Value, Error> {
-    let flag = component.read("shown")?.as_flag();
-    Ok(Value::Bool(flag.unwrap_or(false)))
+fn shown(component: &mut Component) -> Result<bool, CoreError> {
+    Ok(component.slot::<bool>("shown", false)?.get())
 }
 
 fn rebuild_shown(
@@ -70,10 +63,7 @@ fn rebuild_shown(
         return Err(unknown_theme());
     }
     let mut widget = Widget::view(Direction::Column, Vec::new());
-    let flag = shown(&mut component.borrow_mut())
-        .ok()
-        .and_then(|value| value.as_flag());
-    if flag.unwrap_or(false) {
+    if shown(&mut component.borrow_mut())? {
         widget.set_children(vec![Widget::text("shown")]);
     }
     Ok((
@@ -94,23 +84,15 @@ fn rebuild_timer_structure(
     _old_rows: &[RowInfo],
 ) -> Result<(Built, Vec<RowInfo>), ViewError> {
     let mut widget = Widget::view(Direction::Column, Vec::new());
-    let flag = shown(&mut component.borrow_mut())
-        .ok()
-        .and_then(|value| value.as_flag())
-        .unwrap_or(false);
-    if flag {
+    if shown(&mut component.borrow_mut())? {
         let child = runtime::instance(
             build,
             component,
             runtime::Instance {
                 theme: ThemeIndex::new(0),
                 view: child_timer_view,
-                script: Some(script_with(schedule_child_tick)),
                 name: "TimerChild",
-                names: NAMES,
                 props: &[],
-                defaults: &[],
-                events: &[],
                 slots: &[],
             },
         )?;
@@ -152,12 +134,13 @@ fn timer_structure_view(
     })
 }
 
-fn list(component: &mut Component) -> Result<Value, Error> {
-    component.read("label")
+fn list(component: &mut Component) -> Result<String, CoreError> {
+    Ok(component.slot::<String>("label", String::new())?.get())
 }
 
-fn list_script(component: &mut Component) -> Result<(), Error> {
-    component.declare("label", Value::Array(Vec::new().into()), false)
+fn list_script(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<String>("label", String::new())?;
+    Ok(())
 }
 
 fn rebuild_timer_rows(
@@ -166,32 +149,21 @@ fn rebuild_timer_rows(
     component: &ComponentHandle,
     old_rows: &[RowInfo],
 ) -> Result<(Built, Vec<RowInfo>), ViewError> {
-    let Value::Array(items) = component.borrow().read("label").map_err(ViewError::from)? else {
-        return Ok((
-            Built {
-                widget: Widget::view(Direction::Column, Vec::new()),
-                bindings: Vec::new(),
-                handlers: Vec::new(),
-                props: Vec::new(),
-            },
-            Vec::new(),
-        ));
-    };
+    let items = list(&mut component.borrow_mut())?;
     let mut matcher = crate::each::RowMatcher::new(old_rows);
     let mut children = Vec::new();
     let mut handlers = Vec::new();
     let mut rows = Vec::new();
-    for (position, item) in items.iter().cloned().enumerate() {
-        let key = RowKey::Explicit(item.clone());
+    for (position, item) in items.split(',').filter(|item| !item.is_empty()).enumerate() {
+        let mut hasher = DefaultHasher::new();
+        item.hash(&mut hasher);
+        let key = RowKey::Explicit(hasher.finish());
         if let Some(other) = matcher.take(&key, position) {
             let old = &old_rows[other];
-            old.component
-                .borrow_mut()
-                .set_scope(Scope::each((item.clone(), position as f64)));
+            old.component.borrow_mut().set_scope(Scope::each(()));
             old.component.borrow().touch();
             rows.push(RowInfo {
                 key,
-                item,
                 widget: old.widget,
                 component: Rc::clone(&old.component),
                 fresh: None,
@@ -204,25 +176,18 @@ fn rebuild_timer_rows(
             runtime::Instance {
                 theme: ThemeIndex::new(0),
                 view: child_timer_view,
-                script: Some(script_with(schedule_child_tick)),
                 name: "TimerChild",
-                names: NAMES,
                 props: &[],
-                defaults: &[],
-                events: &[],
                 slots: &[],
             },
         )?;
         let row_component = Rc::clone(build.last_component().expect("row component"));
-        row_component
-            .borrow_mut()
-            .set_scope(Scope::each((item.clone(), position as f64)));
+        row_component.borrow_mut().set_scope(Scope::each(()));
         let widget = child.widget.id();
         children.push(child.widget);
         handlers.extend(child.handlers);
         rows.push(RowInfo {
             key,
-            item,
             widget,
             component: row_component,
             fresh: Some(children.len() - 1),
@@ -307,29 +272,21 @@ fn structure_rebuilds_when_its_value_changes() {
     let graph = reactive.handle();
     let (component, built, structures, queue) = generated_built(
         structured_view,
-        NAMES,
         ThemeIndex::new(0),
-        &[],
-        Some(script_with(shown_false)),
+        script_with(shown_false),
         graph,
     )
     .expect("launch succeeds");
     let parent = built.widget.id();
-    let mut ui: Ui = Ui::assemble(
-        component,
-        built,
-        ThemeIndex::new(0),
-        structures,
-        None,
-        queue,
-    );
+    let mut ui: Ui = Ui::assemble(component, built, ThemeIndex::new(0), structures, queue);
     reactive.flush();
     assert_eq!(child_count(&ui, parent), 0);
 
     ui.component
         .borrow_mut()
-        .assign("shown", Value::Bool(true))
-        .unwrap();
+        .slot::<bool>("shown", false)
+        .unwrap()
+        .set(true);
     reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(child_count(&ui, parent), 1);
@@ -396,12 +353,8 @@ fn slot_view(
         runtime::Instance {
             theme,
             view: slot_child_view,
-            script: None,
             name: "Slot",
-            names: NAMES,
             props: &[],
-            defaults: &[],
-            events: &[],
             slots: &slots,
         },
     )
@@ -412,7 +365,7 @@ fn a_slot_survives_a_structure_rebuild() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let (_component, _built, structures, _queue) =
-        generated_built(slot_view, NAMES, ThemeIndex::new(0), &[], None, graph).expect("launch");
+        generated_built(slot_view, ThemeIndex::new(0), noop_init, graph).expect("launch");
     assert_eq!(structures.len(), 1);
     let mut build = Build::with_slots(structures[0].slots.clone(), Services::default());
     let rebuilt = (structures[0].rebuild)(
@@ -454,11 +407,7 @@ fn rebuild_bound(
     }
     let mut children = Vec::new();
     let mut bindings = Vec::new();
-    let visible = shown(&mut component.borrow_mut())
-        .ok()
-        .and_then(|value| value.as_flag())
-        .unwrap_or(false);
-    if visible {
+    if shown(&mut component.borrow_mut())? {
         let text = Widget::text("bound");
         bindings.push(Binding::new(
             component,
@@ -494,7 +443,6 @@ mod queue;
 mod timers;
 
 use bindings::*;
-use commands::*;
 use dispatch::*;
 use event_policy::*;
 use handler_events::*;

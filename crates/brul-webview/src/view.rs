@@ -1,16 +1,16 @@
 use brul_gui::{PlatformViewId, Widget};
 use brul_runtime::{Build, Built, ComponentHandle, ViewError};
-use brul_syntax::ast::Position;
-
-const POSITION: Position = Position { line: 0, column: 0 };
 
 pub fn view(
     _theme: Option<&str>,
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    let source = component.borrow_mut().seed::<String>("source", POSITION)?;
-    let visible = component.borrow_mut().seed::<bool>("visible", POSITION)?;
+    let source = component
+        .borrow_mut()
+        .slot::<String>("source", String::new())?
+        .get();
+    let visible = component.borrow_mut().slot::<bool>("visible", false)?.get();
     Ok(Built {
         widget: Widget::platform_view(PlatformViewId::new(build.state_id()), source)
             .visible(visible),

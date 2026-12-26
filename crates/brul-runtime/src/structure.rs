@@ -1,31 +1,35 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use brul_gui::{ThemeIndex, Widget, WidgetId};
-use brul_script::{Component, Error as ScriptError, Scope, Value};
 
 use super::ComponentHandle;
 use super::binding::{Binding, PropBinding};
 use super::build::Build;
+use super::core::{Component, CoreError, Scope};
 use super::error::ViewError;
 use super::event::Handler;
 use super::slot::Slots;
 
 pub trait StructureValue {
-    fn call(&self, component: &mut Component) -> Result<Value, ScriptError>;
+    fn call(&self, component: &mut Component) -> Result<u64, CoreError>;
 }
 
 impl<F, T> StructureValue for F
 where
-    F: Fn(&mut Component) -> Result<T, ScriptError> + 'static,
-    T: Into<Value>,
+    F: Fn(&mut Component) -> Result<T, CoreError>,
+    T: Hash,
 {
-    fn call(&self, component: &mut Component) -> Result<Value, ScriptError> {
-        self(component).map(Into::into)
+    fn call(&self, component: &mut Component) -> Result<u64, CoreError> {
+        let value = self(component)?;
+        let mut hasher = DefaultHasher::new();
+        value.hash(&mut hasher);
+        Ok(hasher.finish())
     }
 }
+
 pub type Rebuilt = Result<(Built, Vec<RowInfo>), ViewError>;
 pub type StructureRebuild = fn(ThemeIndex, &mut Build, &ComponentHandle, &[RowInfo]) -> Rebuilt;
-
 pub type View = fn(ThemeIndex, &mut Build, &ComponentHandle) -> Result<Built, ViewError>;
 
 #[derive(Clone)]
@@ -39,16 +43,15 @@ pub struct Structure {
     pub rebuild: StructureRebuild,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum RowKey {
-    Explicit(Value),
+    Explicit(u64),
     Index(usize),
 }
 
 #[derive(Clone)]
 pub struct RowInfo {
     pub key: RowKey,
-    pub item: Value,
     pub widget: WidgetId,
     pub component: ComponentHandle,
     pub fresh: Option<usize>,
@@ -73,7 +76,7 @@ pub fn register_structure(
         parent,
         each,
         component: Rc::clone(component),
-        scope: component.borrow().scope().clone(),
+        scope: *component.borrow().scope(),
         slots: build.slots(),
         value: Rc::new(value),
         rebuild,

@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use brul::headless::Headless;
-use brul::{Backend, Host, Runtime, ThemeChannel, ThemeIndex, Value, WindowDef, WindowKey};
+use brul::{
+    Backend, Component, CoreError, Runtime, ThemeChannel, ThemeIndex, WindowDef, WindowKey,
+};
 use brul_display_test::{Action, Meta, apply_action, bless_enabled, compare_rgba, png_bytes};
 use brul_gui::{Size, WidgetTree};
 use brul_window::NoopPlatformBackendFactory;
@@ -37,9 +39,10 @@ pub enum DisplayError {
 pub trait DisplayCase {
     fn window() -> WindowDef;
 
-    fn names() -> &'static [&'static str];
-
-    fn seeds() -> Vec<(&'static str, Value)>;
+    fn seeds(component: &mut Component) -> Result<(), CoreError> {
+        let _ = component;
+        Ok(())
+    }
 
     fn scenarios() -> Vec<(&'static str, &'static str)>;
 
@@ -47,10 +50,6 @@ pub trait DisplayCase {
 
     fn theme() -> ThemeChannel {
         ThemeChannel::new(ThemeIndex::new(0))
-    }
-
-    fn host() -> Option<Box<dyn Host>> {
-        None
     }
 
     fn size() -> Size {
@@ -65,12 +64,12 @@ pub trait DisplayCase {
 pub struct Capture {
     pub name: &'static str,
     frame: Vec<u8>,
-    states: HashMap<String, Value>,
+    states: HashMap<String, String>,
 }
 
 impl Capture {
-    pub fn state(&self, name: &str) -> Option<&Value> {
-        self.states.get(name)
+    pub fn state(&self, name: &str) -> Option<&str> {
+        self.states.get(name).map(String::as_str)
     }
 
     pub fn frame(&self) -> &[u8] {
@@ -92,11 +91,8 @@ pub fn run<S: DisplayCase>(output: Option<&Path>) -> Result<Vec<Capture>, Displa
         }
         let mut runtime = Runtime::from_defs(
             vec![window],
-            None,
-            S::names(),
+            S::seeds,
             S::theme(),
-            &S::seeds(),
-            S::host(),
             Arc::new(NoopPlatformBackendFactory),
         )?;
         let spec = runtime.create(key)?;
@@ -144,7 +140,7 @@ pub fn run<S: DisplayCase>(output: Option<&Path>) -> Result<Vec<Capture>, Displa
             .iter()
             .filter_map(|name| {
                 component
-                    .read(name)
+                    .state_text(name)
                     .ok()
                     .map(|value| ((*name).to_owned(), value))
             })

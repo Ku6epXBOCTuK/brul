@@ -122,16 +122,7 @@ fn host_argument_type(name: &str) -> TokenStream {
     match name {
         "String" => quote!(String),
         "Bool" => quote!(bool),
-        "Timer" => quote!(crate::TimerId),
         other => panic!("unsupported host argument type: {other}"),
-    }
-}
-
-fn host_output_type(name: &str) -> TokenStream {
-    match name {
-        "String" => quote!(String),
-        "Void" => quote!(()),
-        other => panic!("unsupported host result type: {other}"),
     }
 }
 
@@ -142,43 +133,19 @@ pub fn markers() -> TokenStream {
         };
         let marker = type_ident(host.marker);
         let name = spec.name;
-        let output = host_output_type(spec.result);
-        let (arguments, parameter, call) = match host.argument {
-            None => (quote!(()), quote!(_arguments), quote!(&[])),
+        let arguments = match host.argument {
+            None => quote!(()),
             Some(argument) => {
                 let ty = host_argument_type(argument);
-                (
-                    quote!((#ty,)),
-                    quote!(arguments),
-                    quote!(&[crate::Value::from(arguments.0)]),
-                )
+                quote!((#ty,))
             }
-        };
-        let invoke = match host.special {
-            Some(HostSpecial::OpenWindow) => quote! {
-                let _ = component.call(#name, #call)?;
-                Ok(())
-            },
-            None => quote! {
-                let _ = component.call(#name, #call)?;
-                Ok(())
-            },
         };
         Some(quote! {
             pub struct #marker;
 
             impl crate::HostCommand for #marker {
                 type Arguments = #arguments;
-                type Output = #output;
-
                 const NAME: &'static str = #name;
-
-                fn invoke(
-                    component: &mut crate::Component,
-                    #parameter: Self::Arguments,
-                ) -> Result<Self::Output, crate::Error> {
-                    #invoke
-                }
             }
         })
     });
@@ -212,56 +179,61 @@ pub fn host_dispatch() -> TokenStream {
         let EmitSpec::Host(host) = spec.emit else {
             return None;
         };
-        let name = spec.name;
         let body = match host.special {
             Some(HostSpecial::OpenWindow) => quote! {
-                let window: String = one_argument(arguments, #name)?;
                 let Some(key) = self.windows.get(window.as_str()) else {
-                    return Err(Error::UnknownWindow(window));
+                    return Err(crate::CoreError::UnknownWindow(window));
                 };
                 self.commands.borrow_mut().push(WindowCommand::Open(*key));
-                Ok(Value::Null)
             },
             None => {
                 let command = type_ident(host.command.expect("a host command"));
                 match host.argument {
                     None => quote! {
-                        no_arguments(arguments, name)?;
                         self.commands.borrow_mut().push(WindowCommand::#command);
-                        Ok(Value::Null)
                     },
-                    Some(argument) => {
-                        let ty = if argument == "Bool" {
-                            quote!(bool)
-                        } else {
-                            quote!(String)
-                        };
-                        quote! {
-                            let value: #ty = one_argument(arguments, #name)?;
-                            self.commands.borrow_mut().push(WindowCommand::#command(value));
-                            Ok(Value::Null)
-                        }
-                    }
+                    Some(_) => quote! {
+                        self.commands.borrow_mut().push(WindowCommand::#command(value));
+                    },
                 }
             }
         };
+        let variant = framework_variant(&host);
+        let binding = match host.special {
+            Some(HostSpecial::OpenWindow) => quote!(FrameworkCommand::#variant(window)),
+            None => match host.argument {
+                None => quote!(FrameworkCommand::#variant),
+                Some(_) => quote!(FrameworkCommand::#variant(value)),
+            },
+        };
         Some(quote! {
-            #name => Some((|| -> Result<Value, Error> { #body })()),
+            #binding => { #body Ok(()) }
         })
     });
 
     quote! {
         impl CommandHost {
-            fn framework_call(
-                &mut self,
-                name: &str,
-                arguments: &[Value],
-            ) -> Option<Result<Value, Error>> {
-                match name {
+            pub(crate) fn framework_call(&mut self, command: FrameworkCommand) -> Result<(), crate::CoreError> {
+                match command {
                     #(#arms)*
-                    _ => None,
+                    FrameworkCommand::App(name) => self.app_command(name),
                 }
             }
         }
     }
+}
+
+fn framework_variant(host: &brul_lang_schema::HostEmit) -> syn::Ident {
+    let name = match host.marker {
+        "SetAlwaysOnTop" => "SetAlwaysOnTop",
+        "OpenWindow" => "OpenWindow",
+        "Exit" => "Exit",
+        "CloseWindow" => "CloseWindow",
+        "DragWindow" => "DragWindow",
+        "ShowWindow" => "ShowWindow",
+        "HideWindow" => "HideWindow",
+        "FocusWindow" => "FocusWindow",
+        other => panic!("unsupported host marker: {other}"),
+    };
+    syn::Ident::new(name, Span::call_site())
 }

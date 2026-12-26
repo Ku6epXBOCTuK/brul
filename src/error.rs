@@ -5,7 +5,7 @@ use crate::{StateId, ViewError};
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
     #[error(transparent)]
-    Script(#[from] crate::Error),
+    Core(#[from] crate::CoreError),
     #[error(transparent)]
     View(#[from] ViewError),
     #[error(transparent)]
@@ -14,6 +14,10 @@ pub enum RunError {
     NoWindows,
     #[error("{0} is not declared")]
     UnknownWindow(WindowKey),
+    #[error("window {0} is not declared")]
+    UnknownWindowName(String),
+    #[error("command {0} is not declared")]
+    UnknownCommand(&'static str),
     #[error("event chain is too deep")]
     EventDepth,
     #[error("widget {0:?} is unknown")]

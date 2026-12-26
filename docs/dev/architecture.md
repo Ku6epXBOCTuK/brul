@@ -1,9 +1,9 @@
 # Architecture
 
 BRUL is a framework for native desktop applications in Rust. It provides a
-declarative UI in its own DSLs. Markup, styles, and script live in one `.brul`
-file. The compiler turns them into widgets on winit and wgpu. BRUL does not
-render HTML. A WebView attaches as a platform view.
+declarative UI in its own DSLs. Markup and styles live in `.brul` files. Rust
+owns typed application state. The compiler turns markup into widgets on winit
+and wgpu. BRUL does not render HTML. A WebView attaches as a platform view.
 
 ## Crates
 
@@ -14,11 +14,12 @@ brul-event             dictionary of raw and semantic events
 brul-gui               primitives, text, and widgets
 brul-layout            geometry: layout types and the taffy adapter
 brul-reactive          minimal core: signals/memo/effect
-brul-script            AST interpreter: values, environment, execution on a component
+brul-runtime           typed component, slots, bindings, events, and structures
 brul-style             style model: properties, values, rules, and cascade
 brul-syntax            SFC splitter, lexer, and DSL parsers that build the AST
 brul-window            winit+wgpu: window, event loop, translation of input into raw events
-examples/hello         example: a window, a host command, and kit buttons
+examples/manual_minimal  hand-written application using typed slots
+examples/manual_table    hand-written table application using typed slots
 ```
 
 A crate is a boundary. Create one when a boundary is needed, not when a second
@@ -29,11 +30,10 @@ dependency is also decided by benefit, not by permission.
 ## Pipeline
 
 ```sh
-app.brul ─ SFC splitter ─> markup | style | script
+app.brul ─ SFC splitter ─> markup | style
   markup ─ parser ─> AST ─ codegen ─> Rust module ─> widgets, bindings, structures
   style  ─ parser ─> snapshots (compile-time constants)
-  script ─ parser ─> AST ─ emission into the same module, execution on a component
-signals ─> effect ─> bindings and structures ─> brul-gui ─> frame
+typed Rust state ─> slots ─> signals ─> effect ─> bindings and structures ─> brul-gui ─> frame
 ```
 
 - Typed state lives in the application, not in widgets.
@@ -256,24 +256,21 @@ Windows-only DirectComposition, which drops other platforms.
 
 ### Build and windows
 
-A generated application's `build.rs` makes one call to the emitter. It writes
-`view.rs`, a `bc_<stem>` module for each included `.brul` file, and its
-`<script>` source as a sibling `.script` file into `OUT_DIR`. The build includes
-them in the binary.
+`build.rs` generates typed `HostCommand` markers and the `CommandHost` dispatch
+from the builtin command table. The application supplies a `StateSeeds` closure
+that declares typed slots on the root `Component` with
+`component.slot::<T>(name, initial)`. Slot types are `bool`, `f64`, `String`,
+`u32`, `i32`, and `usize`. A redeclaration with another type returns
+`CoreError::StateType`.
 
-`main.rs` starts generated code through `brul::run_generated`. Initial values
-arrive as seed objects. Window actions arrive as host commands marked with
-`#[command]`.
-
-A command argument is any type with
-`TryFrom<&brul::Value, Error = brul::Error>`. `brul-script` implements it for
-scalars: `&str`, `String`, `f64`, `bool`, and `usize`. Enums and structs
-implement the trait. `brul::Fields` reads object fields. A conversion error
-reaches the DSL as `Error::Argument` with the command name.
+`main.rs` starts the application through `brul::Example`. Window actions are
+typed `FrameworkCommand` values: `OpenWindow`, `CloseWindow`, `ShowWindow`,
+`HideWindow`, `FocusWindow`, `DragWindow`, `SetAlwaysOnTop`, `Exit`, and `App`.
+Command arguments are Rust fields, not untagged values.
 
 `run_generated` creates one `Component` and one `Ui` per open window. Windows
-share script and signals but have their own trees, handlers, and command queues.
-A window event is attributed to that window.
+share the root component and signals but have their own trees, handlers, and
+command queues. A window event is attributed to that window.
 
 `openWindow(name)` opens the declaration by name. An already open window moves
 to the front. `exit()` and `closeWindow()` close the current window. Closing the
@@ -288,28 +285,16 @@ invalidates layout and shaped text when a theme key changes a `px` property.
 
 `run_generated_with` differs from `run_generated` only in its last argument.
 Before the loop starts, it gives the caller a `brul::Handle`. A background
-thread uses it to write a DSL variable (`handle.set("live", true)`) or call a
-script function (`handle.call("hide")`, and with arguments
-`handle.call_with("show", vec!["main".into()])`). The string path stays
-low-level.
+thread uses it to write a named slot (`handle.set("screen", "home")`), call a
+typed `FrameworkCommand` (`handle.call(FrameworkCommand::HideWindow)`), or emit
+a widget event (`handle.widget(state, "message")`). Slot text is parsed once
+through `FromStr` for the declared slot type.
 
 `Handle` is cloneable and outlives the thread. Messages are applied in the event
 loop after wake-up and redraw windows. After the loop exits, `wake` does
-nothing, so a hanging thread does not panic.
-
-Codegen prints `generated::Script` next to the module. It wraps `Handle` with
-one method per script function and its arguments, for example
-`script.say_hello()` and `script.bump(2)`. A method sends a typed message. A
-typo in a name does not compile through the wrapper. Dynamic values pass through
-`brul::Dyn`. Conversion to the runtime representation stays inside `brul`.
-
-`build.rs` reads `#[command]` signatures from Rust sources.
-`script::validate_build` checks call names and types at build time. A typo or a
-wrong type stops `cargo build` with a path and line number from the `.brul`
-file. The generated call goes through the typed marker `HostCommand`.
-`Host::call(&str, &[Value])` remains the low-level path for dynamic calls. The
-annotated Rust function keeps its own name and typed signature; the macro adds
-hidden adapters for both paths and does not replace the function body.
+nothing, so a hanging thread does not panic. `--set name=value` and
+`--capture state:name=value` use the same text-to-slot parse. They are the only
+dynamic text boundary in the application path.
 
 Why: a theme change tests the whole path before rewriting DSL. Selection, hover
 and press from the `pointer` policy, checkboxes, and startup all go through the
@@ -330,9 +315,10 @@ Environment variables and host functions are not signals. Reading them
 subscribes to one shared `external` signal. A variable write and `touch()` move
 that signal.
 
-Generated closures compute binding values. The module uses
-`brul::Dyn::{binary, unary, template}`, `component.call_dynamic`, and property
-reads through `component.read_id`. There is no baked-in AST.
+Typed expressions compute binding values by reading `Slot<T>` signals through
+`Component::slot`. Prop expressions write typed slots with
+`PropExpression::apply`. Event handlers implement `EventCall` and receive
+`&mut Component`. There is no baked-in AST and no runtime value enum.
 
 `if` and `each` structures compile into `value` and `rebuild` functions. An
 effect watches the condition and queues the structure. `Ui::settle` replaces the
@@ -354,9 +340,9 @@ An event finds its handler through a "widget and event kind" index, not by
 walking a list. The list changes only during a rebuild and at its tail. The
 index is rebuilt there too.
 
-Raw pointer events carry coordinates and modifiers for policies. Script is not
-called from them, so no argument object is allocated. An argument object is
-built only for semantic `key` and `input` events.
+Raw pointer events carry coordinates and modifiers for policies. Policies read
+typed slots and typed attach state through `CapabilityContext`. Event handlers
+receive `&mut Component` and need no argument object.
 
 Builds use an explicit context. `view` and `rebuild` receive `&mut brul::Build`.
 It holds the current component slots, services (`states`, `event_sink`,

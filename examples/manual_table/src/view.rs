@@ -11,8 +11,9 @@ use brul::policy::{
     __brul_attach_scroll_cleanup, __brul_attach_scroll_raw_event,
 };
 use brul::{
-    Backend, Background, Built, Capability, ComponentHandle, Dispatch, Dyn, HookResult, Hooks,
-    RawEventSet, RawKind, StateId, UiEvent, ViewError, WindowConfig, WindowDef, WindowSettings,
+    Backend, Background, Built, Capability, ComponentHandle, CoreError, Dispatch, HookResult,
+    Hooks, RawEventSet, RawKind, StateId, UiEvent, ViewError, WindowConfig, WindowDef,
+    WindowSettings,
 };
 
 use crate::app::raw_event;
@@ -239,7 +240,7 @@ fn editor_widget() -> Widget {
         })
 }
 
-fn apply(context: &brul::CapabilityContext, _params: &[Dyn]) -> Result<(), ViewError> {
+fn apply(context: &brul::CapabilityContext) -> Result<(), ViewError> {
     crate::app::attach(context)
 }
 
@@ -252,16 +253,6 @@ pub fn view(
     build: &mut brul::Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    let rows = component
-        .borrow()
-        .read("rows")
-        .ok()
-        .and_then(|value| match value {
-            brul::Value::Number(number) => Some(number.max(0.0) as usize),
-            _ => None,
-        })
-        .unwrap_or(100_000);
-    component.borrow_mut().set_state(rows);
     build.capability(Capability::hooks(Hooks {
         target: EventTarget::Window,
         state: StateId::source("brul", "scroll"),
@@ -418,15 +409,10 @@ pub fn view(
     })
 }
 
-pub fn names() -> &'static [&'static str] {
-    &["rows", "scroll", "focus", "sort"]
-}
-
-pub fn seeds() -> Vec<(&'static str, brul::Value)> {
-    vec![
-        ("rows", brul::Value::from(100_000.0)),
-        ("scroll", brul::Value::from(0.0)),
-        ("focus", brul::Value::from("note")),
-        ("sort", brul::Value::from("none")),
-    ]
+pub fn seeds(component: &mut brul::Component) -> Result<(), CoreError> {
+    component.slot::<usize>("rows", 100_000)?;
+    component.slot::<i32>("scroll", 0)?;
+    component.slot::<String>("focus", "note".to_owned())?;
+    component.slot::<String>("sort", "none".to_owned())?;
+    Ok(())
 }

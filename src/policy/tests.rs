@@ -11,9 +11,9 @@ use crate::policy::{
 };
 use crate::ui::AssemblyParts;
 use crate::{
-    Built, CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventKind,
-    EventQueue, EventSet, EventTarget, HookResult, Hooks, RawEvent, RawEventSet, RawKind,
-    RawUiEvent, StateId, Ui, UiEvent, ViewError,
+    Built, CapabilityContext, Component, ComponentHandle, Dispatch, Event, EventKind, EventQueue,
+    EventSet, EventTarget, HookResult, Hooks, RawEvent, RawEventSet, RawKind, RawUiEvent, StateId,
+    Ui, UiEvent, ViewError,
     gui::{
         Dimension, KeyModifiers, KeyPress, LayoutStyle, Size, StyleSet, TextEngine, ThemeIndex,
         Widget, WidgetId, WidgetStyle, ZOrder,
@@ -55,7 +55,7 @@ fn ignore_raw(_ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
     Ok(Dispatch::CONTINUE)
 }
 
-fn noop_apply(_ctx: &CapabilityContext, _params: &[Dyn]) -> Result<(), ViewError> {
+fn noop_apply(_ctx: &CapabilityContext) -> Result<(), ViewError> {
     Ok(())
 }
 

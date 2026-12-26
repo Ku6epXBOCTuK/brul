@@ -1,18 +1,9 @@
 macro_rules! typed_expr {
     ($macro:ident, $name:literal, $ty:ty) => {{
-        fn read(component: &mut Component) -> Result<$ty, ScriptError> {
-            (&component.read($name)?).try_into()
+        fn read(component: &mut Component) -> Result<$ty, CoreError> {
+            Ok(component.slot::<$ty>($name, Default::default())?.get())
         }
         Rc::new(read) as Rc<dyn Expression<$ty>>
-    }};
-}
-
-macro_rules! expr {
-    ($name:literal) => {{
-        fn read(component: &mut Component) -> Result<Dyn, ScriptError> {
-            Ok(Dyn::from(component.read($name)?))
-        }
-        Rc::new(read) as Rc<dyn Expression<Dyn>>
     }};
 }
 

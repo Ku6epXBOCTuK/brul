@@ -5,7 +5,7 @@ use brul::gui::{
     RawUiEvent, VerticalAlign, WidgetId,
 };
 use brul::kit::InputChange;
-use brul::{CapabilityContext, Dispatch, HookResult, PainterGuard, Value, ViewError};
+use brul::{CapabilityContext, Dispatch, HookResult, PainterGuard, ViewError};
 
 use crate::editor::{Editor, InputSnapshot, TextContent, TextPainter, text_vertical_offset};
 use crate::layout::*;
@@ -57,14 +57,17 @@ pub struct TableApp {
 }
 
 pub fn attach(context: &CapabilityContext) -> Result<(), ViewError> {
-    let rows = *context.component().borrow_mut().state::<usize>();
+    let rows = context
+        .component()
+        .borrow_mut()
+        .slot::<usize>("rows", 100_000)?
+        .get();
     let app = TableApp::new(rows, context.scale());
     context.set_state(app);
-    context
-        .get_state::<TableApp>()
-        .expect("table state")
-        .borrow_mut()
-        .project(context)
+    let Some(state) = context.get_state::<TableApp>() else {
+        return Ok(());
+    };
+    state.borrow_mut().project(context)
 }
 
 pub fn raw_event(context: &CapabilityContext, event: &RawUiEvent) -> HookResult {
@@ -658,10 +661,16 @@ impl TableApp {
 
     fn assign_state(&self, context: &CapabilityContext, scroll: i32) -> Result<(), ViewError> {
         let mut component = context.component().borrow_mut();
-        component.assign("rows", Value::from(self.model.row_count() as f64))?;
-        component.assign("scroll", Value::from(scroll as f64))?;
-        component.assign("focus", Value::from(self.focus_name()))?;
-        component.assign("sort", Value::from(self.sort_name()))?;
+        component
+            .slot::<usize>("rows", 100_000)?
+            .set(self.model.row_count());
+        component.slot::<i32>("scroll", 0)?.set(scroll);
+        component
+            .slot::<String>("focus", "note".to_owned())?
+            .set(self.focus_name().to_owned());
+        component
+            .slot::<String>("sort", "none".to_owned())?
+            .set(self.sort_name());
         Ok(())
     }
 

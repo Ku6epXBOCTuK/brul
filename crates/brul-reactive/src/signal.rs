@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::marker::PhantomData;
 use std::rc::Rc;
 
 use crate::ReactiveHandle;
@@ -20,7 +19,7 @@ use crate::graph::Kind;
 pub struct Signal<T> {
     handle: ReactiveHandle,
     id: u32,
-    value: PhantomData<fn() -> T>,
+    value: Rc<RefCell<T>>,
 }
 
 impl<T> Clone for Signal<T> {
@@ -28,19 +27,19 @@ impl<T> Clone for Signal<T> {
         Self {
             handle: self.handle.clone(),
             id: self.id,
-            value: PhantomData,
+            value: Rc::clone(&self.value),
         }
     }
 }
 
 impl<T: 'static> Signal<T> {
     pub(crate) fn new(handle: ReactiveHandle, value: T) -> Self {
+        let cell = Rc::new(RefCell::new(value));
+        let id = handle.graph.create(Kind::Signal, None);
         Self {
-            id: handle
-                .graph
-                .create(Kind::Signal, Rc::new(RefCell::new(value))),
             handle,
-            value: PhantomData,
+            id,
+            value: cell,
         }
     }
 }
@@ -48,23 +47,29 @@ impl<T: 'static> Signal<T> {
 impl<T: Clone + 'static> Signal<T> {
     pub fn get(&self) -> T {
         self.handle.graph.track(self.id);
-        let cell = self.handle.graph.payload::<RefCell<T>>(self.id);
-        cell.borrow().clone()
+        self.value.borrow().clone()
     }
+}
 
+impl<T: Clone + PartialEq + 'static> Signal<T> {
     pub fn set(&self, value: T) {
-        {
-            let cell = self.handle.graph.payload::<RefCell<T>>(self.id);
-            *cell.borrow_mut() = value;
+        let mut current = self.value.borrow_mut();
+        if *current == value {
+            return;
         }
+        *current = value;
+        drop(current);
         self.handle.graph.notify(self.id);
     }
 
     pub fn update(&self, f: impl FnOnce(&mut T)) {
-        {
-            let cell = self.handle.graph.payload::<RefCell<T>>(self.id);
-            f(&mut cell.borrow_mut());
+        let mut current = self.value.borrow_mut();
+        let before = current.clone();
+        f(&mut current);
+        if *current == before {
+            return;
         }
+        drop(current);
         self.handle.graph.notify(self.id);
     }
 }

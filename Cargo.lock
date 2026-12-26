@@ -311,7 +311,6 @@ dependencies = [
  "brul-macros",
  "brul-reactive",
  "brul-runtime",
- "brul-script",
  "brul-style",
  "brul-syntax",
  "brul-test-fixtures",
@@ -434,7 +433,6 @@ dependencies = [
  "brul-macros",
  "brul-reactive",
  "brul-runtime",
- "brul-script",
  "brul-style",
  "brul-syntax",
 ]
@@ -491,22 +489,11 @@ dependencies = [
  "brul-event",
  "brul-gpu",
  "brul-gui",
+ "brul-ident",
  "brul-reactive",
- "brul-script",
  "brul-syntax",
  "brul-test-fixtures",
  "log",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "brul-script"
-version = "0.1.0"
-dependencies = [
- "brul-ident",
- "brul-lang-gen",
- "brul-reactive",
- "brul-syntax",
  "thiserror 2.0.21",
 ]
 
@@ -560,7 +547,6 @@ version = "0.1.0"
 dependencies = [
  "brul-gui",
  "brul-runtime",
- "brul-script",
  "brul-syntax",
  "image",
  "thiserror 2.0.21",

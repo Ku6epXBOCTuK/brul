@@ -1,48 +1,23 @@
 use std::hint::black_box;
 use std::time::Duration;
 
-use brul::{Component, Object, Scope, Value, VariableId};
+use brul::{Component, Scope};
 use criterion::{Criterion, criterion_group, criterion_main};
-
-const NAMES: &[&str] = &["item", "position", "icon", "name", "path", "selected"];
-
-type Row = (Value, f64);
-
-fn item() -> Value {
-    Value::Object(
-        Object::builder()
-            .field("icon", Value::String("folder".into()))
-            .field("name", Value::String("projects".into()))
-            .field("path", Value::String("C:/projects".into()))
-            .field("isDefault", Value::Bool(false))
-            .into(),
-    )
-}
-
-fn row_scope() -> Scope {
-    Scope::each((item(), 0.0_f64))
-}
 
 fn prop_component() -> Component {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let mut component = Component::new(graph);
-    component.set_names(NAMES);
     component
-        .declare_property(VariableId::from_index(2), Value::String("folder".into()))
-        .unwrap();
+        .slot::<String>("icon", "folder".to_owned())
+        .expect("slot");
     component
-        .declare_property(VariableId::from_index(3), Value::String("projects".into()))
-        .unwrap();
+        .slot::<String>("name", "projects".to_owned())
+        .expect("slot");
     component
-        .declare_property(
-            VariableId::from_index(4),
-            Value::String("C:/projects".into()),
-        )
-        .unwrap();
-    component
-        .declare_property(VariableId::from_index(5), Value::Bool(false))
-        .unwrap();
+        .slot::<String>("path", "C:/projects".to_owned())
+        .expect("slot");
+    component.slot::<bool>("selected", false).expect("slot");
     component
 }
 
@@ -60,52 +35,64 @@ fn group<'a>(
 
 fn read(c: &mut Criterion) {
     let mut group = group(c, "read");
-    let property = prop_component();
+    let mut property = prop_component();
     group.bench_function("property_string", |b| {
-        b.iter(|| black_box(property.read("name").unwrap()));
-    });
-    group.bench_function("property_string_id", |b| {
-        b.iter(|| black_box(property.read_id(VariableId::from_index(3)).unwrap()));
+        b.iter(|| {
+            black_box(
+                property
+                    .slot::<String>("name", String::new())
+                    .expect("slot")
+                    .get(),
+            )
+        });
     });
     group.bench_function("property_scalar", |b| {
-        b.iter(|| black_box(property.read("selected").unwrap()));
+        b.iter(|| {
+            black_box(
+                property
+                    .slot::<bool>("selected", false)
+                    .expect("slot")
+                    .get(),
+            )
+        });
     });
-    group.bench_function("property_scalar_id", |b| {
-        b.iter(|| black_box(property.read_id(VariableId::from_index(5)).unwrap()));
-    });
-    let scope = row_scope();
-    group.bench_function("each_scope_item", |b| {
-        b.iter(|| black_box(scope.get::<Row>().unwrap().0.clone()));
-    });
-    group.bench_function("each_scope_position", |b| {
-        b.iter(|| black_box(scope.get::<Row>().unwrap().1));
+    let scope = Scope::each(0.0_f64);
+    group.bench_function("each_scope", |b| {
+        b.iter(|| black_box(scope));
     });
     group.finish();
 }
 
 fn binding(c: &mut Criterion) {
     let mut group = group(c, "binding");
-    let scope = row_scope();
+    let scope = Scope::each(0.0_f64);
     let mut component = prop_component();
     group.bench_function("props_read", |b| {
         b.iter(|| {
-            component.set_scope(scope.clone());
-            black_box(component.read("icon").unwrap());
-            black_box(component.read("name").unwrap());
-            black_box(component.read("path").unwrap());
-        });
-    });
-    group.bench_function("props_read_id", |b| {
-        b.iter(|| {
-            component.set_scope(scope.clone());
-            black_box(component.read_id(VariableId::from_index(2)).unwrap());
-            black_box(component.read_id(VariableId::from_index(3)).unwrap());
-            black_box(component.read_id(VariableId::from_index(4)).unwrap());
+            component.set_scope(scope);
+            black_box(
+                component
+                    .slot::<String>("icon", String::new())
+                    .expect("slot")
+                    .get(),
+            );
+            black_box(
+                component
+                    .slot::<String>("name", String::new())
+                    .expect("slot")
+                    .get(),
+            );
+            black_box(
+                component
+                    .slot::<String>("path", String::new())
+                    .expect("slot")
+                    .get(),
+            );
         });
     });
     group.bench_function("scope_swap", |b| {
         b.iter(|| {
-            component.set_scope(scope.clone());
+            component.set_scope(scope);
         });
     });
     group.finish();

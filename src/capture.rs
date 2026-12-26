@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use crate::Value;
-
 #[derive(Debug, thiserror::Error)]
 pub enum CapturePlanError {
     #[error("{0} needs a value")]
@@ -16,13 +14,13 @@ pub enum CapturePlanError {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct StateTrigger {
     pub(crate) name: String,
-    pub(crate) value: Value,
+    pub(crate) value: String,
     pub(crate) frames: u32,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct CapturePlan {
-    pub(crate) assignments: Vec<(String, Value)>,
+    pub(crate) assignments: Vec<(String, String)>,
     pub(crate) states: Vec<StateTrigger>,
     pub(crate) saved: Arc<Mutex<Vec<PathBuf>>>,
     pub(crate) list: bool,
@@ -46,7 +44,7 @@ impl CapturePlan {
                         .split_once('=')
                         .ok_or(CapturePlanError::MissingValue("--set name=value"))?;
                     plan.assignments
-                        .push((name.trim().to_owned(), parse_value(value.trim())));
+                        .push((name.trim().to_owned(), value.trim().to_owned()));
                 }
                 "--capture" => {
                     let spec = args
@@ -58,17 +56,6 @@ impl CapturePlan {
             }
         }
         Ok(plan)
-    }
-}
-
-fn parse_value(text: &str) -> Value {
-    match text {
-        "true" => Value::Bool(true),
-        "false" => Value::Bool(false),
-        _ => match text.parse::<f64>() {
-            Ok(number) => Value::Number(number),
-            Err(_) => Value::from(text),
-        },
     }
 }
 
@@ -85,10 +72,7 @@ fn parse_spec(spec: &str) -> Result<StateTrigger, CapturePlanError> {
                 let (state_name, state_value) = value
                     .split_once('=')
                     .ok_or(CapturePlanError::MissingValue("state name=value"))?;
-                state = Some((
-                    state_name.trim().to_owned(),
-                    parse_value(state_value.trim()),
-                ));
+                state = Some((state_name.trim().to_owned(), state_value.trim().to_owned()));
             }
             "frames" => {
                 frames = Some(
@@ -123,13 +107,13 @@ mod tests {
         .expect("plan");
         assert_eq!(
             plan.assignments,
-            [("view".to_owned(), Value::from("calendar"))]
+            [("view".to_owned(), "calendar".to_owned())]
         );
         assert_eq!(
             plan.states,
             [StateTrigger {
                 name: "view".to_owned(),
-                value: Value::from("calendar"),
+                value: "calendar".to_owned(),
                 frames: 10,
             }]
         );

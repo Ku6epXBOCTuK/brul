@@ -81,7 +81,7 @@ impl ExternalTexture for Player {
         while inner.elapsed >= inner.next {
             let Some(frame) = inner.decoder.next() else {
                 inner.playing = false;
-                emit_widget_event(&self.sink, self.state, "ended", Vec::new());
+                emit_widget_event(&self.sink, self.state, "ended");
                 break;
             };
             let width = frame.width;
@@ -121,20 +121,18 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use brul_script::Value;
-
     use super::*;
     use crate::decoder::Frames;
 
     #[derive(Default)]
-    struct Recorder(Arc<Mutex<Vec<String>>>);
+    struct Recorder(Arc<Mutex<Vec<&'static str>>>);
 
     impl EventSink for Recorder {
-        fn widget(&self, _state: StateId, event: &str, _arguments: Vec<Value>) {
+        fn widget(&self, _state: StateId, event: &'static str) {
             self.0
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
-                .push(event.to_owned());
+                .push(event);
         }
     }
 
@@ -202,9 +200,9 @@ mod tests {
         assert!(player.advance(Duration::from_millis(20)).changed);
         assert_eq!(player.snapshot().revision, player.snapshot().revision);
         assert!(!player.is_playing());
-        assert_eq!(*events.lock().unwrap(), vec!["ended".to_owned()]);
+        assert_eq!(*events.lock().unwrap(), vec!["ended"]);
 
         assert!(!player.advance(Duration::from_millis(20)).changed);
-        assert_eq!(*events.lock().unwrap(), vec!["ended".to_owned()]);
+        assert_eq!(*events.lock().unwrap(), vec!["ended"]);
     }
 }

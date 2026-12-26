@@ -3,48 +3,30 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use brul_window::{Waker, WindowCommand, WindowKey};
 
-use crate::{RunError, StateId, Value};
+use crate::{FrameworkCommand, RunError, StateId};
 
 type Reply = SyncSender<Option<RunError>>;
 
 pub enum Message {
-    Set(String, Value),
-    Call(String, Vec<Value>),
-    Invoke(Box<dyn std::any::Any + Send>),
-    Widget {
-        state: StateId,
-        event: String,
-        arguments: Vec<Value>,
-    },
-    Tracked {
-        message: Box<Message>,
-        reply: Reply,
-    },
+    Set { name: String, value: String },
+    Call(FrameworkCommand),
+    Widget { state: StateId, event: &'static str },
+    Tracked { message: Box<Message>, reply: Reply },
 }
 
 impl std::fmt::Debug for Message {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Set(name, value) => formatter
-                .debug_tuple("Set")
-                .field(name)
-                .field(value)
+            Self::Set { name, value } => formatter
+                .debug_struct("Set")
+                .field("name", name)
+                .field("value", value)
                 .finish(),
-            Self::Call(name, arguments) => formatter
-                .debug_tuple("Call")
-                .field(name)
-                .field(arguments)
-                .finish(),
-            Self::Invoke(_) => formatter.write_str("Invoke(..)"),
-            Self::Widget {
-                state,
-                event,
-                arguments,
-            } => formatter
+            Self::Call(command) => formatter.debug_tuple("Call").field(command).finish(),
+            Self::Widget { state, event } => formatter
                 .debug_struct("Widget")
                 .field("state", state)
                 .field("event", event)
-                .field("arguments", arguments)
                 .finish(),
             Self::Tracked { message, .. } => {
                 formatter.debug_tuple("Tracked").field(message).finish()
@@ -92,9 +74,9 @@ pub struct ScopedMessage {
     pub(crate) message: Message,
 }
 
-/// A path from a background thread into the DSL: `Handle` is addressed to a
-/// window, cloneable, outlives the thread and is safe after the event loop
-/// exits.
+/// A path from a background thread into the framework: `Handle` is addressed
+/// to a window, cloneable, outlives the thread and is safe after the event
+/// loop exits.
 #[derive(Clone)]
 pub struct Handle {
     queue: Arc<Mutex<Vec<ScopedMessage>>>,
@@ -122,8 +104,11 @@ impl Handle {
         }
     }
 
-    pub fn set(&self, name: &str, value: impl Into<Value>) {
-        self.push(Message::Set(name.to_owned(), value.into()));
+    pub fn set(&self, name: impl Into<String>, value: impl Into<String>) {
+        self.push(Message::Set {
+            name: name.into(),
+            value: value.into(),
+        });
     }
 
     pub fn capture_state(&self, state: impl Into<String>, after_frames: u32) {
@@ -136,21 +121,19 @@ impl Handle {
         );
     }
 
-    pub fn call(&self, function: &str) {
-        self.call_with(function, Vec::new());
+    pub fn call(&self, command: FrameworkCommand) {
+        self.push(Message::Call(command));
     }
 
-    /// Calls a script function with `arguments` and wakes the event loop.
-    pub fn call_with(&self, function: &str, arguments: Vec<Value>) {
-        self.push(Message::Call(function.to_owned(), arguments));
+    pub fn try_set(&self, name: impl Into<String>, value: impl Into<String>) -> Receipt {
+        self.tracked(Message::Set {
+            name: name.into(),
+            value: value.into(),
+        })
     }
 
-    pub fn try_set(&self, name: &str, value: impl Into<Value>) -> Receipt {
-        self.tracked(Message::Set(name.to_owned(), value.into()))
-    }
-
-    pub fn try_call(&self, function: &str, arguments: Vec<Value>) -> Receipt {
-        self.tracked(Message::Call(function.to_owned(), arguments))
+    pub fn try_call(&self, command: FrameworkCommand) -> Receipt {
+        self.tracked(Message::Call(command))
     }
 
     fn tracked(&self, message: Message) -> Receipt {
@@ -165,12 +148,8 @@ impl Handle {
         }
     }
 
-    pub fn widget(&self, state: StateId, event: impl Into<String>, arguments: Vec<Value>) {
-        self.push(Message::Widget {
-            state,
-            event: event.into(),
-            arguments,
-        });
+    pub fn widget(&self, state: StateId, event: &'static str) {
+        self.push(Message::Widget { state, event });
     }
 
     pub fn send<M: Into<Message> + Send + 'static>(&self, message: M) {
@@ -201,6 +180,7 @@ mod tests {
     use brul_window::WindowKey;
 
     use super::{Message, Receipt, RunError, ScopedMessage, mpsc, take};
+    use crate::FrameworkCommand;
 
     #[test]
     fn a_message_crosses_threads() {
@@ -238,34 +218,36 @@ mod tests {
     fn taking_drains_the_queue() {
         let queue = Mutex::new(vec![ScopedMessage {
             window: WindowKey(1),
-            message: Message::Call("refresh".to_owned(), Vec::new()),
+            message: Message::Call(FrameworkCommand::Exit),
         }]);
 
         let messages = take(&queue);
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].window, WindowKey(1));
-        assert!(
-            matches!(&messages[0].message, Message::Call(name, arguments) if name == "refresh" && arguments.is_empty())
-        );
+        assert!(matches!(
+            &messages[0].message,
+            Message::Call(FrameworkCommand::Exit)
+        ));
         assert!(take(&queue).is_empty());
     }
 
     #[test]
     fn message_debug_covers_every_variant() {
-        use crate::{StateId, Value};
+        use crate::StateId;
 
         let (reply, _receiver) = mpsc::sync_channel(1);
         let messages = [
-            Message::Set("name".to_owned(), Value::String("x".into())),
-            Message::Call("refresh".to_owned(), vec![Value::Bool(true)]),
-            Message::Invoke(Box::new(7_u32)),
+            Message::Set {
+                name: "view".to_owned(),
+                value: "calendar".to_owned(),
+            },
+            Message::Call(FrameworkCommand::SetAlwaysOnTop(true)),
             Message::Widget {
                 state: StateId::source("test", "widget"),
-                event: "click".to_owned(),
-                arguments: vec![Value::Number(1.0)],
+                event: "click",
             },
             Message::Tracked {
-                message: Box::new(Message::Call("inner".to_owned(), Vec::new())),
+                message: Box::new(Message::Call(FrameworkCommand::CloseWindow)),
                 reply,
             },
         ];

@@ -1,4 +1,6 @@
 use super::*;
+use crate::FrameworkCommand;
+
 #[test]
 fn closing_a_window_drops_its_ui() {
     let mut runtime = runtime(ThemeIndex::new(0));
@@ -36,49 +38,13 @@ fn settings_view(
     key_view(component, key_exit)
 }
 
-fn key_exit(component: &mut Component, arguments: &[Dyn]) -> Result<Dyn, crate::Error> {
-    if arguments[0].field("code")?.as_text()? == "Escape" {
-        <crate::builtins::Exit as crate::HostCommand>::invoke(component, ())?;
-    }
-    Ok(Dyn::null())
-}
-
-fn key_exit_dispatch(
-    component: &mut Component,
-    name: &str,
-    arguments: Vec<Dyn>,
-) -> Result<Dyn, crate::Error> {
-    if name != "handleKey" && name != "handleSettingsKey" {
-        return Err(crate::Error::UnknownFunction(name.to_owned()));
-    }
-    let code = brul_script::eval::read_field(&Value::from(arguments[0].clone()), "code")?;
-    if matches!(code, Value::String(text) if text.as_ref() == "Escape") {
-        brul_script::eval::call(component, "exit", Vec::new())?;
-    }
-    Ok(Dyn::null())
+fn key_exit(component: &mut Component) -> Result<(), CoreError> {
+    component.call(FrameworkCommand::Exit)
 }
 
 #[test]
 fn a_key_closes_only_the_window_that_received_it() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let names: &'static [&'static str] = &["handleKey", "handleSettingsKey", "exit", "ev", "code"];
-    let script = Script::Generated {
-        init: noop_init,
-        dispatch: key_exit_dispatch,
-    };
-    let component = generated_component(names, Some(script), &[], graph).expect("component");
-    let commands = Rc::new(RefCell::new(Vec::new()));
-    let keys = HashMap::from([
-        ("Picker".to_owned(), WindowKey(0)),
-        ("Settings".to_owned(), WindowKey(1)),
-    ]);
-    component.borrow_mut().set_host(CommandHost {
-        commands: Rc::clone(&commands),
-        app: None,
-        windows: Rc::new(keys),
-    });
-    let defs = vec![
+    let mut runtime = runtime_with(vec![
         WindowDef {
             name: "Picker",
             config: WindowConfig::default(),
@@ -91,16 +57,7 @@ fn a_key_closes_only_the_window_that_received_it() {
             view: settings_view,
             setup: |_| {},
         },
-    ];
-    let mut runtime = Runtime::new(
-        defs,
-        reactive,
-        component,
-        commands,
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Vec::new(),
-        None,
-    );
+    ]);
     runtime.create(WindowKey(0)).expect("picker");
     runtime.create(WindowKey(1)).expect("settings");
 

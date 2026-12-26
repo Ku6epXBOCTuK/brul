@@ -1,6 +1,5 @@
 //! Builtin `Canvas` view for the `.brul` markup.
 
-use crate::ast::Position;
 use crate::gui::{CanvasSpec, ThemeIndex, Widget};
 use crate::{Build, Built, ComponentHandle, ViewError};
 
@@ -11,10 +10,12 @@ pub fn view(
 ) -> Result<Built, ViewError> {
     let animated = component
         .borrow_mut()
-        .seed::<bool>("animated", Position::default())?;
+        .slot::<bool>("animated", false)?
+        .get();
     let focusable = component
         .borrow_mut()
-        .seed::<bool>("focusable", Position::default())?;
+        .slot::<bool>("focusable", false)?
+        .get();
     Ok(Built {
         widget: Widget::canvas(CanvasSpec::new().animated(animated)).focusable(focusable),
         bindings: Vec::new(),

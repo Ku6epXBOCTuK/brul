@@ -2,18 +2,17 @@
 
 extern crate self as brul;
 
-pub mod builtins;
 pub mod canvas;
 #[cfg(debug_assertions)]
 mod capture;
 mod each;
 mod error;
-mod event;
 mod handle;
 pub mod policy;
 
 pub use brul_kit as kit;
 pub use handle::Message;
+include!(concat!(env!("OUT_DIR"), "/lang_builtin_markers.rs"));
 pub mod logging;
 mod run;
 mod ui;
@@ -25,25 +24,21 @@ pub use brul_gui::{
     ImeApplyOutcome, LineBreakMode, Position, RawUiEvent, ThemeChannel, ThemeIndex, ThemeSwitch,
     UiEvent, apply_ime, normalize_paste,
 };
-pub use brul_macros::{attach, command, effect, host, widget};
+pub use brul_macros::{attach, effect, widget};
 pub use brul_reactive::{Effect, EffectScope, Reactive, ReactiveHandle, Signal};
 pub use brul_runtime::{
     Attachment, Binding, BindingTarget, Build, BuildParts, Built, Capability, CapabilityContext,
-    ClassResolver, Clipboard, ComponentEvent, ComponentHandle, DEFAULT_SLOT, Dispatch, Element,
-    EventQueue, EventSink, Expression, FlagExpression, Handler, HookResult, Hooks, Instance,
-    NumberExpression, PainterGuard, PropArgument, PropBinding, PropExpression, RawEvent,
-    RawEventHook, RawEventSet, RawKind, Rebuilt, RowInfo, RowKey, Services, SharedStates,
-    SlotArgument, Slots, StateId, States, Structure, TextExpression, View, ViewError,
-    apply_capability, emit_widget_event, instance, register_structure, slot,
-};
-pub use brul_script::{
-    Component, Dyn, Error, EventCall, Fields, FunctionName, Host, HostCommand, Items, Object,
-    ObjectBuilder, Scope, Script, TimerId, TimerKind, TimerOwner, TimerRequest, Value, VariableId,
-    command_argument, items, noop_event,
+    ClassResolver, Clipboard, CommandSink, Component, ComponentHandle, CoreError, DEFAULT_SLOT,
+    Dispatch, Element, EventCall, EventQueue, EventSink, Expression, FlagExpression,
+    FrameworkCommand, FunctionName, Handler, HookResult, Hooks, Host, HostCommand, ImageExpression,
+    Instance, NumberExpression, PainterGuard, PropArgument, PropBinding, PropExpression, PropValue,
+    RawEvent, RawEventHook, RawEventSet, RawKind, Rebuilt, RowInfo, RowKey, Scope, Services,
+    SharedStates, Slot, SlotArgument, SlotKind, Slots, StateId, States, Structure, TextExpression,
+    TimerId, TimerKind, TimerOwner, TimerRequest, View, ViewError, apply_capability,
+    emit_widget_event, instance, noop_event, register_structure, slot,
 };
 pub use brul_style as style;
 pub use brul_syntax::ast;
-pub use brul_syntax::markup::PropType;
 pub use brul_video as video;
 pub use brul_webview as webview;
 pub use brul_window::headless;
@@ -55,7 +50,7 @@ pub use each::RowMatcher;
 pub use error::RunError;
 pub use handle::Handle;
 pub use run::{
-    Example, ExampleExit, ExampleHost, PlatformRunOptions, Runtime, WindowDef, run_generated,
+    Example, ExampleExit, PlatformRunOptions, Runtime, StateSeeds, WindowDef, run_generated,
     run_generated_with, run_generated_with_platform,
 };
 pub use ui::Ui;

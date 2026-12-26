@@ -1,45 +1,14 @@
 use super::*;
-pub(super) const NAMES: &[&str] = &["name"];
 
-pub(super) fn name(component: &mut crate::Component) -> Result<String, crate::Error> {
-    (&component.read("name")?).try_into()
+pub(super) const NAME: &str = "name";
+
+pub(super) fn name(component: &mut Component) -> Result<String, CoreError> {
+    Ok(component.slot::<String>(NAME, String::new())?.get())
 }
 
-pub(super) fn noop_init(_: &mut Component) -> Result<(), crate::Error> {
+pub(super) fn seed_name(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<String>(NAME, String::new())?;
     Ok(())
-}
-
-pub(super) fn noop(_: &mut Component, _: &str, _: Vec<Dyn>) -> Result<Dyn, crate::Error> {
-    Ok(Dyn::null())
-}
-
-pub(super) fn declares_name(component: &mut Component) -> Result<(), crate::Error> {
-    component.declare("name", Value::String("from script".into()), false)
-}
-
-pub(super) fn mark(
-    component: &mut Component,
-    name: &str,
-    _: Vec<Dyn>,
-) -> Result<Dyn, crate::Error> {
-    if name != "mark" {
-        return Err(crate::Error::UnknownFunction(name.to_owned()));
-    }
-    component.assign("name", Value::String("called".into()))?;
-    Ok(Dyn::null())
-}
-
-pub(super) fn mark_with_arg(
-    component: &mut Component,
-    name: &str,
-    arguments: Vec<Dyn>,
-) -> Result<Dyn, crate::Error> {
-    if name != "mark" {
-        return Err(crate::Error::UnknownFunction(name.to_owned()));
-    }
-    let label = Value::from(arguments[0].clone());
-    component.assign("name", label)?;
-    Ok(Dyn::null())
 }
 
 pub(super) fn generated_view(
@@ -74,46 +43,30 @@ pub(super) fn defs() -> Vec<WindowDef> {
 }
 
 pub(super) fn runtime(theme: ThemeIndex) -> Runtime {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let component = generated_component(NAMES, None, &[], graph).expect("component");
-    Runtime::new(
-        defs(),
-        reactive,
-        component,
-        Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(theme),
-        Vec::new(),
-        None,
-    )
+    runtime_with_theme(defs(), theme)
 }
 
-pub(super) fn scoped(message: Message) -> ScopedMessage {
-    ScopedMessage {
-        window: WindowKey(0),
-        message,
-    }
+pub(super) fn runtime_with(defs: Vec<WindowDef>) -> Runtime {
+    runtime_with_theme(defs, ThemeIndex::new(0))
+}
+
+pub(super) fn runtime_with_theme(defs: Vec<WindowDef>, theme: ThemeIndex) -> Runtime {
+    Runtime::from_defs(
+        defs,
+        seed_name,
+        ThemeChannel::new(theme),
+        Arc::new(NoopPlatformBackendFactory),
+    )
+    .expect("runtime")
 }
 
 pub(super) fn assembled(
     theme: ThemeIndex,
-    seeds: &[(&str, Value)],
-    script: Option<Script>,
+    seeds: impl Fn(&mut Component) -> Result<(), CoreError>,
     graph: brul::ReactiveHandle,
 ) -> (WidgetId, Ui) {
     let (component, built, structures, queue) =
-        generated_built(generated_view, NAMES, theme, seeds, script, graph)
-            .expect("launch succeeds");
+        generated_built(generated_view, theme, seeds, graph).expect("launch succeeds");
     let id = built.widget.id();
-    (
-        id,
-        Ui::assemble(
-            component,
-            built,
-            ThemeIndex::new(0),
-            structures,
-            None,
-            queue,
-        ),
-    )
+    (id, Ui::assemble(component, built, theme, structures, queue))
 }

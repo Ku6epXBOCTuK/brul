@@ -17,6 +17,7 @@ pub(super) fn expand_attach(
         ));
     }
     let mut names = Vec::new();
+    let mut keys = Vec::new();
     let mut types = Vec::new();
     for input in inputs {
         let FnArg::Typed(argument) = input else {
@@ -41,6 +42,10 @@ pub(super) fn expand_attach(
             ));
         };
         names.push(pattern.ident.clone());
+        keys.push(LitStr::new(
+            &pattern.ident.to_string(),
+            pattern.ident.span(),
+        ));
         types.push((*argument.ty).clone());
     }
     let state_ty = attachment_state_type(&function.sig.output)?;
@@ -72,10 +77,16 @@ pub(super) fn expand_attach(
     let indices = 0..names.len();
     let reads = indices
         .clone()
-        .zip(types.iter())
-        .map(|(index, ty)| {
+        .zip(keys.iter().zip(types.iter()))
+        .map(|(index, (key, ty))| {
             let value = format_ident!("param_{index}");
-            quote! { let #value: #ty = params[#index].clone().try_into()?; }
+            quote! {
+                let #value: #ty = ctx
+                    .component()
+                    .borrow_mut()
+                    .slot::<#ty>(#key, ::std::default::Default::default())?
+                    .get();
+            }
         })
         .collect::<Vec<_>>();
     let values = (0..names.len())
@@ -114,15 +125,15 @@ pub(super) fn expand_attach(
 
         pub fn #apply(
             ctx: &::brul::CapabilityContext,
-            params: &[::brul::Dyn],
         ) -> Result<(), ::brul::ViewError> {
             #(#reads)*
             if ::brul::CapabilityContext::get_state::<#state_ty>(ctx).is_none() {
                 let state = #name(ctx, #(Clone::clone(&#values)),*)?;
                 ctx.set_state(state);
             }
-            let cell = ::brul::CapabilityContext::get_state::<#state_ty>(ctx)
-                .expect("attachment state was just created");
+            let Some(cell) = ::brul::CapabilityContext::get_state::<#state_ty>(ctx) else {
+                return Ok(());
+            };
             let mut state = cell.borrow_mut();
             #update
             Ok(())

@@ -13,8 +13,8 @@ use brul::policy::{
 };
 use brul::{
     Attachment, Backend, Background, Binding, BindingTarget, Build, Built, Capability, Component,
-    ComponentHandle, Dispatch, Dyn, Handler, HookResult, Hooks, StateId, WindowConfig, WindowDef,
-    WindowSettings,
+    ComponentHandle, CoreError, Dispatch, FrameworkCommand, Handler, HookResult, Hooks, StateId,
+    WindowConfig, WindowDef, WindowSettings,
 };
 
 use crate::state::{Control, State};
@@ -184,11 +184,11 @@ fn button(
         component,
         Some(widget.id()),
         EventKind::Click,
-        move |component: &mut Component, _: &[Dyn]| {
+        move |component: &mut Component| {
             let mut state = State::from_component(component)?;
             state.activate(control);
             state.store(component)?;
-            Ok(Dyn::null())
+            Ok(())
         },
     ));
     widget
@@ -211,9 +211,9 @@ fn header(component: &ComponentHandle, handlers: &mut Vec<Handler>) -> Widget {
         component,
         Some(close.id()),
         EventKind::Click,
-        |component: &mut Component, _: &[Dyn]| {
-            component.call("closeWindow", &[])?;
-            Ok(Dyn::null())
+        |component: &mut Component| {
+            component.call(FrameworkCommand::CloseWindow)?;
+            Ok(())
         },
     ));
     Widget::row(vec![minimize, maximize, close]).with_layout(LayoutStyle {
@@ -233,7 +233,7 @@ fn policy(
     component: &ComponentHandle,
     name: &'static str,
     spec: Attachment,
-    apply: fn(&brul::CapabilityContext, &[Dyn]) -> Result<(), brul::ViewError>,
+    apply: fn(&brul::CapabilityContext) -> Result<(), brul::ViewError>,
     raw_event: brul::RawEventHook,
     cleanup: fn(&brul::CapabilityContext),
 ) -> Capability<'static> {
@@ -416,13 +416,8 @@ pub fn view(
     })
 }
 
-pub fn names() -> &'static [&'static str] {
-    &["screen", "count"]
-}
-
-pub fn seeds() -> Vec<(&'static str, brul::Value)> {
-    vec![
-        ("screen", brul::Value::from("home")),
-        ("count", brul::Value::from(0.0)),
-    ]
+pub fn seeds(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<String>("screen", "home".to_owned())?;
+    component.slot::<u32>("count", 0)?;
+    Ok(())
 }

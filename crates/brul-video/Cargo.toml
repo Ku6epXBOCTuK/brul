@@ -9,7 +9,6 @@ workspace = true
 [dependencies]
 brul-gui = { workspace = true }
 brul-runtime = { workspace = true }
-brul-script = { workspace = true }
 brul-syntax = { workspace = true }
 image = { workspace = true, features = ["gif", "png"] }
 thiserror = { workspace = true }

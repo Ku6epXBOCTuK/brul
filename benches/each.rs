@@ -1,36 +1,26 @@
 use std::hint::black_box;
 use std::time::Duration;
 
-use brul::{Component, Object, Scope, Value};
+use brul::{Component, Scope};
 use brul_gui::{StyleSet, Widget, WidgetStyle};
 use criterion::{Criterion, criterion_group, criterion_main};
 
 const BINDINGS: usize = 6;
-const NAMES: &[&str] = &["item", "position"];
-
-type Row = (Value, f64);
 
 fn component() -> Component {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let mut component = Component::new(graph);
-    component.set_names(NAMES);
+    component.slot::<f64>("position", 0.0).expect("slot");
     component
 }
 
-fn item() -> Value {
-    Value::Object(
-        Object::builder()
-            .field("icon", Value::String("folder".into()))
-            .field("name", Value::String("projects".into()))
-            .field("path", Value::String("C:/projects".into()))
-            .field("isDefault", Value::Bool(false))
-            .into(),
-    )
-}
-
 fn push_row(component: &mut Component, position: f64) {
-    component.set_scope(Scope::each((item(), position)));
+    component.set_scope(Scope::each(position));
+    component
+        .slot::<f64>("position", 0.0)
+        .expect("slot")
+        .set(position);
 }
 
 fn row_widgets() -> Widget {
@@ -60,7 +50,7 @@ fn each_row(c: &mut Criterion) {
         b.iter(|| {
             push_row(&mut row, 0.0);
             for _ in 0..BINDINGS {
-                black_box(row.scope().get::<Row>().unwrap().1);
+                black_box(row.slot::<f64>("position", 0.0).expect("slot").get());
             }
         });
     });
@@ -78,7 +68,7 @@ fn scope_depth(c: &mut Criterion) {
             push_row(&mut component, level as f64);
         }
         group.bench_function(format!("depth_{depth}"), |b| {
-            b.iter(|| black_box(component.scope().clone()));
+            b.iter(|| black_box(*component.scope()));
         });
     }
     group.finish();
@@ -88,11 +78,11 @@ fn apply_row(c: &mut Criterion) {
     let mut group = group(c, "apply_row");
     let mut scoped = component();
     push_row(&mut scoped, 0.0);
-    let scope = scoped.scope().clone();
+    let scope = *scoped.scope();
     let mut component = component();
     group.bench_function("scope_swap", |b| {
         b.iter(|| {
-            component.set_scope(scope.clone());
+            component.set_scope(scope);
         });
     });
     group.finish();

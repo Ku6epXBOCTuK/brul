@@ -15,8 +15,7 @@ fn main() {
         }
         return;
     }
-    brul::Example::new(vec![view::window()], None, view::names())
-        .seeds(&view::seeds())
+    brul::Example::new(vec![view::window()], view::seeds)
         .backend(brul::Backend::Gpu)
         .run();
 }

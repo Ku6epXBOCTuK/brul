@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
 use brul_gui::{Direction, ThemeIndex, Widget};
-use brul_script::Scope;
 
 use super::ComponentHandle;
 use super::build::Build;
+use super::core::Scope;
 use super::error::ViewError;
 use super::structure::{Built, View};
 
@@ -32,8 +32,8 @@ pub fn slot(theme: ThemeIndex, build: &mut Build, name: &str) -> Result<Built, V
         return Ok(empty_built());
     };
     let component = Rc::clone(&slots.component);
-    let previous_scope = component.borrow().scope().clone();
-    component.borrow_mut().set_scope(slots.scope.clone());
+    let previous_scope = *component.borrow().scope();
+    component.borrow_mut().set_scope(slots.scope);
     let previous = build.replace_slots(slots.parent.clone());
     let rendered = (argument.view)(theme, build, &component);
     build.replace_slots(previous);

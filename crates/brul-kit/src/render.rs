@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use crate::{
-    CapabilityContext, Dispatch, Event, HookResult, Object, PainterGuard, RawEvent, RawUiEvent,
-    UiEvent, Value, ViewError,
+    CapabilityContext, Dispatch, Event, HookResult, PainterGuard, RawEvent, RawUiEvent, UiEvent,
+    ViewError,
     editor::{InputChange, InputState, emit_input},
     gui::{
         CanvasPainter, Color, KeyModifiers, KeyPress, PaintCommand, PaintCtx, PaintGlyph,
@@ -289,7 +289,7 @@ fn canvas_editor_raw(
         }
         InputChange::Submit => {
             build.emit_event(UiEvent::at(event.target, Event::submit()));
-            build.emit("submit", Vec::new());
+            build.emit("submit");
             Ok(Dispatch::handled())
         }
         InputChange::KeyNoop { key, modifiers } => {
@@ -302,16 +302,8 @@ fn canvas_editor_raw(
     }
 }
 
-fn emit_component_key(build: &CapabilityContext, key: &KeyPress, modifiers: KeyModifiers) {
-    let event = Object::builder()
-        .field("key", format!("{:?}", key.code))
-        .field("code", format!("{:?}", key.code))
-        .field("ctrl", modifiers.control)
-        .field("shift", modifiers.shift)
-        .field("alt", modifiers.alt)
-        .field("meta", modifiers.meta)
-        .into();
-    build.emit("key", vec![Value::Object(event)]);
+fn emit_component_key(build: &CapabilityContext, _key: &KeyPress, _modifiers: KeyModifiers) {
+    build.emit("key");
 }
 
 #[cfg(test)]

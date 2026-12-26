@@ -1,4 +1,4 @@
-use bindings::{image_binding, six_widgets};
+use bindings::{six_widgets, text_binding_targets};
 #[path = "tests/macros.rs"]
 #[macro_use]
 mod macros;
@@ -9,62 +9,19 @@ mod events;
 #[path = "tests/primitives.rs"]
 mod primitives;
 use super::binding::offset_value;
-use super::event::EventHost;
 use super::*;
 use brul_gui::{
-    Dimension, KeyModifiers, KeyPress, LayoutStyle, Size, TextEngine, Texture, Widget, WidgetId,
-    WidgetTree,
+    Dimension, KeyModifiers, KeyPress, LayoutStyle, Size, TextEngine, Widget, WidgetTree,
 };
-use brul_script::{
-    Component, Dyn, Error as ScriptError, EventCall, Host, Scope, Value, noop_event,
-};
-use brul_syntax::markup::PropType;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-
-fn take_component(queue: &EventQueue) -> PendingEvent {
-    match queue.take().expect("queued") {
-        Pending::Component(event) => event,
-        Pending::Ui(_) | Pending::Raw(_) => panic!("a component event was expected"),
-    }
-}
-
-const NAMES: &[&str] = &[
-    "name", "visible", "x", "y", "title", "on", "off", "icon", "view", "picked",
-];
-
-fn component(graph: brul_reactive::ReactiveHandle) -> Component {
-    let mut component = Component::new(graph);
-    component.set_names(NAMES);
-    component
-}
-
-fn noop(_: &mut Component, _: &str, _: Vec<Dyn>) -> Result<Dyn, ScriptError> {
-    Ok(Dyn::null())
-}
-
-fn failing_event(_: &mut Component, _: &[Dyn]) -> Result<Dyn, ScriptError> {
-    Err(ScriptError::DivisionByZero)
-}
-
-fn failing(_: &mut Component, _: &str, _: Vec<Dyn>) -> Result<Dyn, ScriptError> {
-    Err(ScriptError::DivisionByZero)
-}
-
-fn declared(name: &str, value: Value, graph: brul_reactive::ReactiveHandle) -> Component {
-    let mut component = component(graph);
-    component.declare(name, value, false).unwrap();
-    component
-}
 
 #[test]
 fn text_binding_follows_the_component() {
     let reactive = brul_reactive::Reactive::new();
     let graph = reactive.handle();
-    let mut component = component(graph.clone());
-    component
-        .declare("name", Value::String("hello".into()), false)
-        .unwrap();
+    let mut component = Component::new(graph.clone());
+    component.slot("name", "hello".to_owned()).unwrap();
     let widget = Widget::text("");
     let id = widget.id();
     let tree = Rc::new(RefCell::new(WidgetTree::new(widget)));
@@ -78,39 +35,16 @@ fn text_binding_follows_the_component() {
 
     let binding_graph = component.borrow().handle();
 
-    let _bindings = Bindings::new(binding_graph, &bindings, &tree, &Textures::default());
+    let _bindings = Bindings::new(binding_graph, &bindings, &tree);
     assert!(!tree.borrow_mut().set_text(id, "hello".to_owned()));
 
     component
         .borrow_mut()
-        .assign("name", Value::String("bye".into()))
-        .unwrap();
+        .slot::<String>("name", String::new())
+        .unwrap()
+        .set("bye".to_owned());
     reactive.flush();
     assert!(!tree.borrow_mut().set_text(id, "bye".to_owned()));
-}
-
-fn reentrant(component: &mut Component) -> Result<Value, ScriptError> {
-    component.call("go", &[])
-}
-
-struct TreeProbe {
-    tree: Rc<RefCell<WidgetTree>>,
-    free: Rc<Cell<bool>>,
-}
-
-impl Host for TreeProbe {
-    fn call(&mut self, _name: &str, _arguments: &[Value]) -> Result<Value, ScriptError> {
-        self.free.set(self.tree.try_borrow_mut().is_ok());
-        Ok(Value::Bool(self.free.get()))
-    }
-}
-
-fn probe(component: &mut Component) -> Result<Value, ScriptError> {
-    component.call("probe", &[])
-}
-
-fn probe_flag(component: &mut Component) -> Result<bool, ScriptError> {
-    (&probe(component)?).try_into()
 }
 
 #[test]
@@ -121,50 +55,28 @@ fn a_binding_expression_reaches_the_tree_while_it_runs() {
     let id = widget.id();
     let tree = Rc::new(RefCell::new(WidgetTree::new(widget)));
     let free = Rc::new(Cell::new(false));
+    let probe_tree = Rc::clone(&tree);
+    let probe_free = Rc::clone(&free);
     let handle = Rc::new(RefCell::new(Component::new(graph)));
-    handle.borrow_mut().set_host(TreeProbe {
-        tree: Rc::clone(&tree),
-        free: Rc::clone(&free),
-    });
+    handle.borrow_mut().set_command_sink(Rc::new(move |_| {
+        probe_free.set(probe_tree.try_borrow_mut().is_ok());
+        Ok(())
+    }));
     let bindings = [Binding {
         widget: id,
-        target: BindingTarget::Visible(Rc::new(probe_flag)),
+        target: BindingTarget::Visible(Rc::new(|component: &mut Component| {
+            component.call(FrameworkCommand::CloseWindow)?;
+            Ok(true)
+        })),
         scope: Scope::default(),
         component: Rc::clone(&handle),
     }];
 
     let binding_graph = handle.borrow().handle();
 
-    let _bindings = Bindings::new(binding_graph, &bindings, &tree, &Textures::default());
+    let _bindings = Bindings::new(binding_graph, &bindings, &tree);
     assert!(free.get());
     assert!(!tree.borrow_mut().set_visible(id, true));
-}
-
-#[test]
-fn an_event_raised_from_an_expression_is_delivered_after_the_expression_returns() {
-    let reactive = brul_reactive::Reactive::new();
-    let graph = reactive.handle();
-    let queue = EventQueue::default();
-    let handle = Rc::new(RefCell::new(Component::new(graph)));
-    handle.borrow_mut().set_dispatch(noop);
-    handle.borrow_mut().set_host(EventHost {
-        events: vec![ComponentEvent {
-            name: "go",
-            call: Rc::new(noop_event),
-            params: &[],
-            component: Rc::clone(&handle),
-        }],
-        queue: queue.weak(),
-    });
-
-    assert_eq!(reentrant(&mut handle.borrow_mut()), Ok(Value::Null));
-
-    let PendingEvent {
-        component,
-        call,
-        arguments,
-    } = take_component(&queue);
-    assert!(call.call(&mut component.borrow_mut(), &arguments).is_ok());
 }
 
 #[test]
@@ -174,19 +86,15 @@ fn an_offset_binding_rounds_and_ignores_what_it_has_no_number_for() {
     let none = RefCell::new(Component::new(graph.clone()));
     assert_eq!(offset_value(&none, None), Some(0));
 
-    let fractional = RefCell::new(declared("x", Value::Number(1.5), graph.clone()));
+    let fractional = RefCell::new(Component::new(graph.clone()));
+    fractional.borrow_mut().slot("x", 1.5_f64).unwrap();
     assert_eq!(
         offset_value(&fractional, Some(number!("x").as_ref())),
         Some(2)
     );
 
-    let missing = RefCell::new(Component::new(graph.clone()));
-    assert_eq!(offset_value(&missing, Some(number!("x").as_ref())), None);
-
-    let text = RefCell::new(declared("x", Value::String("4".into()), graph.clone()));
-    assert_eq!(offset_value(&text, Some(number!("x").as_ref())), None);
-
-    let whole = RefCell::new(declared("x", Value::Number(4.0), graph.clone()));
+    let whole = RefCell::new(Component::new(graph.clone()));
+    whole.borrow_mut().slot("x", 4.0_f64).unwrap();
     assert_eq!(offset_value(&whole, Some(number!("x").as_ref())), Some(4));
 }
 
@@ -205,4 +113,190 @@ fn event_names_round_trip_and_stay_distinct() {
     names.dedup();
     assert_eq!(names.len(), events.len());
     assert!("hover".parse::<EventKind>().is_err());
+}
+
+#[test]
+fn every_binding_target_writes_its_own_state() {
+    let reactive = brul_reactive::Reactive::new();
+    let component = Rc::new(RefCell::new(Component::new(reactive.handle())));
+    {
+        let mut state = component.borrow_mut();
+        state.slot("title", "hi".to_owned()).unwrap();
+        state.slot("on", true).unwrap();
+        state.slot("off", false).unwrap();
+        state.slot("x", 4.0_f64).unwrap();
+        state.slot("y", 6.0_f64).unwrap();
+    }
+    let (ids, tree) = six_widgets();
+    let bindings: Vec<Binding> = text_binding_targets()
+        .into_iter()
+        .enumerate()
+        .map(|(index, target)| Binding {
+            widget: ids[index],
+            target,
+            scope: Scope::default(),
+            component: Rc::clone(&component),
+        })
+        .collect();
+
+    let graph = component.borrow().handle();
+    let _bindings = Bindings::new(graph, &bindings, &tree);
+    assert!(!tree.borrow_mut().set_text(ids[0], "hi".to_owned()));
+    assert!(tree.borrow().state(ids[1]).expect("state").checked);
+    assert!(tree.borrow().state(ids[2]).expect("state").selected);
+    assert!(tree.borrow().state(ids[3]).expect("state").disabled);
+    assert!(!tree.borrow().state(ids[4]).expect("state").visible);
+    let mut engine = TextEngine::new();
+    tree.borrow_mut()
+        .layout(
+            &mut engine,
+            Size {
+                width: 200,
+                height: 200,
+            },
+            1.0,
+        )
+        .expect("layout");
+    let mut tree = tree.borrow_mut();
+    let node = tree
+        .snapshot()
+        .expect("snapshot")
+        .item(ids[5])
+        .cloned()
+        .expect("node");
+    assert_eq!((node.x, node.y), (4, 6));
+}
+
+#[test]
+fn a_binding_and_a_handler_keep_context_captured_in_one_loop() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let views = ["now", "calendar", "map", "charts", "settings"];
+    let component = Rc::new(RefCell::new(Component::new(graph.clone())));
+    component
+        .borrow_mut()
+        .slot::<String>("view", String::new())
+        .unwrap()
+        .set("calendar".to_owned());
+    component
+        .borrow_mut()
+        .slot::<String>("picked", String::new())
+        .unwrap();
+    let (ids, tree) = six_widgets();
+
+    let mut handlers = Vec::new();
+    let bindings: Vec<Binding> = views
+        .iter()
+        .enumerate()
+        .map(|(index, view)| {
+            let name = *view;
+            let target = BindingTarget::Visible(Rc::new(move |component: &mut Component| {
+                Ok(component.slot::<String>("view", String::new())?.get() == name)
+            }));
+            handlers.push(Handler::new(
+                &component,
+                Some(ids[index]),
+                EventKind::Click,
+                move |component: &mut Component| {
+                    component
+                        .slot::<String>("picked", String::new())?
+                        .set(views[index].to_owned());
+                    Ok(())
+                },
+            ));
+            Binding {
+                widget: ids[index],
+                target,
+                scope: Scope::default(),
+                component: Rc::clone(&component),
+            }
+        })
+        .collect();
+
+    let graph = component.borrow().handle();
+    let _bindings = Bindings::new(graph, &bindings, &tree);
+    for (index, _) in views.iter().enumerate() {
+        let visible = tree.borrow().state(ids[index]).expect("state").visible;
+        assert_eq!(
+            visible,
+            index == 1,
+            "widget {index} shows only its own view"
+        );
+    }
+    for (index, handler) in handlers.iter().enumerate() {
+        handler
+            .call
+            .call(&mut component.borrow_mut())
+            .expect("handler");
+        assert_eq!(
+            component
+                .borrow_mut()
+                .slot::<String>("picked", String::new())
+                .unwrap()
+                .get(),
+            views[index]
+        );
+    }
+}
+
+#[test]
+fn a_class_binding_applies_the_named_class() {
+    let reactive = brul_reactive::Reactive::new();
+    let component = Rc::new(RefCell::new(Component::new(reactive.handle())));
+    component
+        .borrow_mut()
+        .slot("title", "wide".to_owned())
+        .unwrap();
+    let (ids, tree) = six_widgets();
+    let binding = Binding {
+        widget: ids[0],
+        target: BindingTarget::Class {
+            resolver: events::class_resolver,
+            expression: text!("title"),
+        },
+        scope: Scope::default(),
+        component,
+    };
+
+    let graph = binding.component.borrow().handle();
+    let _bindings = Bindings::new(graph, std::slice::from_ref(&binding), &tree);
+    let mut engine = TextEngine::new();
+    tree.borrow_mut()
+        .layout(
+            &mut engine,
+            Size {
+                width: 200,
+                height: 200,
+            },
+            1.0,
+        )
+        .expect("layout");
+    let mut tree = tree.borrow_mut();
+    let node = tree.snapshot().expect("snapshot").item(ids[0]).cloned();
+    assert_eq!(node.expect("node").width, 40);
+}
+
+#[test]
+fn a_class_binding_ignores_an_unknown_name() {
+    let reactive = brul_reactive::Reactive::new();
+    let component = Rc::new(RefCell::new(Component::new(reactive.handle())));
+    component
+        .borrow_mut()
+        .slot("title", "missing".to_owned())
+        .unwrap();
+    let (ids, _tree) = six_widgets();
+    let binding = Binding {
+        widget: ids[0],
+        target: BindingTarget::Class {
+            resolver: events::class_resolver,
+            expression: text!("title"),
+        },
+        scope: Scope::default(),
+        component,
+    };
+
+    assert!(matches!(
+        evaluate(&binding),
+        Write::Class { name: Some(name), .. } if name == "missing"
+    ));
 }

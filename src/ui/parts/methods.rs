@@ -64,7 +64,7 @@ impl Ui {
                         if let Some(component) = component {
                             let handler_call = component.borrow().event_call(function);
                             if let Some(handler_call) = handler_call {
-                                call(&component, handler_call.as_ref(), Vec::new())?;
+                                handler_call.call(&mut component.borrow_mut())?;
                             }
                         }
                     }
@@ -122,9 +122,6 @@ impl Ui {
                 return Ok(());
             };
             match pending {
-                runtime::Pending::Component(event) => {
-                    call(&event.component, event.call.as_ref(), event.arguments)?;
-                }
                 runtime::Pending::Ui(event) => self.dispatch_event(&event)?,
                 runtime::Pending::Raw(event) => {
                     if event.target == EventTarget::Window {
@@ -195,7 +192,7 @@ impl Ui {
         }
         for target in &path.handlers {
             if let Some(handler) = self.handler_index.get(&(*target, kind)) {
-                call(&handler.component, handler.call.as_ref(), arguments(event))?;
+                handler.call.call(&mut handler.component.borrow_mut())?;
             }
         }
         Ok(())
@@ -206,7 +203,7 @@ impl Ui {
             .handler_index
             .get(&(EventTarget::Window, EventKind::Close))
         {
-            Some(handler) => call(&handler.component, handler.call.as_ref(), Vec::new())?,
+            Some(handler) => handler.call.call(&mut handler.component.borrow_mut())?,
             None => self.commands.borrow_mut().push(WindowCommand::Close),
         }
         Ok(())
@@ -219,8 +216,7 @@ impl Ui {
     pub(crate) fn call_widget_event(
         &self,
         state: StateId,
-        event: &str,
-        arguments: Vec<Value>,
+        event: &'static str,
     ) -> Result<bool, RunError> {
         let Some(component) = self.widget_component(state) else {
             return Ok(false);
@@ -228,8 +224,7 @@ impl Ui {
         let Some(function) = component.borrow().event_call(&FunctionName::from(event)) else {
             return Ok(false);
         };
-        let arguments = arguments.into_iter().map(Dyn::from).collect();
-        call(&component, function.as_ref(), arguments)?;
+        function.call(&mut component.borrow_mut())?;
         Ok(true)
     }
 
@@ -272,22 +267,12 @@ impl Ui {
 }
 
 pub(crate) fn apply_prop(prop: &PropBinding) {
-    let previous = prop.component.borrow().scope().clone();
-    prop.component.borrow_mut().set_scope(prop.scope.clone());
-    let value = match prop.expression.evaluate(&mut prop.component.borrow_mut()) {
-        Ok(value) => Some(value),
-        Err(error) => {
-            log::error!("binding expression failed: {error}");
-            None
-        }
-    };
-    let id = prop.target.borrow().id(prop.name);
-    if let Some(value) = value
-        && accepts_prop(&value, &prop.ty)
-        && let Some(id) = id
-        && let Err(error) = prop.target.borrow_mut().assign_property(id, value)
-    {
-        log::error!("property assignment failed: {error}");
+    let previous = *prop.component.borrow().scope();
+    prop.component.borrow_mut().set_scope(prop.scope);
+    let evaluated = prop.expression.evaluate(&mut prop.component.borrow_mut());
+    let result = evaluated.and_then(|value| value.write(&mut prop.target.borrow_mut(), prop.name));
+    if let Err(error) = result {
+        log::error!("property expression failed: {error}");
     }
     prop.component.borrow_mut().set_scope(previous);
 }

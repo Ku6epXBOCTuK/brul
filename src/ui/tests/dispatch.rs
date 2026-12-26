@@ -1,5 +1,209 @@
 use super::*;
-use crate::Object;
+
+thread_local! {
+    static PROBE_VALUE: RefCell<Option<crate::Signal<String>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn typed_component(graph: brul::ReactiveHandle) -> ComponentHandle {
+    Rc::new(RefCell::new(Component::new(graph)))
+}
+
+pub(super) fn typed_dispatch(
+    component: &ComponentHandle,
+    widget: Widget,
+    handlers: impl FnOnce(WidgetId) -> Vec<Handler>,
+) -> (WidgetId, Ui) {
+    let id = widget.id();
+    let built = Built {
+        widget,
+        bindings: Vec::new(),
+        handlers: handlers(id),
+        props: Vec::new(),
+    };
+    (
+        id,
+        Ui::assemble(
+            Rc::clone(component),
+            built,
+            ThemeIndex::new(0),
+            Vec::new(),
+            EventQueue::default(),
+        ),
+    )
+}
+
+pub(super) fn typed_flag(component: &ComponentHandle, name: &'static str) -> bool {
+    component
+        .borrow_mut()
+        .slot::<bool>(name, false)
+        .expect("bool slot")
+        .get()
+}
+
+pub(super) fn typed_num(component: &ComponentHandle, name: &'static str) -> u32 {
+    component
+        .borrow_mut()
+        .slot::<u32>(name, 0)
+        .expect("u32 slot")
+        .get()
+}
+
+pub(super) fn typed_text(component: &ComponentHandle, name: &'static str) -> String {
+    component
+        .borrow_mut()
+        .slot::<String>(name, String::new())
+        .expect("text slot")
+        .get()
+}
+
+pub(super) fn typed_has_state(component: &ComponentHandle, name: &str) -> bool {
+    component.borrow().state_type(name).is_some()
+}
+
+pub(super) fn typed_set_flag(component: &ComponentHandle, name: &'static str, value: bool) {
+    component
+        .borrow_mut()
+        .slot::<bool>(name, false)
+        .expect("bool slot")
+        .set(value);
+}
+
+pub(super) fn typed_set_num(component: &ComponentHandle, name: &'static str, value: u32) {
+    component
+        .borrow_mut()
+        .slot::<u32>(name, 0)
+        .expect("u32 slot")
+        .set(value);
+}
+
+pub(super) fn typed_set_text(component: &ComponentHandle, name: &'static str, value: &str) {
+    component
+        .borrow_mut()
+        .slot::<String>(name, String::new())
+        .expect("text slot")
+        .set(value.to_owned());
+}
+
+pub(super) fn typed_noop_seeds(_: &mut Component) -> Result<(), CoreError> {
+    Ok(())
+}
+
+pub(super) fn typed_set_ran(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<bool>("ran", false)?.set(true);
+    Ok(())
+}
+
+pub(super) fn typed_set_off(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<bool>("off", false)?.set(true);
+    Ok(())
+}
+
+pub(super) fn typed_set_script(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<bool>("script", false)?.set(true);
+    Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct ProbeState {
+    applied: Vec<String>,
+}
+
+pub(super) fn probe_param(component: &mut Component) -> Result<(), CoreError> {
+    let value = PROBE_VALUE.with(|cell| cell.borrow().as_ref().expect("probe value").get());
+    component.slot::<String>("param", String::new())?.set(value);
+    Ok(())
+}
+
+pub(super) fn probe_apply(ctx: &CapabilityContext) -> Result<(), ViewError> {
+    if ctx.get_state::<ProbeState>().is_none() {
+        ctx.set_state(ProbeState::default());
+    }
+    let value = ctx
+        .component()
+        .borrow_mut()
+        .slot::<String>("param", String::new())?
+        .get();
+    if let Some(probe) = ctx.get_state::<ProbeState>() {
+        probe.borrow_mut().applied.push(value);
+    }
+    Ok(())
+}
+
+pub(super) fn probe_event(ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
+    if matches!(event.event, Event::Click { .. }) {
+        ctx.component()
+            .borrow_mut()
+            .slot::<bool>("ran", false)?
+            .set(true);
+        Ok(Dispatch::stop())
+    } else {
+        Ok(Dispatch::CONTINUE)
+    }
+}
+
+pub(super) fn ignore_raw_event(_ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
+    Ok(Dispatch::CONTINUE)
+}
+
+pub(super) fn probe_cleanup(ctx: &CapabilityContext) {
+    ctx.component()
+        .borrow_mut()
+        .slot::<bool>("cleaned", false)
+        .expect("cleaned")
+        .set(true);
+}
+
+pub(super) fn window_raw_key(ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
+    typed_set_flag(ctx.component(), "attach", true);
+    ctx.emit_event(UiEvent::window(Event::key(
+        brul_gui::KeyPress::from("Enter"),
+        brul_gui::KeyModifiers::default(),
+    )));
+    Ok(Dispatch::CONTINUE)
+}
+
+pub(super) fn window_semantic_key(ctx: &CapabilityContext, _event: &UiEvent) -> HookResult {
+    typed_set_flag(ctx.component(), "seen", true);
+    Ok(Dispatch::CONTINUE)
+}
+
+pub(super) fn typed_record_key_code(ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
+    if let Event::Key { key, .. } = &event.event {
+        typed_set_text(ctx.component(), "seen", &key.code.to_string());
+    }
+    Ok(Dispatch::CONTINUE)
+}
+
+pub(super) fn typed_record_widget_target(ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
+    if let Some(id) = event.target.widget() {
+        typed_set_num(ctx.component(), "seen", id.get());
+    }
+    Ok(Dispatch::CONTINUE)
+}
+
+pub(super) fn typed_record_raw_target(ctx: &CapabilityContext, event: &RawUiEvent) -> HookResult {
+    if let Some(id) = event.target.widget() {
+        typed_set_num(ctx.component(), "attach", id.get());
+    }
+    Ok(Dispatch::CONTINUE)
+}
+
+pub(super) fn typed_emit_raw_on_key(ctx: &CapabilityContext, event: &RawUiEvent) -> HookResult {
+    if let Some(id) = event.target.widget() {
+        ctx.emit_raw_event(RawUiEvent::widget(
+            id,
+            brul_gui::RawEvent::paste(String::new()),
+        ));
+    }
+    Ok(Dispatch::CONTINUE)
+}
+
+pub(super) fn typed_record_raw_paste(ctx: &CapabilityContext, event: &RawUiEvent) -> HookResult {
+    if matches!(event.event, brul_gui::RawEvent::Paste { .. }) {
+        typed_set_flag(ctx.component(), "seen", true);
+    }
+    Ok(Dispatch::CONTINUE)
+}
 
 #[test]
 pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
@@ -15,15 +219,16 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
         fn write(&self, _data: &crate::gui::ClipboardData) {}
     }
 
-    fn see_clipboard(ctx: &CapabilityContext, _: &[Dyn]) -> Result<(), ViewError> {
+    fn see_clipboard(ctx: &CapabilityContext) -> Result<(), ViewError> {
+        let present = ctx.clipboard().is_some();
         ctx.component()
             .borrow_mut()
-            .assign("seen", Value::Bool(ctx.clipboard().is_some()))
-            .expect("seen");
+            .slot::<bool>("seen", false)?
+            .set(present);
         Ok(())
     }
 
-    let component = component_with(graph.clone(), &["seen"]);
+    let component = typed_component(graph.clone());
     let hooks = Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "clipboard-capability"),
@@ -58,95 +263,40 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
         false,
     );
     ui.settle().expect("settle");
-    assert_eq!(component.borrow().read("seen"), Ok(Value::Bool(true)));
+    assert!(typed_flag(&component, "seen"));
 }
 
 #[test]
 pub(super) fn dispatch_calls_the_handler_of_the_widget() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["ran"]);
-    let (id, mut ui) = dispatching(&component, Widget::text(""), |id| {
+    let component = typed_component(graph.clone());
+    let (id, mut ui) = typed_dispatch(&component, Widget::text(""), |id| {
         vec![Handler::new(
             &component,
             Some(id),
             EventKind::Click,
-            set_ran,
+            typed_set_ran,
         )]
     });
     ui.dispatch(&[DispatchEvent::semantic(id, Event::click())])
         .expect("dispatch");
-    assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
-}
-
-pub(super) struct ProbeSource {
-    value: Signal<String>,
-}
-
-#[derive(Default)]
-pub(super) struct ProbeState {
-    applied: Vec<String>,
-}
-
-pub(super) fn probe_apply(ctx: &CapabilityContext, params: &[Dyn]) -> Result<(), ViewError> {
-    if ctx.get_state::<ProbeState>().is_none() {
-        ctx.set_state(ProbeState::default());
-    }
-    let value = params
-        .first()
-        .and_then(|param| String::try_from(param.clone()).ok())
-        .unwrap_or_default();
-    if let Some(probe) = ctx.get_state::<ProbeState>() {
-        probe.borrow_mut().applied.push(value);
-    }
-    Ok(())
-}
-
-pub(super) fn probe_event(ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
-    if matches!(event.event, Event::Click { .. }) {
-        ctx.component()
-            .borrow_mut()
-            .assign("ran", Value::Bool(true))
-            .expect("ran");
-        Ok(Dispatch::stop())
-    } else {
-        Ok(Dispatch::CONTINUE)
-    }
-}
-
-pub(super) fn ignore_raw_event(_ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
-    Ok(Dispatch::CONTINUE)
-}
-
-pub(super) fn probe_cleanup(ctx: &CapabilityContext) {
-    ctx.component()
-        .borrow_mut()
-        .assign("cleaned", Value::Bool(true))
-        .expect("cleaned");
-}
-
-pub(super) fn set_script(component: &mut Component, _: &[Dyn]) -> Result<Dyn, Error> {
-    component.assign("script", Value::Bool(true))?;
-    Ok(Dyn::null())
+    assert!(typed_flag(&ui.component, "ran"));
 }
 
 #[test]
 pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["ran", "script", "cleaned"]);
-    component.borrow_mut().set_state(ProbeSource {
-        value: graph.signal("first".to_owned()),
-    });
+    let component = typed_component(graph.clone());
+    PROBE_VALUE.with(|cell| *cell.borrow_mut() = Some(graph.signal("first".to_owned())));
     let widget = Widget::text("");
     let id = widget.id();
     let hooks = Hooks {
         target: EventTarget::Widget(id),
         state: StateId::source("test", "seven"),
         component: Rc::clone(&component),
-        params: vec![|component: &mut Component| -> Result<Dyn, Error> {
-            Ok(Dyn::text(component.state::<ProbeSource>().value.get()))
-        }],
+        params: vec![probe_param],
         apply: probe_apply,
         event: probe_event,
         raw_event: ignore_raw_event,
@@ -161,7 +311,7 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
             &component,
             Some(id),
             EventKind::Click,
-            set_script,
+            typed_set_script,
         )],
         props: Vec::new(),
     };
@@ -190,11 +340,12 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
         .expect("probe state");
     assert_eq!(probe.borrow().applied, ["first".to_owned()]);
 
-    component
-        .borrow_mut()
-        .state::<ProbeSource>()
-        .value
-        .set("second".to_owned());
+    PROBE_VALUE.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .expect("probe value")
+            .set("second".to_owned());
+    });
     reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(
@@ -204,73 +355,124 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
 
     ui.dispatch(&[DispatchEvent::semantic(id, Event::click())])
         .expect("dispatch");
-    assert_eq!(component.borrow().read("ran"), Ok(Value::Bool(true)));
-    assert_ne!(component.borrow().read("script"), Ok(Value::Bool(true)));
+    assert!(typed_flag(&component, "ran"));
+    assert!(!typed_flag(&component, "script"));
 
     drop(ui);
-    assert_eq!(component.borrow().read("cleaned"), Ok(Value::Bool(true)));
+    assert!(typed_flag(&component, "cleaned"));
 }
 
 #[test]
 pub(super) fn dispatch_runs_the_first_of_two_handlers_of_a_widget() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["ran", "off"]);
-    let (id, mut ui) = dispatching(&component, Widget::text(""), |id| {
+    let component = typed_component(graph.clone());
+    let (id, mut ui) = typed_dispatch(&component, Widget::text(""), |id| {
         vec![
-            Handler::new(&component, Some(id), EventKind::Click, set_ran),
-            Handler::new(&component, Some(id), EventKind::Click, set_off),
+            Handler::new(&component, Some(id), EventKind::Click, typed_set_ran),
+            Handler::new(&component, Some(id), EventKind::Click, typed_set_off),
         ]
     });
 
     ui.dispatch(&[DispatchEvent::semantic(id, Event::click())])
         .expect("dispatch");
-    assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
-    assert_ne!(ui.component.borrow().read("off"), Ok(Value::Bool(true)));
+    assert!(typed_flag(&ui.component, "ran"));
+    assert!(!typed_flag(&ui.component, "off"));
 }
 
 #[test]
 pub(super) fn dispatch_passes_the_key_code() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["seen"]);
-    let (_, mut ui) = dispatching(&component, Widget::text(""), |_| {
-        vec![Handler::new(&component, None, EventKind::Key, key_code)]
-    });
+    let component = typed_component(graph.clone());
+    let hooks = Hooks {
+        target: EventTarget::Window,
+        state: StateId::source("test", "key-code"),
+        component: Rc::clone(&component),
+        params: Vec::new(),
+        apply: probe_apply,
+        event: typed_record_key_code,
+        raw_event: ignore_raw_event,
+        cleanup: |_| {},
+        events: EventSet::from([EventKind::Key]),
+        raw_events: RawEventSet::empty(),
+    };
+    let mut ui: Ui = Ui::assemble_with(
+        Rc::clone(&component),
+        Built {
+            widget: Widget::text(""),
+            bindings: Vec::new(),
+            handlers: Vec::new(),
+            props: Vec::new(),
+        },
+        ThemeIndex::new(0),
+        AssemblyParts {
+            queue: EventQueue::default(),
+            structures: Vec::new(),
+            capabilities: vec![hooks],
+            nested: Vec::new(),
+            states: Rc::new(RefCell::new(crate::States::default())),
+            event_sink: None,
+            clipboard: None,
+        },
+        Rc::new(RefCell::new(Vec::new())),
+        false,
+    );
     ui.dispatch(&[UiEvent::window(Event::key(
         brul_gui::KeyPress::from("Enter"),
         brul_gui::KeyModifiers::default(),
     ))
     .into()])
         .expect("dispatch");
-    let seen = ui.component.borrow().read("seen").expect("seen");
-    assert_eq!(
-        seen,
-        Value::Object(
-            Object::builder()
-                .field("code", Value::String("Enter".into()))
-                .field("physical", Value::Null)
-                .field("ctrl", Value::Bool(false))
-                .field("shift", Value::Bool(false))
-                .field("alt", Value::Bool(false))
-                .field("meta", Value::Bool(false))
-                .field("target", Value::Null)
-                .into()
-        )
-    );
+    assert_eq!(typed_text(&component, "seen"), "Enter");
 }
 
 #[test]
 pub(super) fn dispatch_passes_a_key_to_the_widget_then_the_window() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["seen", "ran"]);
-    let (id, mut ui) = dispatching(&component, Widget::text(""), |id| {
-        vec![
-            Handler::new(&component, Some(id), EventKind::Key, key_code),
-            Handler::new(&component, None, EventKind::Key, set_ran),
-        ]
-    });
+    let component = typed_component(graph.clone());
+    let widget = Widget::text("");
+    let id = widget.id();
+    let hooks = Hooks {
+        target: EventTarget::Widget(id),
+        state: StateId::source("test", "widget-key"),
+        component: Rc::clone(&component),
+        params: Vec::new(),
+        apply: probe_apply,
+        event: typed_record_widget_target,
+        raw_event: ignore_raw_event,
+        cleanup: |_| {},
+        events: EventSet::from([EventKind::Key]),
+        raw_events: RawEventSet::empty(),
+    };
+    let built = Built {
+        widget,
+        bindings: Vec::new(),
+        handlers: vec![Handler::new(
+            &component,
+            None,
+            EventKind::Key,
+            typed_set_ran,
+        )],
+        props: Vec::new(),
+    };
+    let mut ui: Ui = Ui::assemble_with(
+        Rc::clone(&component),
+        built,
+        ThemeIndex::new(0),
+        AssemblyParts {
+            queue: EventQueue::default(),
+            structures: Vec::new(),
+            capabilities: vec![hooks],
+            nested: Vec::new(),
+            states: Rc::new(RefCell::new(crate::States::default())),
+            event_sink: None,
+            clipboard: None,
+        },
+        Rc::new(RefCell::new(Vec::new())),
+        false,
+    );
     ui.dispatch(&[DispatchEvent::semantic(
         id,
         Event::key(
@@ -279,25 +481,22 @@ pub(super) fn dispatch_passes_a_key_to_the_widget_then_the_window() {
         ),
     )])
     .expect("dispatch");
-    let seen = ui.component.borrow().read("seen").expect("seen");
-    let Value::Object(object) = seen else {
-        panic!("key event is not an object");
-    };
-    assert_eq!(
-        object.get("target"),
-        Some(&Value::Number(id.get() as f64)),
-        "widget target is preserved"
-    );
-    assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
+    assert_eq!(typed_num(&component, "seen"), id.get());
+    assert!(typed_flag(&component, "ran"));
 }
 
 #[test]
 pub(super) fn dispatch_reaches_the_window_when_the_widget_is_gone() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["ran"]);
-    let (_, mut ui) = dispatching(&component, Widget::text(""), |_| {
-        vec![Handler::new(&component, None, EventKind::Key, set_ran)]
+    let component = typed_component(graph.clone());
+    let (_, mut ui) = typed_dispatch(&component, Widget::text(""), |_| {
+        vec![Handler::new(
+            &component,
+            None,
+            EventKind::Key,
+            typed_set_ran,
+        )]
     });
     let gone = Widget::text("").id();
 
@@ -310,22 +509,22 @@ pub(super) fn dispatch_reaches_the_window_when_the_widget_is_gone() {
     )])
     .expect("dispatch");
 
-    assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
+    assert!(typed_flag(&ui.component, "ran"));
 }
 
 #[test]
 pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["attach", "seen", "ran", "cleaned"]);
+    let component = typed_component(graph.clone());
     let widget = Widget::text("");
     let id = widget.id();
     let built = Built {
         widget,
         bindings: Vec::new(),
         handlers: vec![
-            Handler::new(&component, Some(id), EventKind::Key, key_code),
-            Handler::new(&component, None, EventKind::Key, set_ran),
+            Handler::new(&component, Some(id), EventKind::Key, typed_set_ran),
+            Handler::new(&component, None, EventKind::Key, typed_set_ran),
         ],
         props: Vec::new(),
     };
@@ -336,7 +535,7 @@ pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
         params: Vec::new(),
         apply: probe_apply,
         event: ignore_ui_event,
-        raw_event: record_raw_target,
+        raw_event: typed_record_raw_target,
         cleanup: probe_cleanup,
         events: EventSet::empty(),
         raw_events: RawEventSet::from([brul_gui::RawKind::Key]),
@@ -367,23 +566,27 @@ pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
     .into()])
         .expect("dispatch");
 
-    let component = ui.component.borrow();
-    assert_eq!(component.read("attach"), Ok(Value::Number(id.get() as f64)));
-    assert!(!matches!(component.read("seen"), Ok(Value::Object(_))));
-    assert_ne!(component.read("ran"), Ok(Value::Bool(true)));
+    assert_eq!(typed_num(&ui.component, "attach"), id.get());
+    assert!(!typed_has_state(&ui.component, "seen"));
+    assert!(!typed_flag(&ui.component, "ran"));
 }
 
 #[test]
 pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["seen", "ran", "cleaned"]);
+    let component = typed_component(graph.clone());
     let widget = Widget::text("");
     let id = widget.id();
     let built = Built {
         widget,
         bindings: Vec::new(),
-        handlers: vec![Handler::new(&component, Some(id), EventKind::Key, set_ran)],
+        handlers: vec![Handler::new(
+            &component,
+            Some(id),
+            EventKind::Key,
+            typed_set_ran,
+        )],
         props: Vec::new(),
     };
     let emitter = Hooks {
@@ -393,7 +596,7 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
         params: Vec::new(),
         apply: probe_apply,
         event: ignore_ui_event,
-        raw_event: emit_raw_on_key,
+        raw_event: typed_emit_raw_on_key,
         cleanup: probe_cleanup,
         events: EventSet::empty(),
         raw_events: RawEventSet::from([brul_gui::RawKind::Key]),
@@ -405,7 +608,7 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
         params: Vec::new(),
         apply: probe_apply,
         event: ignore_ui_event,
-        raw_event: record_raw_paste,
+        raw_event: typed_record_raw_paste,
         cleanup: probe_cleanup,
         events: EventSet::empty(),
         raw_events: RawEventSet::from([brul_gui::RawKind::Paste]),
@@ -436,29 +639,8 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
     .into()])
         .expect("dispatch");
 
-    let component = ui.component.borrow();
-    assert_eq!(component.read("seen"), Ok(Value::Bool(true)));
-    assert_ne!(component.read("ran"), Ok(Value::Bool(true)));
-}
-
-pub(super) fn window_raw_key(ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
-    ctx.component()
-        .borrow_mut()
-        .assign("attach", Value::Bool(true))
-        .expect("attach");
-    ctx.emit_event(UiEvent::window(Event::key(
-        brul_gui::KeyPress::from("Enter"),
-        brul_gui::KeyModifiers::default(),
-    )));
-    Ok(Dispatch::CONTINUE)
-}
-
-pub(super) fn window_semantic_key(ctx: &CapabilityContext, _event: &UiEvent) -> HookResult {
-    ctx.component()
-        .borrow_mut()
-        .assign("seen", Value::Bool(true))
-        .expect("seen");
-    Ok(Dispatch::CONTINUE)
+    assert!(typed_flag(&ui.component, "seen"));
+    assert!(!typed_flag(&ui.component, "ran"));
 }
 
 #[test]
@@ -475,21 +657,20 @@ pub(super) fn window_raw_capability_runs_once_per_physical_input() {
     let grandchild = Widget::text("leaf").with_layout(fixed(20, 20));
     let child = Widget::column(vec![grandchild]).with_layout(fixed(40, 40));
     let root = Widget::column(vec![child]).with_layout(fixed(80, 80));
-    let component = component_with(graph.clone(), &["count"]);
+    let component = typed_component(graph.clone());
     fn count_window(ctx: &CapabilityContext, event: &RawUiEvent) -> HookResult {
         assert_eq!(event.target, EventTarget::Window);
-        let current = ctx
+        let total = ctx
             .component()
-            .borrow()
-            .read("count")
-            .unwrap_or(Value::Number(0.0));
-        let Value::Number(total) = current else {
-            panic!("count");
-        };
+            .borrow_mut()
+            .slot::<u32>("count", 0)
+            .expect("count")
+            .get();
         ctx.component()
             .borrow_mut()
-            .assign("count", Value::Number(total + 1.0))
-            .expect("assign");
+            .slot::<u32>("count", 0)
+            .expect("count")
+            .set(total + 1);
         Ok(Dispatch::CONTINUE)
     }
     let hooks = Hooks {
@@ -537,16 +718,13 @@ pub(super) fn window_raw_capability_runs_once_per_physical_input() {
         )
         .expect("layout");
 
-    component
-        .borrow_mut()
-        .assign("count", Value::Number(0.0))
-        .expect("seed count");
+    typed_set_num(&component, "count", 0);
     let down = ui.tree.borrow_mut().pointer_raw_down(5, 5).expect("down");
     assert!(down.len() > 1);
     ui.dispatch(&down).expect("dispatch down");
-    assert_eq!(component.borrow().read("count"), Ok(Value::Number(1.0)));
+    assert_eq!(typed_num(&component, "count"), 1);
 
     let up = ui.tree.borrow_mut().pointer_raw_up(5, 5).expect("up");
     ui.dispatch(&up).expect("dispatch up");
-    assert_eq!(component.borrow().read("count"), Ok(Value::Number(2.0)));
+    assert_eq!(typed_num(&component, "count"), 2);
 }

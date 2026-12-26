@@ -2,31 +2,13 @@ use super::*;
 
 #[test]
 pub(super) fn a_theme_switch_rereads_the_active_view() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let component = generated_component(NAMES, None, &[], graph).expect("component");
-    let commands = Rc::new(RefCell::new(Vec::new()));
-    let channel = ThemeChannel::new(TestTheme::Dark);
-    component.borrow_mut().set_host(CommandHost {
-        commands: Rc::clone(&commands),
-        app: None,
-        windows: Rc::new(HashMap::new()),
-    });
     let defs = vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
         view: theme_view,
         setup: |_| {},
     }];
-    let mut runtime = Runtime::new(
-        defs,
-        reactive,
-        component,
-        commands,
-        channel,
-        Vec::new(),
-        None,
-    );
+    let mut runtime = runtime_with_theme(defs, TestTheme::Dark.into());
 
     runtime.create(WindowKey(0)).expect("window");
     runtime.frame(Vec::new()).expect("frame");

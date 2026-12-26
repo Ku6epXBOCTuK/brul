@@ -38,13 +38,13 @@ pub(super) fn expand_widget(function: ItemFn) -> Result<TokenStream2> {
                 ));
             }
             Kind::String => quote! {
-                let #name: String = component.borrow_mut().seed(#key, __position)?;
+                let #name: String = component.borrow_mut().slot::<String>(#key, String::new())?.get();
             },
             Kind::Number => quote! {
-                let #name: #ty = component.borrow_mut().seed::<f64>(#key, __position)? as #ty;
+                let #name: #ty = component.borrow_mut().slot::<f64>(#key, 0.0)?.get() as #ty;
             },
             Kind::Bool => quote! {
-                let #name: bool = component.borrow_mut().seed(#key, __position)?;
+                let #name: bool = component.borrow_mut().slot::<bool>(#key, false)?.get();
             },
             _ => {
                 return Err(syn::Error::new_spanned(
@@ -78,7 +78,6 @@ pub(super) fn expand_widget(function: ItemFn) -> Result<TokenStream2> {
             build: &mut ::brul::Build,
             component: &::brul::ComponentHandle,
         ) -> ::std::result::Result<::brul::Built, ::brul::ViewError> {
-            let __position = ::brul::ast::Position { line: 0, column: 0 };
             #(#bindings)*
             #result
         }

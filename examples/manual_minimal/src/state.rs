@@ -1,4 +1,4 @@
-use brul::{Component, Error, Value};
+use brul::{Component, CoreError};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Control {
@@ -21,21 +21,20 @@ impl Default for State {
 }
 
 impl State {
-    pub fn from_component(component: &Component) -> Result<Self, Error> {
-        let screen = component.read("screen")?;
-        let count = match component.read("count")? {
-            Value::Number(number) => number as u32,
-            _ => 0,
-        };
-        Ok(match screen.as_text() {
-            Some("result") => Self::Result { count },
+    pub fn from_component(component: &mut Component) -> Result<Self, CoreError> {
+        let screen = component.slot::<String>("screen", "home".to_owned())?.get();
+        let count = component.slot::<u32>("count", 0)?.get();
+        Ok(match screen.as_str() {
+            "result" => Self::Result { count },
             _ => Self::Home { count },
         })
     }
 
-    pub fn store(&self, component: &mut Component) -> Result<(), Error> {
-        component.assign("screen", Value::from(self.screen()))?;
-        component.assign("count", Value::from(f64::from(self.counter())))?;
+    pub fn store(&self, component: &mut Component) -> Result<(), CoreError> {
+        component
+            .slot::<String>("screen", "home".to_owned())?
+            .set(self.screen().to_owned());
+        component.slot::<u32>("count", 0)?.set(self.counter());
         Ok(())
     }
 

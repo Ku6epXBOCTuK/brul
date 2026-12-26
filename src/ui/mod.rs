@@ -12,15 +12,12 @@ use brul_reactive::{EffectScope, ReactiveHandle};
 use brul_runtime as runtime;
 #[cfg(test)]
 use brul_runtime::{Build, BuildParts, Services};
-use brul_runtime::{CapabilityContext, Clipboard, EventQueue, HookResult, Hooks, accepts_prop};
+use brul_runtime::{CapabilityContext, Clipboard, EventQueue, HookResult, Hooks};
 use brul_window::{TimerCommand, WindowCommand};
 
-#[cfg(test)]
-use crate::Host;
-use crate::event::{arguments, call};
 use crate::{
-    Built, ComponentHandle, Dispatch, Dyn, Event, EventKind, EventSink, FunctionName, Handler,
-    PropBinding, RunError, SharedStates, StateId, Structure, TimerRequest, Value,
+    Built, ComponentHandle, Dispatch, Event, EventKind, EventSink, FunctionName, Handler,
+    PropBinding, RunError, SharedStates, StateId, Structure, TimerRequest,
 };
 
 mod host;
@@ -156,7 +153,6 @@ pub struct Ui {
     handler_index: HashMap<(EventTarget, EventKind), Handler>,
     pub(crate) commands: Rc<RefCell<Vec<WindowCommand>>>,
     requests: Rc<RefCell<Vec<WidgetId>>>,
-    textures: runtime::Textures,
     pub(crate) states: SharedStates,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
@@ -171,11 +167,10 @@ impl Ui {
         built: Built,
         theme: ThemeIndex,
         structures: Vec<Structure>,
-        host: Option<Box<dyn Host>>,
         queue: EventQueue,
     ) -> Self {
         let commands = Rc::new(RefCell::new(Vec::new()));
-        let ui = Self::assemble_with(
+        Self::assemble_with(
             component,
             built,
             theme,
@@ -188,15 +183,9 @@ impl Ui {
                 event_sink: None,
                 clipboard: None,
             },
-            Rc::clone(&commands),
-            true,
-        );
-        ui.component.borrow_mut().set_host(CommandHost {
             commands,
-            app: host,
-            windows: Rc::new(HashMap::new()),
-        });
-        ui
+            true,
+        )
     }
 
     #[cfg(test)]
@@ -256,7 +245,6 @@ impl Ui {
             handler_index: HashMap::new(),
             commands,
             requests: Rc::new(RefCell::new(Vec::new())),
-            textures: runtime::Textures::default(),
             states,
             event_sink,
             clipboard,
@@ -300,7 +288,6 @@ impl Ui {
         Context {
             queue: self.queue.clone(),
             tree: Rc::clone(&self.tree),
-            textures: Rc::clone(&self.textures),
             states: Rc::clone(&self.states),
             sink: self.event_sink.clone(),
             clipboard: self.clipboard.clone(),

@@ -121,11 +121,8 @@ impl ReactiveHandle {
     }
 
     pub fn effect(&self, callback: impl Fn() + 'static) -> Effect {
-        let callback: Box<dyn Fn()> = Box::new(callback);
-        let id = self.graph.create(
-            graph::Kind::Effect,
-            Rc::new(std::cell::RefCell::new(callback)),
-        );
+        let callback: Rc<dyn Fn()> = Rc::new(callback);
+        let id = self.graph.create(graph::Kind::Effect, Some(callback));
         scope::own(&self.graph, id);
         self.graph.run(&self.graph, id);
         Effect {

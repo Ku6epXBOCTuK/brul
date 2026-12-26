@@ -14,13 +14,12 @@ use brul_reactive::Reactive;
 use super::apply_prop;
 use crate::{
     Binding, ComponentHandle, EventSink, Handler, Hooks, PropBinding, RowInfo, SharedStates,
-    StateId, Structure, Value,
+    StateId, Structure,
 };
 
 pub(super) struct Context {
     pub(super) queue: EventQueue,
     pub(super) tree: Rc<RefCell<WidgetTree>>,
-    pub(super) textures: runtime::Textures,
     pub(super) states: SharedStates,
     pub(super) sink: Option<Arc<dyn EventSink>>,
     pub(super) clipboard: Option<Rc<dyn Clipboard>>,
@@ -274,11 +273,10 @@ pub(super) fn capability_context(
 fn attach_binding(binding: &Binding, scope: &EffectScope, ctx: &Context) {
     let binding = binding.clone();
     let tree = Rc::clone(&ctx.tree);
-    let textures = Rc::clone(&ctx.textures);
     let graph = ctx.graph.clone();
     scope.run(|| {
         graph.effect(move || {
-            let pending = runtime::evaluate(&binding, &textures);
+            let pending = runtime::evaluate(&binding);
             runtime::write(pending, binding.widget, &mut tree.borrow_mut());
         });
     });
@@ -294,15 +292,12 @@ fn attach_structure(owner: &StructureOwner, scope: &EffectScope, ctx: &Context) 
     let structure = owner.structure.clone();
     let requests = Rc::clone(&ctx.requests);
     let initialized = Rc::new(Cell::new(false));
-    let last: Rc<Cell<Option<Value>>> = Rc::new(Cell::new(None));
+    let last: Rc<Cell<Option<u64>>> = Rc::new(Cell::new(None));
     let graph = ctx.graph.clone();
     scope.run(|| {
         graph.effect(move || {
-            let previous = structure.component.borrow().scope().clone();
-            structure
-                .component
-                .borrow_mut()
-                .set_scope(structure.scope.clone());
+            let previous = *structure.component.borrow().scope();
+            structure.component.borrow_mut().set_scope(structure.scope);
             let evaluated = structure.value.call(&mut structure.component.borrow_mut());
             structure.component.borrow_mut().set_scope(previous);
             let value = match evaluated {
@@ -333,7 +328,6 @@ fn owned_context(ctx: &Context) -> Context {
     Context {
         queue: ctx.queue.clone(),
         tree: Rc::clone(&ctx.tree),
-        textures: Rc::clone(&ctx.textures),
         states: Rc::clone(&ctx.states),
         sink: ctx.sink.clone(),
         clipboard: ctx.clipboard.clone(),
@@ -409,7 +403,6 @@ mod tests {
         Context {
             queue: EventQueue::default(),
             tree: Rc::clone(tree),
-            textures: runtime::Textures::default(),
             states: Rc::new(RefCell::new(crate::States::default())),
             sink: None,
             clipboard: None,

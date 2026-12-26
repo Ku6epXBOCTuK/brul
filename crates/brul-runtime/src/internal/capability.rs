@@ -1,5 +1,6 @@
+use super::ComponentHandle;
 use super::StateId;
-use super::component::{ComponentHandle, Instance};
+use super::component::Instance;
 use super::hooks::Hooks;
 
 pub enum Capability<'a> {

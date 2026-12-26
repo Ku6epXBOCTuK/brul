@@ -2,34 +2,25 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use brul_gui::ThemeIndex;
-use brul_script::{Component, Error as ScriptError, Script, Value};
-use brul_syntax::TypeName;
-use brul_syntax::markup::PropType;
 
+use super::ComponentHandle;
 use super::binding::{PropBinding, PropExpression};
 use super::build::Build;
+use super::core::Component;
 use super::error::ViewError;
-use super::event::{ComponentEvent, EventHost};
 use super::slot::{SlotArgument, Slots};
 use super::structure::{Built, View};
 
-pub type ComponentHandle = Rc<RefCell<Component>>;
-
 pub struct PropArgument {
     pub name: &'static str,
-    pub ty: PropType,
     pub expression: PropExpression,
 }
 
 pub struct Instance<'a> {
     pub theme: ThemeIndex,
     pub view: View,
-    pub script: Option<Script>,
     pub name: &'static str,
-    pub names: &'static [&'static str],
     pub props: &'a [PropArgument],
-    pub defaults: &'a [PropArgument],
-    pub events: &'a [ComponentEvent],
     pub slots: &'a [SlotArgument],
 }
 
@@ -41,14 +32,14 @@ pub fn instance(
     let graph = parent.borrow().handle();
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
     build.register_component(Rc::clone(&component));
-    component.borrow_mut().set_names(instance.names);
-    start(build, &component, &instance)?;
-    let given = declare_props(&component, parent, instance.props, instance.name)?;
-    declare_defaults(&component, instance.defaults, &given, instance.name)?;
+    for argument in instance.props {
+        let value = argument.expression.evaluate(&mut parent.borrow_mut())?;
+        value.write(&mut component.borrow_mut(), argument.name)?;
+    }
     let slots = (!instance.slots.is_empty()).then(|| {
         Rc::new(Slots {
             component: Rc::clone(parent),
-            scope: parent.borrow().scope().clone(),
+            scope: *parent.borrow().scope(),
             parent: build.slots(),
             entries: instance.slots.to_vec(),
         })
@@ -59,76 +50,6 @@ pub fn instance(
     let mut built = rendered?;
     bind(&mut built, parent, &component, instance.props);
     Ok(built)
-}
-
-fn start(
-    build: &Build,
-    component: &ComponentHandle,
-    instance: &Instance<'_>,
-) -> Result<(), ViewError> {
-    if !instance.events.is_empty() {
-        component.borrow_mut().set_host(EventHost {
-            events: instance
-                .events
-                .iter()
-                .map(|event| ComponentEvent {
-                    name: event.name,
-                    call: Rc::clone(&event.call),
-                    params: event.params,
-                    component: Rc::clone(&event.component),
-                })
-                .collect(),
-            queue: build.queue().weak(),
-        });
-    }
-    match instance.script {
-        Some(Script::Generated { init, dispatch }) => {
-            component.borrow_mut().set_dispatch(dispatch);
-            init(&mut component.borrow_mut()).map_err(ViewError::from)
-        }
-        Some(Script::Typed {
-            init,
-            call,
-            dispatch,
-        }) => {
-            let mut component = component.borrow_mut();
-            component.set_dispatch(dispatch);
-            component.set_typed_call(call);
-            init(&mut component).map_err(ViewError::from)
-        }
-        None => Ok(()),
-    }
-}
-
-fn declare_props(
-    component: &ComponentHandle,
-    parent: &ComponentHandle,
-    props: &[PropArgument],
-    name: &str,
-) -> Result<Vec<&'static str>, ViewError> {
-    let mut given = Vec::new();
-    for argument in props {
-        let value = evaluate_argument(parent, argument)?;
-        assign(component, argument, value, name)?;
-        given.push(argument.name);
-    }
-    Ok(given)
-}
-
-fn declare_defaults(
-    component: &ComponentHandle,
-    defaults: &[PropArgument],
-    given: &[&str],
-    name: &str,
-) -> Result<(), ViewError> {
-    for argument in defaults {
-        if given.contains(&argument.name) {
-            continue;
-        }
-        let value = evaluate_argument(component, argument)?;
-        assign(component, argument, value, name)?;
-    }
-    Ok(())
 }
 
 fn bind(
@@ -143,47 +64,9 @@ fn bind(
             widget,
             target: Rc::clone(component),
             name: argument.name,
-            ty: argument.ty.clone(),
             expression: argument.expression.clone(),
-            scope: parent.borrow().scope().clone(),
+            scope: *parent.borrow().scope(),
             component: Rc::clone(parent),
         });
     }
-}
-
-fn evaluate_argument(
-    component: &ComponentHandle,
-    argument: &PropArgument,
-) -> Result<Value, ViewError> {
-    argument
-        .expression
-        .evaluate(&mut component.borrow_mut())
-        .map_err(ViewError::from)
-}
-
-fn assign(
-    component: &ComponentHandle,
-    argument: &PropArgument,
-    value: Value,
-    name: &str,
-) -> Result<(), ViewError> {
-    if !accepts_prop(&value, &argument.ty) {
-        return Err(ViewError::expected(
-            format!("property '{}' of component '{name}'", argument.name),
-            &argument.ty,
-            value.type_name(),
-        ));
-    }
-    let id = component
-        .borrow()
-        .id(argument.name)
-        .ok_or_else(|| ScriptError::Undefined(argument.name.to_owned()))?;
-    component
-        .borrow_mut()
-        .declare_property(id, value)
-        .map_err(ViewError::from)
-}
-
-pub fn accepts_prop(value: &Value, ty: &PropType) -> bool {
-    ty.accepts_value(value.type_name())
 }

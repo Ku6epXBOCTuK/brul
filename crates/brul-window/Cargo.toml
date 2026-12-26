@@ -10,7 +10,6 @@ workspace = true
 brul-gpu = { workspace = true }
 brul-ident = { workspace = true }
 brul-gui = { workspace = true }
-brul-reactive = { workspace = true }
 brul-window-config = { workspace = true }
 bytemuck = { workspace = true }
 image = { workspace = true, features = ["png"] }
@@ -30,6 +29,7 @@ objc2-core-graphics = "0.3.2"
 softbuffer = { workspace = true }
 
 [dev-dependencies]
+brul-reactive = { workspace = true }
 brul-test-fixtures = { workspace = true }
 tracing-subscriber = { workspace = true }
 

@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use brul::{
-    CapabilityContext, Component, ComponentHandle, Dispatch, Dyn, Event, EventQueue, HookResult,
+    CapabilityContext, Component, ComponentHandle, Dispatch, Event, EventQueue, HookResult,
     RawUiEvent, Services, SharedStates, StateId, States, UiEvent, ViewError,
 };
 
@@ -105,10 +105,10 @@ fn attach_shims_create_update_event_and_cleanup_state() {
         EventQueue::default(),
     );
 
-    let first = [Dyn::num(1.0), Dyn::flag(false), Dyn::text("first")];
-    __brul_attach_counter_apply(&ctx, &first).expect("first apply");
-    let second = [Dyn::num(2.5), Dyn::flag(true), Dyn::text("second")];
-    __brul_attach_counter_apply(&ctx, &second).expect("second apply");
+    params(&ctx, 1.0, false, "first");
+    __brul_attach_counter_apply(&ctx).expect("first apply");
+    params(&ctx, 2.5, true, "second");
+    __brul_attach_counter_apply(&ctx).expect("second apply");
 
     let cell = ctx.get_state::<CounterState>().expect("state created");
     assert_eq!(
@@ -183,9 +183,25 @@ fn counter_context() -> CapabilityContext {
     )
 }
 
+fn params(ctx: &CapabilityContext, amount: f64, flag: bool, label: &str) {
+    let mut component = ctx.component().borrow_mut();
+    component
+        .slot::<f64>("amount", amount)
+        .expect("amount slot")
+        .set(amount);
+    component
+        .slot::<bool>("flag", flag)
+        .expect("flag slot")
+        .set(flag);
+    component
+        .slot::<String>("label", label.to_owned())
+        .expect("label slot")
+        .set(label.to_owned());
+}
+
 fn seed_counter(ctx: &CapabilityContext) {
-    let params = [Dyn::num(1.0), Dyn::flag(false), Dyn::text("first")];
-    __brul_attach_counter_apply(ctx, &params).expect("apply");
+    params(ctx, 1.0, false, "first");
+    __brul_attach_counter_apply(ctx).expect("apply");
 }
 
 #[test]
@@ -195,9 +211,9 @@ fn apply_panics_when_state_is_already_borrowed() {
     let cell = ctx.get_state::<CounterState>().expect("state");
     let guard = cell.borrow_mut();
 
-    let params = [Dyn::num(2.0), Dyn::flag(true), Dyn::text("second")];
+    params(&ctx, 2.0, true, "second");
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        __brul_attach_counter_apply(&ctx, &params)
+        __brul_attach_counter_apply(&ctx)
     }));
     drop(guard);
 
@@ -279,7 +295,7 @@ fn failing_raw(
 #[test]
 fn a_failing_hook_reaches_the_generated_shim() {
     let ctx = counter_context();
-    __brul_attach_failing_apply(&ctx, &[]).expect("apply");
+    __brul_attach_failing_apply(&ctx).expect("apply");
     let raw = RawUiEvent::widget(
         brul::gui::WidgetId::new(1),
         brul::gui::RawEvent::key(

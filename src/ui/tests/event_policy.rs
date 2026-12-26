@@ -4,9 +4,9 @@ pub(super) fn stop_capabilities_keeps_the_script() {
     let (mut ui, component) = flags_ui(first_stop_capabilities, raw_first_continue);
     ui.dispatch(&[key_event()]).expect("dispatch");
     let component = component.borrow();
-    assert_eq!(component.read("first"), Ok(Value::Bool(true)));
-    assert_ne!(component.read("second"), Ok(Value::Bool(true)));
-    assert_eq!(component.read("ran"), Ok(Value::Bool(true)));
+    assert_eq!(component.state_text("first"), Ok("true".to_owned()));
+    assert_ne!(component.state_text("second"), Ok("true".to_owned()));
+    assert_eq!(component.state_text("ran"), Ok("true".to_owned()));
 }
 
 #[test]
@@ -20,9 +20,9 @@ pub(super) fn stop_scripts_keeps_other_capabilities_and_raw_policies() {
     .into()])
         .expect("dispatch");
     let component = component.borrow();
-    assert_eq!(component.read("first"), Ok(Value::Bool(true)));
-    assert_eq!(component.read("second"), Ok(Value::Bool(true)));
-    assert_ne!(component.read("ran"), Ok(Value::Bool(true)));
+    assert_eq!(component.state_text("first"), Ok("true".to_owned()));
+    assert_eq!(component.state_text("second"), Ok("true".to_owned()));
+    assert_ne!(component.state_text("ran"), Ok("true".to_owned()));
 }
 
 #[test]
@@ -30,9 +30,9 @@ pub(super) fn handled_is_visible_to_later_capabilities() {
     let (mut ui, component) = flags_ui(first_handled, raw_first_continue);
     ui.dispatch(&[key_event()]).expect("dispatch");
     let component = component.borrow();
-    assert_eq!(component.read("handled"), Ok(Value::Bool(true)));
-    assert_eq!(component.read("second"), Ok(Value::Bool(true)));
-    assert_eq!(component.read("ran"), Ok(Value::Bool(true)));
+    assert_eq!(component.state_text("handled"), Ok("true".to_owned()));
+    assert_eq!(component.state_text("second"), Ok("true".to_owned()));
+    assert_eq!(component.state_text("ran"), Ok("true".to_owned()));
 }
 
 #[test]
@@ -44,8 +44,8 @@ pub(super) fn a_failing_capability_reaches_the_facade() {
         crate::RunError::View(ViewError::UnknownValue { .. })
     ));
     let component = component.borrow();
-    assert_ne!(component.read("second"), Ok(Value::Bool(true)));
-    assert_ne!(component.read("ran"), Ok(Value::Bool(true)));
+    assert_ne!(component.state_text("second"), Ok("true".to_owned()));
+    assert_ne!(component.state_text("ran"), Ok("true".to_owned()));
 }
 
 #[test]
@@ -62,7 +62,10 @@ pub(super) fn a_failing_raw_capability_reaches_the_facade() {
         error,
         crate::RunError::View(ViewError::UnknownValue { .. })
     ));
-    assert_ne!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
+    assert_ne!(
+        ui.component.borrow().state_text("ran"),
+        Ok("true".to_owned())
+    );
 }
 
 #[test]
@@ -70,8 +73,8 @@ pub(super) fn a_noop_capability_keeps_the_dispatch_result() {
     let (mut ui, component) = flags_ui(noop_event, raw_first_continue);
     ui.dispatch(&[key_event()]).expect("dispatch");
     let component = component.borrow();
-    assert_eq!(component.read("second"), Ok(Value::Bool(true)));
-    assert_eq!(component.read("ran"), Ok(Value::Bool(true)));
+    assert_eq!(component.state_text("second"), Ok("true".to_owned()));
+    assert_eq!(component.state_text("ran"), Ok("true".to_owned()));
 }
 
 pub(super) fn failing_event(_ctx: &CapabilityContext, _: &UiEvent) -> HookResult {
@@ -96,75 +99,35 @@ pub(super) fn ignore_ui_event(_ctx: &CapabilityContext, _event: &UiEvent) -> Hoo
     Ok(Dispatch::CONTINUE)
 }
 
-pub(super) fn emit_raw_on_key(ctx: &CapabilityContext, event: &RawUiEvent) -> HookResult {
-    if let Some(id) = event.target.widget() {
-        ctx.emit_raw_event(RawUiEvent::widget(
-            id,
-            brul_gui::RawEvent::paste(String::new()),
-        ));
-    }
-    Ok(Dispatch::CONTINUE)
-}
-
-pub(super) fn record_raw_paste(ctx: &CapabilityContext, event: &RawUiEvent) -> HookResult {
-    if matches!(event.event, brul_gui::RawEvent::Paste { .. }) {
-        ctx.component()
-            .borrow_mut()
-            .assign("seen", Value::Bool(true))
-            .expect("seen");
-    }
-    Ok(Dispatch::CONTINUE)
-}
-
 pub(super) fn record_attachment_target(ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
     if let Some(id) = event.target.widget() {
         ctx.component()
             .borrow_mut()
-            .assign("attach", Value::Number(id.get() as f64))
-            .expect("attach");
+            .slot::<f64>("attach", 0.0)?
+            .set(id.get() as f64);
     }
     Ok(Dispatch::CONTINUE)
 }
 
-pub(super) fn record_raw_target(ctx: &CapabilityContext, event: &RawUiEvent) -> HookResult {
-    if let Some(id) = event.target.widget() {
-        ctx.component()
-            .borrow_mut()
-            .assign("attach", Value::Number(id.get() as f64))
-            .expect("attach");
-    }
-    Ok(Dispatch::CONTINUE)
+pub(super) fn record_widget_script_target(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<bool>("script", false)?.set(true);
+    Ok(())
 }
 
-pub(super) fn record_script_target(
-    component: &mut Component,
-    name: &str,
-    arguments: &[Dyn],
-) -> Result<Dyn, Error> {
-    let target = arguments[0].field("target")?.as_number()?;
-    component.assign(name, Value::Number(target))?;
-    Ok(Dyn::null())
-}
-
-pub(super) fn record_widget_script_target(
-    component: &mut Component,
-    arguments: &[Dyn],
-) -> Result<Dyn, Error> {
-    record_script_target(component, "script", arguments)
-}
-
-pub(super) fn record_window_script_target(
-    component: &mut Component,
-    arguments: &[Dyn],
-) -> Result<Dyn, Error> {
-    record_script_target(component, "window", arguments)
+pub(super) fn record_window_script_target(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<bool>("window", false)?.set(true);
+    Ok(())
 }
 
 #[test]
 pub(super) fn one_targeted_event_reaches_the_attachment_and_both_scripts() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["attach", "script", "window"]);
+    let component = component_with(graph.clone(), &["script", "window"]);
+    component
+        .borrow_mut()
+        .slot::<f64>("attach", 0.0)
+        .expect("attach");
     let widget = Widget::text("");
     let id = widget.id();
     let built = Built {
@@ -222,11 +185,11 @@ pub(super) fn one_targeted_event_reaches_the_attachment_and_both_scripts() {
         ),
     )])
     .expect("dispatch");
-    let expected = Value::Number(id.get() as f64);
+    let expected = id.get().to_string();
     let component = ui.component.borrow();
-    assert_eq!(component.read("attach"), Ok(expected.clone()));
-    assert_eq!(component.read("script"), Ok(expected));
-    assert_eq!(component.read("window"), Ok(Value::Number(id.get() as f64)));
+    assert_eq!(component.state_text("attach"), Ok(expected));
+    assert_eq!(component.state_text("script"), Ok("true".to_owned()));
+    assert_eq!(component.state_text("window"), Ok("true".to_owned()));
 }
 
 #[test]
@@ -289,10 +252,10 @@ pub(super) fn a_window_capability_sees_a_raw_key_and_emits_a_semantic_key() {
         .expect("dispatch");
 
     let component = ui.component.borrow();
-    assert_eq!(component.read("attach"), Ok(Value::Bool(true)));
-    assert_eq!(component.read("seen"), Ok(Value::Bool(true)));
-    assert_eq!(component.read("ran"), Ok(Value::Bool(true)));
-    assert_ne!(component.read("off"), Ok(Value::Bool(true)));
+    assert_eq!(component.state_text("attach"), Ok("true".to_owned()));
+    assert_eq!(component.state_text("seen"), Ok("true".to_owned()));
+    assert_eq!(component.state_text("ran"), Ok("true".to_owned()));
+    assert_ne!(component.state_text("off"), Ok("true".to_owned()));
 }
 
 #[test]
@@ -316,8 +279,8 @@ pub(super) fn a_raw_window_key_stays_with_capabilities() {
         raw_event: |ctx: &CapabilityContext, _: &RawUiEvent| {
             ctx.component()
                 .borrow_mut()
-                .assign("attach", Value::Bool(true))
-                .expect("attach");
+                .slot::<bool>("attach", false)?
+                .set(true);
             Ok(Dispatch::CONTINUE)
         },
         cleanup: |_| {},
@@ -349,8 +312,8 @@ pub(super) fn a_raw_window_key_stays_with_capabilities() {
         .expect("dispatch");
 
     let component = ui.component.borrow();
-    assert_eq!(component.read("attach"), Ok(Value::Bool(true)));
-    assert_ne!(component.read("ran"), Ok(Value::Bool(true)));
+    assert_eq!(component.state_text("attach"), Ok("true".to_owned()));
+    assert_ne!(component.state_text("ran"), Ok("true".to_owned()));
 }
 
 #[test]
@@ -373,15 +336,15 @@ pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
         event: |ctx: &CapabilityContext, _: &UiEvent| {
             ctx.component()
                 .borrow_mut()
-                .assign("attach", Value::Bool(true))
-                .expect("attach");
+                .slot::<bool>("attach", false)?
+                .set(true);
             Ok(Dispatch::stop())
         },
         raw_event: |ctx: &CapabilityContext, _: &RawUiEvent| {
             ctx.component()
                 .borrow_mut()
-                .assign("attach", Value::Bool(true))
-                .expect("attach");
+                .slot::<bool>("attach", false)?
+                .set(true);
             Ok(Dispatch::stop())
         },
         cleanup: |_| {},
@@ -397,15 +360,15 @@ pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
         event: |ctx: &CapabilityContext, _: &UiEvent| {
             ctx.component()
                 .borrow_mut()
-                .assign("off", Value::Bool(true))
-                .expect("off");
+                .slot::<bool>("off", false)?
+                .set(true);
             Ok(Dispatch::CONTINUE)
         },
         raw_event: |ctx: &CapabilityContext, _: &RawUiEvent| {
             ctx.component()
                 .borrow_mut()
-                .assign("off", Value::Bool(true))
-                .expect("off");
+                .slot::<bool>("off", false)?
+                .set(true);
             Ok(Dispatch::CONTINUE)
         },
         cleanup: |_| {},
@@ -443,16 +406,17 @@ pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
         .expect("dispatch");
 
     let component = ui.component.borrow();
-    assert_eq!(component.read("attach"), Ok(Value::Bool(true)));
-    assert_ne!(component.read("off"), Ok(Value::Bool(true)));
-    assert_ne!(component.read("ran"), Ok(Value::Bool(true)));
+    assert_eq!(component.state_text("attach"), Ok("true".to_owned()));
+    assert_ne!(component.state_text("off"), Ok("true".to_owned()));
+    assert_ne!(component.state_text("ran"), Ok("true".to_owned()));
 }
 
 pub(super) fn mark_first(ctx: &CapabilityContext) {
     ctx.component()
         .borrow_mut()
-        .assign("first", Value::Bool(true))
-        .expect("first");
+        .slot::<bool>("first", false)
+        .expect("first")
+        .set(true);
 }
 
 pub(super) fn first_handled(ctx: &CapabilityContext, _: &UiEvent) -> HookResult {
@@ -482,13 +446,9 @@ pub(super) fn raw_first_continue(ctx: &CapabilityContext, _: &RawUiEvent) -> Hoo
 
 pub(super) fn second_flags(ctx: &CapabilityContext, _: &UiEvent) -> HookResult {
     let mut component = ctx.component().borrow_mut();
-    component
-        .assign("second", Value::Bool(true))
-        .expect("second");
+    component.slot::<bool>("second", false)?.set(true);
     if ctx.handled() {
-        component
-            .assign("handled", Value::Bool(true))
-            .expect("handled");
+        component.slot::<bool>("handled", false)?.set(true);
     }
     Ok(Dispatch::CONTINUE)
 }
@@ -496,8 +456,8 @@ pub(super) fn second_flags(ctx: &CapabilityContext, _: &UiEvent) -> HookResult {
 pub(super) fn second_raw(ctx: &CapabilityContext, _: &RawUiEvent) -> HookResult {
     ctx.component()
         .borrow_mut()
-        .assign("second", Value::Bool(true))
-        .expect("second");
+        .slot::<bool>("second", false)?
+        .set(true);
     Ok(Dispatch::CONTINUE)
 }
 

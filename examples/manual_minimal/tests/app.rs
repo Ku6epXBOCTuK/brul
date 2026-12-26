@@ -1,6 +1,5 @@
 use std::process::Command;
 
-use brul::Value;
 use brul_app_test::{DisplayCase, run};
 use manual_minimal::capture::Scene;
 use manual_minimal::state::{Control, State};
@@ -35,14 +34,10 @@ fn scenarios_change_typed_state() {
     let size = Scene::size();
     for (capture, (name, screen, count)) in captures.iter().zip(SCENARIOS) {
         assert_eq!(capture.name, name);
-        assert_eq!(
-            capture.state("screen").and_then(Value::as_text),
-            Some(screen),
-            "{name}: screen"
-        );
+        assert_eq!(capture.state("screen"), Some(screen), "{name}: screen");
         assert_eq!(
             capture.state("count"),
-            Some(&Value::from(f64::from(count))),
+            Some(count.to_string().as_str()),
             "{name}: count"
         );
         assert_eq!(

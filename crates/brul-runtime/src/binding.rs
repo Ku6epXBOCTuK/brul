@@ -5,27 +5,26 @@ use std::rc::Rc;
 use brul_gpu::effect::EffectDef;
 use brul_gui::{Class, EffectSpec, Image, ThemeIndex, WidgetId, WidgetTree};
 use brul_reactive::{EffectScope, ReactiveHandle};
-use brul_script::{Component, Dyn, Error as ScriptError, Scope, Value};
-use brul_syntax::markup::PropType;
 use log::error;
 
 use super::ComponentHandle;
-use super::paint::{Textures, set_effect, set_flag, set_offset, set_text, set_texture, texture};
+use super::core::{Component, CoreError, Scope};
+use super::paint::{set_effect, set_flag, set_offset, set_text, set_texture};
 
 pub trait Expression<T> {
-    fn call(&self, component: &mut Component) -> Result<T, ScriptError>;
+    fn call(&self, component: &mut Component) -> Result<T, CoreError>;
 }
 
 impl<F, T> Expression<T> for F
 where
-    F: Fn(&mut Component) -> Result<T, ScriptError>,
+    F: Fn(&mut Component) -> Result<T, CoreError>,
 {
-    fn call(&self, component: &mut Component) -> Result<T, ScriptError> {
+    fn call(&self, component: &mut Component) -> Result<T, CoreError> {
         self(component)
     }
 }
 
-pub type DynExpression = Rc<dyn Expression<Dyn>>;
+pub type ImageExpression = Rc<dyn Expression<Image>>;
 pub type TextExpression = Rc<dyn Expression<String>>;
 pub type FlagExpression = Rc<dyn Expression<bool>>;
 pub type NumberExpression = Rc<dyn Expression<f64>>;
@@ -36,16 +35,32 @@ pub enum PropExpression {
     Number(NumberExpression),
     Text(TextExpression),
     Flag(FlagExpression),
-    Image(DynExpression),
+}
+
+#[derive(Clone, Debug)]
+pub enum PropValue {
+    Number(f64),
+    Text(String),
+    Flag(bool),
+}
+
+impl PropValue {
+    pub fn write(self, component: &mut Component, name: &'static str) -> Result<(), CoreError> {
+        match self {
+            Self::Number(value) => component.slot::<f64>(name, 0.0)?.set(value),
+            Self::Text(value) => component.slot::<String>(name, String::new())?.set(value),
+            Self::Flag(value) => component.slot::<bool>(name, false)?.set(value),
+        }
+        Ok(())
+    }
 }
 
 impl PropExpression {
-    pub fn evaluate(&self, component: &mut Component) -> Result<Value, ScriptError> {
+    pub fn evaluate(&self, component: &mut Component) -> Result<PropValue, CoreError> {
         Ok(match self {
-            Self::Number(expression) => Value::Number(expression.call(component)?),
-            Self::Text(expression) => Value::String(expression.call(component)?.into()),
-            Self::Flag(expression) => Value::Bool(expression.call(component)?),
-            Self::Image(expression) => Value::from(expression.call(component)?),
+            Self::Number(expression) => PropValue::Number(expression.call(component)?),
+            Self::Text(expression) => PropValue::Text(expression.call(component)?),
+            Self::Flag(expression) => PropValue::Flag(expression.call(component)?),
         })
     }
 }
@@ -63,7 +78,7 @@ impl Binding {
         Self {
             widget,
             target,
-            scope: component.borrow().scope().clone(),
+            scope: *component.borrow().scope(),
             component: Rc::clone(component),
         }
     }
@@ -74,7 +89,6 @@ pub struct PropBinding {
     pub widget: WidgetId,
     pub target: ComponentHandle,
     pub name: &'static str,
-    pub ty: PropType,
     pub expression: PropExpression,
     pub scope: Scope,
     pub component: ComponentHandle,
@@ -83,7 +97,7 @@ pub struct PropBinding {
 #[derive(Clone)]
 pub enum BindingTarget {
     Text(TextExpression),
-    Image(DynExpression),
+    Image(ImageExpression),
     Checked(FlagExpression),
     Selected(FlagExpression),
     Disabled(FlagExpression),
@@ -94,7 +108,7 @@ pub enum BindingTarget {
     },
     Class {
         resolver: ClassResolver,
-        expression: DynExpression,
+        expression: TextExpression,
     },
     Effect {
         def: EffectDef,
@@ -111,17 +125,15 @@ impl Bindings {
         graph: ReactiveHandle,
         bindings: &[Binding],
         tree: &Rc<RefCell<WidgetTree>>,
-        textures: &Textures,
     ) -> Self {
         let scope = graph.scope();
         for binding in bindings {
             let binding = binding.clone();
             let tree = Rc::clone(tree);
-            let textures = Rc::clone(textures);
             let graph = graph.clone();
             scope.run(|| {
                 graph.effect(move || {
-                    let pending = evaluate(&binding, &textures);
+                    let pending = evaluate(&binding);
                     write(pending, binding.widget, &mut tree.borrow_mut());
                 });
             });
@@ -145,17 +157,12 @@ pub enum Write {
     Effect(Option<Box<EffectSpec>>),
 }
 
-pub fn evaluate(binding: &Binding, textures: &Textures) -> Write {
-    binding
-        .component
-        .borrow_mut()
-        .set_scope(binding.scope.clone());
+pub fn evaluate(binding: &Binding) -> Write {
+    binding.component.borrow_mut().set_scope(binding.scope);
     let component = &binding.component;
     match &binding.target {
         BindingTarget::Text(expression) => Write::Text(evaluated(component, expression.as_ref())),
-        BindingTarget::Image(expression) => {
-            Write::Image(texture(component, expression.as_ref(), textures))
-        }
+        BindingTarget::Image(expression) => Write::Image(evaluated(component, expression.as_ref())),
         BindingTarget::Checked(expression) => {
             Write::Checked(evaluated(component, expression.as_ref()))
         }
@@ -220,10 +227,6 @@ fn evaluated<T>(component: &RefCell<Component>, expression: &dyn Expression<T>) 
     }
 }
 
-fn value(component: &RefCell<Component>, expression: &DynExpression) -> Option<Value> {
-    evaluated(component, expression.as_ref()).map(Value::from)
-}
-
 fn effect_value(
     component: &RefCell<Component>,
     def: EffectDef,
@@ -250,11 +253,8 @@ thread_local! {
     static UNKNOWN_CLASSES: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
-fn class_value(component: &RefCell<Component>, expression: &DynExpression) -> Option<String> {
-    let name = match value(component, expression)? {
-        Value::Null => return None,
-        value => value.as_text()?.to_owned(),
-    };
+fn class_value(component: &RefCell<Component>, expression: &TextExpression) -> Option<String> {
+    let name = evaluated(component, expression.as_ref())?;
     (!name.is_empty()).then_some(name)
 }
 

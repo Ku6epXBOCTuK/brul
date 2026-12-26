@@ -2,12 +2,9 @@ use std::time::Duration;
 
 use brul_gui::{Texture, Widget};
 use brul_runtime::{Build, Built, ComponentHandle, ViewError};
-use brul_syntax::ast::Position;
 
 use crate::decoder::{DecodeError, Decoder, Frame, Frames, Gif};
 use crate::player::Player;
-
-const POSITION: Position = Position { line: 0, column: 0 };
 
 fn decoder(source: &str) -> Result<(Box<dyn Decoder>, Frame), DecodeError> {
     if source.to_ascii_lowercase().ends_with(".gif") {
@@ -28,8 +25,11 @@ pub fn view(
     build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    let source = component.borrow_mut().seed::<String>("source", POSITION)?;
-    let playing = component.borrow_mut().seed::<bool>("playing", POSITION)?;
+    let source = component
+        .borrow_mut()
+        .slot::<String>("source", String::new())?
+        .get();
+    let playing = component.borrow_mut().slot::<bool>("playing", false)?.get();
     let (decoder, first) = decoder(&source)?;
     let sink = build.event_sink();
     let id = build.state_id();

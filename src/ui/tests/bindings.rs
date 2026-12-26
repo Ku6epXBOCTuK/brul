@@ -1,51 +1,42 @@
 use super::*;
+use brul_gui::Image;
+use dispatch::typed_noop_seeds;
+
 #[test]
 pub(super) fn the_effect_of_a_removed_branch_dies_with_its_widget() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let (component, built, structures, queue) = generated_built(
-        bound_view,
-        NAMES,
-        ThemeIndex::new(0),
-        &[],
-        Some(script_with(shown_and_label)),
-        graph,
-    )
-    .expect("launch succeeds");
-    let mut ui: Ui = Ui::assemble(
-        component,
-        built,
-        ThemeIndex::new(0),
-        structures,
-        None,
-        queue,
-    );
+    let (component, built, structures, queue) =
+        generated_built(bound_view, ThemeIndex::new(0), shown_and_label, graph)
+            .expect("launch succeeds");
+    let mut ui: Ui = Ui::assemble(component, built, ThemeIndex::new(0), structures, queue);
     reactive.flush();
     let assembled = reactive.live_nodes();
 
     ui.component
         .borrow_mut()
-        .assign("shown", Value::Bool(true))
-        .unwrap();
+        .slot::<bool>("shown", false)
+        .unwrap()
+        .set(true);
     reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(reactive.live_nodes(), assembled + 1);
 
     ui.component
         .borrow_mut()
-        .assign("shown", Value::Bool(false))
-        .unwrap();
+        .slot::<bool>("shown", false)
+        .unwrap()
+        .set(false);
     reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(reactive.live_nodes(), assembled);
 }
 
-pub(super) fn declared(name: &'static str, value: Value) -> ComponentHandle {
+pub(super) fn declared(name: &'static str, value: String) -> ComponentHandle {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let mut component = Component::new(graph);
-    component.set_names(NAMES);
-    component.declare(name, value, false).expect("declared");
+    component.slot::<String>(name, value).expect("declared");
     Rc::new(RefCell::new(component))
 }
 
@@ -53,79 +44,91 @@ pub(super) fn prop(
     component: &ComponentHandle,
     target: &ComponentHandle,
     name: &'static str,
-    ty: PropType,
     expression: brul_runtime::PropExpression,
 ) -> PropBinding {
     PropBinding {
         widget: Widget::text("").id(),
         target: Rc::clone(target),
         name,
-        ty,
         expression,
         scope: Scope::default(),
         component: Rc::clone(component),
     }
 }
 
-pub(super) fn child_with_property(name: &str, value: Value) -> ComponentHandle {
+pub(super) fn child_with_property(name: &'static str, value: String) -> ComponentHandle {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let mut component = Component::new(graph);
-    component.set_names(NAMES);
-    let id = component.id(name).expect("prop name is in the table");
     component
-        .declare_property(id, value)
+        .slot::<String>(name, value)
         .expect("declared property");
     Rc::new(RefCell::new(component))
 }
 
 #[test]
 pub(super) fn a_prop_binding_writes_the_property_of_the_child() {
-    let source = declared("colour", Value::String("red".into()));
-    let target = child_with_property("accent", Value::String("blue".into()));
+    let source = declared("colour", "red".to_owned());
+    let target = child_with_property("accent", "blue".to_owned());
     apply_prop(&prop(
         &source,
         &target,
         "accent",
-        PropType::String,
         brul_runtime::PropExpression::Text(text!("colour")),
     ));
     assert_eq!(
-        target.borrow().read("accent").expect("read back"),
-        Value::String("red".into())
+        target
+            .borrow_mut()
+            .slot::<String>("accent", String::new())
+            .expect("read back")
+            .get(),
+        "red"
     );
 }
 
 #[test]
 pub(super) fn a_prop_binding_skips_a_value_of_the_wrong_type() {
-    let source = declared("colour", Value::String("red".into()));
-    let target = child_with_property("accent", Value::String("blue".into()));
+    let source = declared("colour", "red".to_owned());
+    let target = child_with_property("accent", "blue".to_owned());
     apply_prop(&prop(
         &source,
         &target,
         "accent",
-        PropType::Bool,
-        brul_runtime::PropExpression::Text(text!("colour")),
+        brul_runtime::PropExpression::Flag(Rc::new(|_: &mut Component| Ok(true))),
     ));
     assert_eq!(
-        target.borrow().read("accent").expect("read back"),
-        Value::String("blue".into())
+        target
+            .borrow_mut()
+            .slot::<String>("accent", String::new())
+            .expect("read back")
+            .get(),
+        "blue"
     );
 }
 
 #[test]
-pub(super) fn a_prop_binding_survives_an_unknown_property() {
-    let source = declared("colour", Value::String("red".into()));
-    let target = child_with_property("accent", Value::String("blue".into()));
+pub(super) fn a_failing_prop_expression_leaves_the_child_unchanged() {
+    let source = declared("colour", "red".to_owned());
+    let target = child_with_property("accent", "blue".to_owned());
     apply_prop(&prop(
         &source,
         &target,
-        "missing",
-        PropType::String,
-        brul_runtime::PropExpression::Text(text!("colour")),
+        "accent",
+        brul_runtime::PropExpression::Text(Rc::new(|component: &mut Component| {
+            component.set_state_text("missing", "red")?;
+            Ok(String::new())
+        })),
     ));
-    assert!(target.borrow().read("missing").is_err());
+    assert_eq!(
+        target
+            .borrow_mut()
+            .slot::<String>("accent", String::new())
+            .expect("read back")
+            .get(),
+        "blue"
+    );
 }
+
 pub(super) fn themed_view(
     theme: ThemeIndex,
     _build: &mut Build,
@@ -145,15 +148,8 @@ pub(super) fn a_theme_change_is_applied_to_the_tree() {
     let graph = reactive.handle();
 
     let (component, built, structures, queue) =
-        generated_built(themed_view, NAMES, ThemeIndex::new(0), &[], None, graph).expect("launch");
-    let mut ui: Ui = Ui::assemble(
-        component,
-        built,
-        ThemeIndex::new(0),
-        structures,
-        None,
-        queue,
-    );
+        generated_built(themed_view, ThemeIndex::new(0), typed_noop_seeds, graph).expect("launch");
+    let mut ui: Ui = Ui::assemble(component, built, ThemeIndex::new(0), structures, queue);
     ui.set_theme(TestTheme::Dark.into());
     assert_eq!(ui.theme(), TestTheme::Dark.into());
     assert_eq!(ui.tree.borrow().theme(), TestTheme::Dark.into());
@@ -165,10 +161,6 @@ pub(super) fn binding(
     target: BindingTarget,
 ) -> Binding {
     Binding::new(component, widget, target)
-}
-
-pub(super) fn icon(component: &mut Component) -> Result<Dyn, Error> {
-    Ok(Dyn::from(component.read("icon")?))
 }
 
 pub(super) fn image_view(
@@ -183,7 +175,13 @@ pub(super) fn image_view(
     let id = widget.id();
     Ok(Built {
         widget,
-        bindings: vec![binding(component, id, BindingTarget::Image(Rc::new(icon)))],
+        bindings: vec![binding(
+            component,
+            id,
+            BindingTarget::Image(Rc::new(|_: &mut Component| {
+                Ok(Image::from_bytes(brul_test_fixtures::TINT_PNG).expect("fixture image"))
+            })),
+        )],
         handlers: Vec::new(),
         props: Vec::new(),
     })
@@ -194,25 +192,9 @@ pub(super) fn an_image_binding_reaches_the_tree_through_ui() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
 
-    let path = brul_test_fixtures::tint_png_path();
-    let path = path.to_str().expect("fixture path");
-    let (component, built, structures, queue) = generated_built(
-        image_view,
-        NAMES,
-        ThemeIndex::new(0),
-        &[("icon", Value::Image(path.into()))],
-        None,
-        graph,
-    )
-    .expect("launch");
-    let ui: Ui = Ui::assemble(
-        component,
-        built,
-        ThemeIndex::new(0),
-        structures,
-        None,
-        queue,
-    );
+    let (component, built, structures, queue) =
+        generated_built(image_view, ThemeIndex::new(0), typed_noop_seeds, graph).expect("launch");
+    let ui: Ui = Ui::assemble(component, built, ThemeIndex::new(0), structures, queue);
     let mut engine = TextEngine::new();
     let mut tree = ui.tree.borrow_mut();
 
@@ -235,14 +217,11 @@ pub(super) fn state_after(targets: [BindingTarget; 6]) -> (Vec<WidgetId>, Widget
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let mut component = Component::new(graph);
-    component.set_names(NAMES);
-    component
-        .declare("title", Value::String("hi".into()), false)
-        .unwrap();
-    component.declare("on", Value::Bool(true), false).unwrap();
-    component.declare("off", Value::Bool(false), false).unwrap();
-    component.declare("x", Value::Number(4.0), false).unwrap();
-    component.declare("y", Value::Number(6.0), false).unwrap();
+    component.slot("title", "hi".to_owned()).unwrap();
+    component.slot("on", true).unwrap();
+    component.slot("off", false).unwrap();
+    component.slot("x", 4.0_f64).unwrap();
+    component.slot("y", 6.0_f64).unwrap();
     let component = Rc::new(RefCell::new(component));
     let widgets: Vec<Widget> = (0..targets.len())
         .map(|index| Widget::text(index.to_string()))
@@ -251,7 +230,7 @@ pub(super) fn state_after(targets: [BindingTarget; 6]) -> (Vec<WidgetId>, Widget
     let mut tree = WidgetTree::new(Widget::view(Direction::Column, widgets));
     for (index, target) in targets.into_iter().enumerate() {
         let binding = binding(&component, ids[index], target);
-        let pending = runtime::evaluate(&binding, &runtime::Textures::default());
+        let pending = runtime::evaluate(&binding);
         runtime::write(pending, binding.widget, &mut tree);
     }
     (ids, tree)

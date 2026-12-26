@@ -1,27 +1,19 @@
 use super::*;
 use brul_gui::Direction;
 use brul_runtime::RowInfo;
+
+fn seed_from_seed(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<String>("name", "from seed".to_owned())?;
+    Ok(())
+}
+
 #[test]
 pub(super) fn generated_launch_declares_seeds() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let seeds = [("name", Value::String("from seed".into()))];
-    let (id, ui) = assembled(ThemeIndex::new(0), &seeds, None, graph);
+    let (id, ui) = assembled(ThemeIndex::new(0), seed_from_seed, graph);
     reactive.flush();
     assert!(!ui.tree.borrow_mut().set_text(id, "from seed".to_owned()));
-}
-
-#[test]
-pub(super) fn generated_launch_runs_the_script() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let script = Script::Generated {
-        init: declares_name,
-        dispatch: noop,
-    };
-    let (id, ui) = assembled(ThemeIndex::new(0), &[], Some(script), graph);
-    reactive.flush();
-    assert!(!ui.tree.borrow_mut().set_text(id, "from script".to_owned()));
 }
 
 #[test]
@@ -49,25 +41,7 @@ pub(super) fn an_unknown_key_is_an_error() {
 
 #[test]
 pub(super) fn a_theme_switch_reaches_every_open_window() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let component = generated_component(NAMES, None, &[], graph).expect("component");
-    let commands = Rc::new(RefCell::new(Vec::new()));
-    let channel = ThemeChannel::new(TestTheme::Dark);
-    component.borrow_mut().set_host(CommandHost {
-        commands: Rc::clone(&commands),
-        app: None,
-        windows: Rc::new(HashMap::new()),
-    });
-    let mut runtime = Runtime::new(
-        defs(),
-        reactive,
-        component,
-        commands,
-        channel,
-        Vec::new(),
-        None,
-    );
+    let mut runtime = runtime(TestTheme::Dark.into());
     runtime.create(WindowKey(0)).expect("first window");
     runtime.create(WindowKey(1)).expect("second window");
 

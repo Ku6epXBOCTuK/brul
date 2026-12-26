@@ -14,18 +14,19 @@ use brul_window::{
 use crate::handle::{Handle, Message, ScopedMessage, take};
 use crate::ui::{AssemblyParts, CommandHost};
 use crate::{
-    Build, BuildParts, Component, ComponentHandle, EventQueue, EventSink, Host, RunError, Script,
-    Services, SharedStates, StateId, ThemeChannel, ThemeIndex, ThemeSwitch, Ui, Value, View,
-    WindowConfig,
+    Build, BuildParts, Component, ComponentHandle, CoreError, EventQueue, EventSink, RunError,
+    Services, SharedStates, StateId, ThemeChannel, ThemeIndex, ThemeSwitch, Ui, View, WindowConfig,
 };
 #[cfg(test)]
 use crate::{Built, ViewError};
 
+pub type StateSeeds = Rc<dyn Fn(&mut Component) -> Result<(), CoreError>>;
+
 struct HandleSink(Handle);
 
 impl EventSink for HandleSink {
-    fn widget(&self, state: StateId, event: &str, arguments: Vec<Value>) {
-        self.0.widget(state, event, arguments);
+    fn widget(&self, state: StateId, event: &'static str) {
+        self.0.widget(state, event);
     }
 }
 
@@ -37,9 +38,9 @@ pub(crate) trait CommandSink {
 #[derive(Debug)]
 struct StateCapture {
     name: String,
-    value: Value,
+    value: String,
     frames: u32,
-    previous: Value,
+    previous: String,
     fired: bool,
 }
 
@@ -56,37 +57,27 @@ pub struct WindowDef {
     pub setup: fn(&mut WidgetTree),
 }
 
-/// Runs windows from a module generated out of `.brul`.
 pub fn run_generated(
     windows: Vec<WindowDef>,
-    script: Option<Script>,
-    names: &'static [&'static str],
+    seeds: impl Fn(&mut Component) -> Result<(), CoreError> + 'static,
     theme: ThemeChannel,
-    seeds: &[(&str, Value)],
-    host: Option<Box<dyn Host>>,
 ) -> Result<(), RunError> {
-    run_generated_with(windows, script, names, theme, seeds, host, |_| {})
+    run_generated_with(windows, seeds, theme, |_| {})
 }
 
 /// Like [`run_generated`], but hands out a [`Handle`] before the event loop
-/// starts: a background thread writes DSL through it, the loop wakes and
-/// redraws the windows.
+/// starts: a background thread writes typed messages through it, the loop
+/// wakes and redraws the windows.
 pub fn run_generated_with(
     windows: Vec<WindowDef>,
-    script: Option<Script>,
-    names: &'static [&'static str],
+    seeds: impl Fn(&mut Component) -> Result<(), CoreError> + 'static,
     theme: ThemeChannel,
-    seeds: &[(&str, Value)],
-    host: Option<Box<dyn Host>>,
     ready: impl FnOnce(Handle) + 'static,
 ) -> Result<(), RunError> {
     run_generated_with_platform(
         windows,
-        script,
-        names,
-        theme,
         seeds,
-        host,
+        theme,
         PlatformRunOptions {
             ready: Box::new(ready),
             ..Default::default()
@@ -108,27 +99,10 @@ impl Default for PlatformRunOptions {
     }
 }
 
-pub struct ExampleHost(Option<Box<dyn Host>>);
-
-impl ExampleHost {
-    pub fn none() -> Self {
-        Self(None)
-    }
-}
-
-impl<H: Host + 'static> From<H> for ExampleHost {
-    fn from(host: H) -> Self {
-        Self(Some(Box::new(host)))
-    }
-}
-
 pub struct Example {
     windows: Vec<WindowDef>,
-    script: Option<Script>,
-    names: &'static [&'static str],
+    seeds: StateSeeds,
     theme: ThemeChannel,
-    seeds: Vec<(&'static str, Value)>,
-    host: ExampleHost,
     platform: Option<PlatformRunOptions>,
     backend: Option<Backend>,
 }
@@ -136,29 +110,15 @@ pub struct Example {
 impl Example {
     pub fn new(
         windows: Vec<WindowDef>,
-        script: Option<Script>,
-        names: &'static [&'static str],
+        seeds: impl Fn(&mut Component) -> Result<(), CoreError> + 'static,
     ) -> Self {
         Self {
             windows,
-            script,
-            names,
+            seeds: Rc::new(seeds),
             theme: ThemeChannel::new(ThemeIndex::new(0)),
-            seeds: Vec::new(),
-            host: ExampleHost::none(),
             platform: None,
             backend: None,
         }
-    }
-
-    pub fn seeds(mut self, seeds: &[(&'static str, Value)]) -> Self {
-        self.seeds = seeds.to_vec();
-        self
-    }
-
-    pub fn host(mut self, host: impl Into<ExampleHost>) -> Self {
-        self.host = host.into();
-        self
     }
 
     pub fn theme_switch<T: Into<ThemeIndex>>(mut self, switch: ThemeSwitch<T>) -> Self {
@@ -187,13 +147,11 @@ impl Example {
         let requested = backend_flag(std::env::args().skip(1))?.or(self.backend);
         let mut windows = self.windows;
         apply_backend(&mut windows, requested)?;
+        let seeds = self.seeds;
         run_generated_with_platform(
             windows,
-            self.script,
-            self.names,
+            move |component| seeds(component),
             self.theme,
-            &self.seeds,
-            self.host.0,
             self.platform.unwrap_or_default(),
         )
     }
@@ -249,11 +207,8 @@ fn apply_backend(windows: &mut [WindowDef], requested: Option<Backend>) -> Resul
 /// Like [`run_generated_with`], but installs a backend for platform views.
 pub fn run_generated_with_platform(
     windows: Vec<WindowDef>,
-    script: Option<Script>,
-    names: &'static [&'static str],
+    seeds: impl Fn(&mut Component) -> Result<(), CoreError> + 'static,
     theme: ThemeChannel,
-    seeds: &[(&str, Value)],
-    host: Option<Box<dyn Host>>,
     options: PlatformRunOptions,
 ) -> Result<(), RunError> {
     let PlatformRunOptions { factory, ready } = options;
@@ -275,7 +230,7 @@ pub fn run_generated_with_platform(
         brul_window::configure_capture(true, Arc::clone(&plan.saved));
     }
 
-    let runtime = Runtime::from_defs(windows, script, names, theme, seeds, host, factory)?;
+    let runtime = Runtime::from_defs(windows, seeds, theme, factory)?;
     #[cfg(debug_assertions)]
     let mut runtime = runtime;
     #[cfg(debug_assertions)]
@@ -292,9 +247,10 @@ pub fn run_generated_with_platform(
             .states
             .iter()
             .map(|trigger| {
-                let previous = component.borrow().read(&trigger.name).map_err(|error| {
-                    RunError::Capture(format!("unknown state {}: {error}", trigger.name))
-                })?;
+                let previous = component
+                    .borrow()
+                    .state_text(&trigger.name)
+                    .map_err(|error| RunError::Capture(error.to_string()))?;
                 Ok(StateCapture {
                     name: trigger.name.clone(),
                     value: trigger.value.clone(),
@@ -321,7 +277,10 @@ pub fn run_generated_with_platform(
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(ScopedMessage {
                 window: WindowKey(0),
-                message: Message::Set(name.clone(), value.clone()),
+                message: Message::Set {
+                    name: name.clone(),
+                    value: value.clone(),
+                },
             });
     }
     let result = run_windows(
@@ -353,32 +312,11 @@ pub fn run_generated_with_platform(
 }
 
 pub(crate) fn generated_component(
-    names: &'static [&'static str],
-    script: Option<Script>,
-    seeds: &[(&str, Value)],
+    seeds: impl Fn(&mut Component) -> Result<(), CoreError>,
     graph: ReactiveHandle,
 ) -> Result<ComponentHandle, RunError> {
-    let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
-    component.borrow_mut().set_names(names);
-    for (name, value) in seeds {
-        component.borrow_mut().declare(name, value.clone(), false)?;
-    }
-    match script {
-        Some(Script::Generated { init, dispatch }) => {
-            component.borrow_mut().set_dispatch(dispatch);
-            init(&mut component.borrow_mut())?;
-        }
-        Some(Script::Typed {
-            init,
-            call,
-            dispatch,
-        }) => {
-            component.borrow_mut().set_dispatch(dispatch);
-            component.borrow_mut().set_typed_call(call);
-            init(&mut component.borrow_mut())?;
-        }
-        None => {}
-    }
+    let component = Rc::new(RefCell::new(Component::new(graph)));
+    seeds(&mut component.borrow_mut())?;
     Ok(component)
 }
 
@@ -388,13 +326,11 @@ type GeneratedBuilt = (ComponentHandle, Built, Vec<crate::Structure>, EventQueue
 #[cfg(test)]
 pub(crate) fn generated_built(
     view: View,
-    names: &'static [&'static str],
     theme: ThemeIndex,
-    seeds: &[(&str, Value)],
-    script: Option<Script>,
+    seeds: impl Fn(&mut Component) -> Result<(), CoreError>,
     graph: ReactiveHandle,
 ) -> Result<GeneratedBuilt, RunError> {
-    let component = generated_component(names, script, seeds, graph)?;
+    let component = generated_component(seeds, graph)?;
     let mut build = Build::new(Services::default());
     let built = view(theme, &mut build, &component)?;
     let BuildParts {
@@ -421,29 +357,27 @@ pub struct Runtime {
 impl Runtime {
     pub fn from_defs(
         windows: Vec<WindowDef>,
-        script: Option<Script>,
-        names: &'static [&'static str],
+        seeds: impl Fn(&mut Component) -> Result<(), CoreError>,
         theme: ThemeChannel,
-        seeds: &[(&str, Value)],
-        host: Option<Box<dyn Host>>,
         platform: Arc<dyn PlatformBackendFactory>,
     ) -> Result<Self, RunError> {
         if windows.is_empty() {
             return Err(RunError::NoWindows);
         }
         let reactive = Reactive::new();
-        let component = generated_component(names, script, seeds, reactive.handle())?;
+        let component = generated_component(seeds, reactive.handle())?;
         let keys = windows
             .iter()
             .enumerate()
             .map(|(index, window)| (window.name.to_owned(), WindowKey(index as u64)))
             .collect();
         let commands = Rc::new(RefCell::new(Vec::new()));
-        component.borrow_mut().set_host(CommandHost {
-            commands: Rc::clone(&commands),
-            app: host,
-            windows: Rc::new(keys),
-        });
+        let host = Rc::new(RefCell::new(CommandHost::new(Rc::clone(&commands), keys)));
+        component
+            .borrow_mut()
+            .set_command_sink(Rc::new(move |command| {
+                host.borrow_mut().framework_call(command)
+            }));
         let pending = std::mem::take(&mut *commands.borrow_mut());
         let mut runtime = Self::new(windows, reactive, component, commands, theme, pending, None);
         runtime.platform = platform;
@@ -514,8 +448,8 @@ impl Runtime {
             let current = self
                 .component
                 .borrow()
-                .read(&capture.name)
-                .unwrap_or(Value::Null);
+                .state_text(&capture.name)
+                .unwrap_or_default();
             if current == capture.previous {
                 continue;
             }
@@ -558,8 +492,8 @@ impl Runtime {
         };
         let theme = self.theme.current();
         let messages: PlatformMessageHandler = match self.handle.clone() {
-            Some(handle) => Arc::new(move |id: PlatformViewId, body: String| {
-                handle.widget(id.state_id(), "message", vec![Value::String(body.into())]);
+            Some(handle) => Arc::new(move |id: PlatformViewId, _body: String| {
+                handle.widget(id.state_id(), "message");
             }),
             None => Arc::new(|_, _| {}),
         };
@@ -697,26 +631,17 @@ impl Runtime {
 
     fn perform_message(&mut self, window: WindowKey, message: Message) -> Result<(), RunError> {
         match message {
-            Message::Set(name, value) => {
-                self.component.borrow_mut().assign(&name, value)?;
+            Message::Set { name, value } => {
+                self.component.borrow_mut().set_state_text(&name, &value)?;
             }
-            Message::Call(function, arguments) => {
-                self.component
-                    .borrow_mut()
-                    .call_function(&function, arguments)?;
+            Message::Call(command) => {
+                self.component.borrow_mut().call(command)?;
             }
-            Message::Invoke(message) => {
-                self.component.borrow_mut().call_typed(&*message)?;
-            }
-            Message::Widget {
-                state,
-                event,
-                arguments,
-            } => {
+            Message::Widget { state, event } => {
                 let routed = self
                     .uis
                     .get(&window)
-                    .map(|ui| ui.call_widget_event(state, &event, arguments))
+                    .map(|ui| ui.call_widget_event(state, event))
                     .unwrap_or(Ok(false));
                 if !routed? {
                     return Err(RunError::UnknownWidget(state));
@@ -750,14 +675,10 @@ mod tests {
     use super::*;
     use crate::TestTheme;
 
-    use std::collections::HashMap;
-
     use brul_gui::{Event, Widget, WidgetId};
 
-    use crate::ui::{CommandHost, Ui};
-    use crate::{
-        Binding, BindingTarget, Built, ComponentHandle, Dyn, EventKind, Handler, StateId, Value,
-    };
+    use crate::ui::Ui;
+    use crate::{Binding, BindingTarget, Built, ComponentHandle, EventKind, Handler, StateId};
 
     use fixtures::*;
     use launch::*;

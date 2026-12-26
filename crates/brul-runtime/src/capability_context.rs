@@ -3,9 +3,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use brul_gui::{ClipboardData, EventTarget, RawUiEvent, UiEvent, WidgetId, WidgetTree};
-use brul_script::Value;
 
-use super::component::ComponentHandle;
+use super::ComponentHandle;
 use super::event::EventQueue;
 use super::event_sink;
 use super::hooks::Element;
@@ -150,15 +149,15 @@ impl CapabilityContext {
     pub fn set_state<T: 'static>(&self, value: T) {
         self.states
             .borrow_mut()
-            .get::<RefCell<T>>(self.state_id(), &self.component, || RefCell::new(value));
+            .get(self.state_id(), &self.component, || RefCell::new(value));
     }
 
     pub fn remove_state(&self) {
         self.states.borrow_mut().remove(self.state_id());
     }
 
-    pub fn emit(&self, event: &str, arguments: Vec<Value>) {
-        event_sink::emit(&self.event_sink, self.state_id(), event, arguments);
+    pub fn emit(&self, event: &'static str) {
+        event_sink::emit(&self.event_sink, self.state_id(), event);
     }
 
     pub fn emit_event(&self, event: UiEvent) {

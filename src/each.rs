@@ -1,8 +1,6 @@
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 use brul_gui::{ChildSpec, Widget, WidgetId, WidgetTree};
-use brul_script::Value;
 
 use crate::{RowInfo, RowKey};
 
@@ -40,7 +38,7 @@ impl<'a> RowMatcher<'a> {
         let mut keyed: HashMap<u64, Vec<usize>> = HashMap::new();
         for (index, row) in old.iter().enumerate() {
             if let RowKey::Explicit(key) = &row.key {
-                keyed.entry(fingerprint(key)).or_default().push(index);
+                keyed.entry(*key).or_default().push(index);
             }
         }
         Self {
@@ -64,23 +62,12 @@ impl<'a> RowMatcher<'a> {
             return None;
         };
 
-        let at = self
-            .keyed
-            .get(&fingerprint(key))?
-            .iter()
-            .copied()
-            .find(|&at| {
-                !self.taken[at] && matches!(&self.old[at].key, RowKey::Explicit(old) if old == key)
-            })?;
+        let at = self.keyed.get(key)?.iter().copied().find(|&at| {
+            !self.taken[at] && matches!(&self.old[at].key, RowKey::Explicit(old) if old == key)
+        })?;
         self.taken[at] = true;
         Some(at)
     }
-}
-
-fn fingerprint(key: &Value) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    key.hash(&mut hasher);
-    hasher.finish()
 }
 
 #[cfg(test)]
@@ -93,8 +80,6 @@ mod tests {
 
     use brul_gui::{CaretArea, Direction, Dirty, Size, TextEngine, WidgetStyle};
 
-    use crate::Value;
-
     fn child_ids(tree: &mut WidgetTree) -> Vec<WidgetId> {
         tree.snapshot()
             .expect("snapshot")
@@ -105,10 +90,9 @@ mod tests {
             .collect()
     }
 
-    fn row(key: Option<Value>, item: &str, widget: WidgetId) -> RowInfo {
+    fn row(key: Option<u64>, widget: WidgetId) -> RowInfo {
         RowInfo {
             key: key.map_or(RowKey::Index(0), RowKey::Explicit),
-            item: Value::String(item.into()),
             widget,
             component: Rc::new(RefCell::new(crate::Component::new(
                 crate::Reactive::new().handle(),
@@ -117,7 +101,7 @@ mod tests {
         }
     }
 
-    fn matched(old: &[RowInfo], keys: Vec<Option<Value>>, items: &[&str]) -> Vec<RowInfo> {
+    fn matched(old: &[RowInfo], keys: Vec<Option<u64>>) -> Vec<RowInfo> {
         let mut matcher = RowMatcher::new(old);
         keys.into_iter()
             .enumerate()
@@ -129,7 +113,6 @@ mod tests {
                         RowKey::Explicit(value) => Some(value),
                         RowKey::Index(_) => None,
                     },
-                    items[index],
                     WidgetId::new(100 + index as u32),
                 );
                 if let Some(at) = reuse {
@@ -174,8 +157,8 @@ mod tests {
         let before = tree.ime_caret_area(first_id);
         let _ = tree.take_dirty();
 
-        let old = [row(None, "a", first_id)];
-        let new = matched(&old, vec![None], &["b"]);
+        let old = [row(None, first_id)];
+        let new = matched(&old, vec![None]);
         assert_eq!(new[0].widget, first_id);
         assert_eq!(new[0].fresh, None);
         assert!(apply_each(
@@ -217,15 +200,8 @@ mod tests {
         .expect("layout");
         let _ = tree.take_dirty();
 
-        let old = [
-            row(Some(Value::Number(1.0)), "a", first_id),
-            row(Some(Value::Number(2.0)), "b", second_id),
-        ];
-        let new = matched(
-            &old,
-            vec![Some(Value::Number(2.0)), Some(Value::Number(1.0))],
-            &["b", "a"],
-        );
+        let old = [row(Some(1), first_id), row(Some(2), second_id)];
+        let new = matched(&old, vec![Some(2), Some(1)]);
         assert!(apply_each(
             &mut tree,
             parent,
@@ -256,8 +232,8 @@ mod tests {
         .expect("layout");
         let _ = tree.take_dirty();
 
-        let old = [row(None, "a", first_id)];
-        let mut new = matched(&old, vec![None, None], &["a", "b"]);
+        let old = [row(None, first_id)];
+        let mut new = matched(&old, vec![None, None]);
         new[1].widget = fresh_id;
         new[1].fresh = Some(0);
         assert!(apply_each(
@@ -278,7 +254,7 @@ mod tests {
         .expect("layout");
         assert_eq!(child_ids(&mut tree), vec![first_id, fresh_id]);
 
-        let removed = matched(&old, Vec::new(), &[]);
+        let removed = matched(&old, Vec::new());
         assert!(apply_each(
             &mut tree,
             parent,
@@ -302,15 +278,15 @@ mod tests {
 
     #[test]
     fn a_matcher_reuses_keyed_rows_when_their_items_change() {
-        let old = [row(Some(Value::Number(1.0)), "a", WidgetId::new(1))];
+        let old = [row(Some(1), WidgetId::new(1))];
         let mut matcher = RowMatcher::new(&old);
-        let key = RowKey::Explicit(Value::Number(1.0));
+        let key = RowKey::Explicit(1);
         assert_eq!(matcher.take(&key, 0), Some(0));
     }
 
     #[test]
     fn a_matcher_reuses_unkeyed_rows_when_their_items_change() {
-        let old = [row(None, "a", WidgetId::new(1))];
+        let old = [row(None, WidgetId::new(1))];
         let mut matcher = RowMatcher::new(&old);
         assert_eq!(matcher.take(&RowKey::Index(0), 0), Some(0));
         assert_eq!(matcher.take(&RowKey::Index(0), 0), None);
@@ -319,34 +295,34 @@ mod tests {
     #[test]
     fn a_matcher_ignores_the_position_of_a_keyed_row() {
         let old = [
-            row(Some(Value::Number(1.0)), "a", WidgetId::new(1)),
-            row(Some(Value::Number(2.0)), "b", WidgetId::new(2)),
+            row(Some(1), WidgetId::new(1)),
+            row(Some(2), WidgetId::new(2)),
         ];
         let mut matcher = RowMatcher::new(&old);
-        let key = RowKey::Explicit(Value::Number(2.0));
+        let key = RowKey::Explicit(2);
         assert_eq!(matcher.take(&key, 0), Some(1));
         assert_eq!(matcher.take(&key, 1), None);
     }
 
     #[test]
     fn a_matcher_takes_a_keyed_row_only_once() {
-        let old = [row(Some(Value::Number(1.0)), "a", WidgetId::new(1))];
+        let old = [row(Some(1), WidgetId::new(1))];
         let mut matcher = RowMatcher::new(&old);
-        let key = RowKey::Explicit(Value::Number(1.0));
+        let key = RowKey::Explicit(1);
         assert_eq!(matcher.take(&key, 0), Some(0));
         assert_eq!(matcher.take(&key, 1), None);
     }
 
     #[test]
     fn a_keyed_row_does_not_take_an_unkeyed_widget() {
-        let old = [row(None, "a", WidgetId::new(1))];
+        let old = [row(None, WidgetId::new(1))];
         let mut matcher = RowMatcher::new(&old);
-        assert_eq!(matcher.take(&RowKey::Explicit(Value::Number(1.0)), 0), None);
+        assert_eq!(matcher.take(&RowKey::Explicit(1), 0), None);
     }
 
     #[test]
     fn an_unkeyed_row_does_not_take_a_keyed_widget() {
-        let old = [row(Some(Value::Number(1.0)), "a", WidgetId::new(1))];
+        let old = [row(Some(1), WidgetId::new(1))];
         let mut matcher = RowMatcher::new(&old);
         assert_eq!(matcher.take(&RowKey::Index(0), 0), None);
     }
@@ -356,7 +332,7 @@ mod tests {
         let root = Widget::view(Direction::Column, Vec::new()).with_id(WidgetId::new(100));
         let parent = root.id();
         let mut tree = WidgetTree::new(root);
-        let rows = [row(None, "a", WidgetId::new(99))];
+        let rows = [row(None, WidgetId::new(99))];
         assert!(!apply_each(
             &mut tree,
             parent,
@@ -408,8 +384,8 @@ mod tests {
         assert!(tree.animating());
         let _ = tree.take_dirty();
 
-        let old = [row(None, "a", id)];
-        let new = matched(&old, vec![None], &["a"]);
+        let old = [row(None, id)];
+        let new = matched(&old, vec![None]);
         assert!(apply_each(
             &mut tree,
             parent,

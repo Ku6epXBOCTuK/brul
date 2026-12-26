@@ -144,8 +144,8 @@ fn rebuild_structure(
     queue: EventQueue,
 ) -> Result<Rebuilt, ViewError> {
     let component = Rc::clone(&structure.component);
-    let previous = component.borrow().scope().clone();
-    component.borrow_mut().set_scope(structure.scope.clone());
+    let previous = *component.borrow().scope();
+    component.borrow_mut().set_scope(structure.scope);
     let mut build = Build::with_slots_and_queue(
         structure.slots.clone(),
         Services {

@@ -28,60 +28,6 @@ fn context_with_queue(
 }
 
 #[test]
-fn an_image_binding_loads_the_file_once() {
-    let path = brul_test_fixtures::tint_png_path();
-    let path = path.to_str().expect("fixture path");
-    let (binding, textures) = image_binding(Value::Image(path.into()));
-    let first = evaluate(&binding, &textures);
-    let second = evaluate(&binding, &textures);
-    let (Write::Image(Some(first)), Write::Image(Some(second))) = (first, second) else {
-        panic!("the fixture must load");
-    };
-
-    assert!(first.ptr_eq(&second));
-    assert!(first.width() > 1);
-    assert_eq!(textures.borrow().loaded.len(), 1);
-}
-
-#[test]
-fn an_image_binding_decodes_an_embedded_resource() {
-    let (binding, textures) = image_binding(Value::image_bytes(brul_test_fixtures::TINT_PNG));
-
-    let Write::Image(Some(image)) = evaluate(&binding, &textures) else {
-        panic!("the fixture must decode");
-    };
-    assert!(image.width() > 1);
-    assert!(textures.borrow().loaded.is_empty());
-}
-
-#[test]
-fn an_image_binding_ignores_a_missing_file() {
-    let (binding, textures) = image_binding(Value::Image("no-such-image.png".into()));
-
-    assert!(matches!(evaluate(&binding, &textures), Write::Image(None)));
-    assert!(textures.borrow().loaded.is_empty());
-}
-
-#[test]
-fn an_image_binding_remembers_a_missing_file() {
-    let (binding, textures) = image_binding(Value::Image("no-such-image.png".into()));
-
-    evaluate(&binding, &textures);
-    assert!(matches!(evaluate(&binding, &textures), Write::Image(None)));
-    assert_eq!(textures.borrow().failed.len(), 1);
-}
-
-#[test]
-fn an_image_binding_shows_an_empty_texture_for_null() {
-    let (binding, textures) = image_binding(Value::Null);
-    let Write::Image(Some(texture)) = evaluate(&binding, &textures) else {
-        panic!("null must be an empty texture");
-    };
-
-    assert_eq!((texture.width(), texture.height()), (1, 1));
-}
-
-#[test]
 fn a_window_target_has_no_element() {
     let tree = Rc::new(RefCell::new(WidgetTree::new(Widget::text(""))));
     let context = context(tree, EventTarget::Window, "one");

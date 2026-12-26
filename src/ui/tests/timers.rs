@@ -1,35 +1,60 @@
 use super::*;
+use dispatch::{typed_component, typed_dispatch, typed_flag, typed_text};
+
+thread_local! {
+    static RAISED_QUEUE: RefCell<Option<EventQueue>> = const { RefCell::new(None) };
+}
+
 #[test]
 pub(super) fn a_handler_event_runs_after_the_handler_returns() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let (component, built, structures, queue) =
-        generated_built(raising_view, NAMES, ThemeIndex::new(0), &[], None, graph).expect("launch");
+    let component = typed_component(graph.clone());
     component
         .borrow_mut()
-        .declare("label", Value::String("".into()), false)
-        .expect("declared");
+        .slot::<String>("label", String::new())
+        .expect("label");
+    let queue = EventQueue::default();
+    RAISED_QUEUE.with(|cell| *cell.borrow_mut() = Some(queue.clone()));
+    let built = raising_view(
+        ThemeIndex::new(0),
+        &mut Build::new(Services::default()),
+        &component,
+    )
+    .expect("view");
     let click = built.handlers[0].widget.expect("widget");
     let text = built.bindings[0].widget;
-    component.borrow_mut().set_dispatch(applied_dispatch);
-    let mut ui: Ui = Ui::assemble(
-        component,
+    let mut ui: Ui = Ui::assemble_with(
+        Rc::clone(&component),
         built,
         ThemeIndex::new(0),
-        structures,
-        None,
-        queue,
+        AssemblyParts {
+            queue,
+            structures: Vec::new(),
+            capabilities: Vec::new(),
+            nested: Vec::new(),
+            states: Rc::new(RefCell::new(crate::States::default())),
+            event_sink: None,
+            clipboard: None,
+        },
+        Rc::new(RefCell::new(Vec::new())),
+        false,
     );
 
     ui.dispatch(&[DispatchEvent::semantic(click, Event::click())])
         .expect("dispatch");
     reactive.flush();
+    ui.settle().expect("settle");
 
-    assert_eq!(
-        ui.component.borrow().read("label"),
-        Ok(Value::String("after".into()))
-    );
+    assert_eq!(typed_text(&component, "label"), "after");
     assert!(!ui.tree.borrow_mut().set_text(text, "after".to_owned()));
+}
+
+pub(super) fn schedule_child_tick(component: &mut Component) -> Result<(), CoreError> {
+    component.slot::<bool>("ran", false)?;
+    component.register_event_call("child_tick", set_ran);
+    component.every(500.0, "child_tick")?;
+    Ok(())
 }
 
 pub(super) fn child_timer_view(
@@ -37,6 +62,7 @@ pub(super) fn child_timer_view(
     _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
+    schedule_child_tick(&mut component.borrow_mut())?;
     let widget = Widget::text("child");
     let id = widget.id();
     Ok(Built {
@@ -45,13 +71,6 @@ pub(super) fn child_timer_view(
         handlers: vec![Handler::new(component, Some(id), EventKind::Click, set_ran)],
         props: Vec::new(),
     })
-}
-
-pub(super) fn schedule_child_tick(component: &mut Component) -> Result<(), Error> {
-    component.declare("ran", Value::Bool(false), false)?;
-    component.register_event_call("child_tick", set_ran);
-    component.every(500.0, "child_tick")?;
-    Ok(())
 }
 
 pub(super) fn nested_timer_view(
@@ -68,12 +87,8 @@ pub(super) fn nested_timer_view(
         runtime::Instance {
             theme,
             view: child_timer_view,
-            script: Some(script_with(schedule_child_tick)),
             name: "TimerChild",
-            names: NAMES,
             props: &[],
-            defaults: &[],
-            events: &[],
             slots: &[],
         },
     )?;
@@ -89,7 +104,7 @@ pub(super) fn nested_timer_view(
 pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let root = component_with(graph.clone(), &["ran"]);
+    let root = typed_component(graph.clone());
     root.borrow_mut().register_event_call("child_tick", set_ran);
     let mut build = Build::new(Services::default());
     let built = nested_timer_view(ThemeIndex::new(0), &mut build, &root).expect("view");
@@ -129,25 +144,27 @@ pub(super) fn a_timer_from_a_nested_component_runs_in_its_component() {
     let child = Rc::clone(&ui.components[1].component);
     ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(1), "child_tick".into())).into()])
         .expect("dispatch");
-    assert_eq!(child.borrow().read("ran"), Ok(Value::Bool(true)));
-    assert_eq!(root.borrow().read("ran"), Ok(Value::Null));
+    assert!(typed_flag(&child, "ran"));
+    assert!(!typed_flag(&root, "ran"));
 }
+
 #[test]
 pub(super) fn dispatch_runs_a_timer() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["ran"]);
-    let (_, mut ui) = dispatching(&component, Widget::text(""), |_| Vec::new());
+    let component = typed_component(graph.clone());
+    component.borrow_mut().register_event_call("tick", set_ran);
+    let (_, mut ui) = typed_dispatch(&component, Widget::text(""), |_| Vec::new());
     ui.dispatch(&[UiEvent::window(Event::timer(TimerOwner::new(0), "tick".into())).into()])
         .expect("dispatch");
-    assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
+    assert!(typed_flag(&ui.component, "ran"));
 }
 
 #[test]
 pub(super) fn owners_are_stable_across_theme_changes() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &[]);
+    let component = typed_component(graph.clone());
     let built = themed_view(
         ThemeIndex::new(0),
         &mut Build::new(Services::default()),
@@ -159,7 +176,6 @@ pub(super) fn owners_are_stable_across_theme_changes() {
         built,
         ThemeIndex::new(0),
         Vec::new(),
-        None,
         EventQueue::default(),
     );
     let first = ui.components[0].owner;
@@ -175,8 +191,9 @@ pub(super) fn owners_are_stable_across_theme_changes() {
 pub(super) fn a_timer_survives_a_theme_change() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let component = component_with(graph.clone(), &["ran"]);
+    let component = typed_component(graph.clone());
     component.borrow_mut().every(500.0, "tick").expect("every");
+    component.borrow_mut().register_event_call("tick", set_ran);
     let built = themed_view(
         ThemeIndex::new(0),
         &mut Build::new(Services::default()),
@@ -188,7 +205,6 @@ pub(super) fn a_timer_survives_a_theme_change() {
         built,
         ThemeIndex::new(0),
         Vec::new(),
-        None,
         EventQueue::default(),
     );
     let owner = ui.components[0].owner;
@@ -196,36 +212,23 @@ pub(super) fn a_timer_survives_a_theme_change() {
     assert_eq!(ui.components[0].owner, owner);
     ui.dispatch(&[UiEvent::window(Event::timer(owner, "tick".into())).into()])
         .expect("dispatch");
-    assert_eq!(ui.component.borrow().read("ran"), Ok(Value::Bool(true)));
+    assert!(typed_flag(&ui.component, "ran"));
 }
 
 #[test]
 pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let script = script_with(shown_false);
-    let (component, built, structures, queue) = generated_built(
-        timer_structure_view,
-        NAMES,
-        ThemeIndex::new(0),
-        &[],
-        Some(script),
-        graph,
-    )
-    .expect("launch succeeds");
-    let mut ui: Ui = Ui::assemble(
-        component,
-        built,
-        ThemeIndex::new(0),
-        structures,
-        None,
-        queue,
-    );
+    let (component, built, structures, queue) =
+        generated_built(timer_structure_view, ThemeIndex::new(0), shown_false, graph)
+            .expect("launch succeeds");
+    let mut ui: Ui = Ui::assemble(component, built, ThemeIndex::new(0), structures, queue);
     reactive.flush();
     ui.component
         .borrow_mut()
-        .assign("shown", Value::Bool(true))
-        .expect("assign");
+        .slot::<bool>("shown", false)
+        .expect("assign")
+        .set(true);
     reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 2);
@@ -238,8 +241,9 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
 
     ui.component
         .borrow_mut()
-        .assign("shown", Value::Bool(false))
-        .expect("assign");
+        .slot::<bool>("shown", false)
+        .expect("assign")
+        .set(false);
     reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 1);
@@ -253,32 +257,16 @@ pub(super) fn a_vanished_if_branch_cancels_its_component_timer() {
 pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
-    let script = script_with(list_script);
-    let (component, built, structures, queue) = generated_built(
-        timer_rows_view,
-        NAMES,
-        ThemeIndex::new(0),
-        &[],
-        Some(script),
-        graph,
-    )
-    .expect("launch succeeds");
-    let mut ui: Ui = Ui::assemble(
-        component,
-        built,
-        ThemeIndex::new(0),
-        structures,
-        None,
-        queue,
-    );
+    let (component, built, structures, queue) =
+        generated_built(timer_rows_view, ThemeIndex::new(0), list_script, graph)
+            .expect("launch succeeds");
+    let mut ui: Ui = Ui::assemble(component, built, ThemeIndex::new(0), structures, queue);
     reactive.flush();
     ui.component
         .borrow_mut()
-        .assign(
-            "label",
-            Value::Array(vec![Value::String("a".into()), Value::String("b".into())].into()),
-        )
-        .expect("assign");
+        .slot::<String>("label", String::new())
+        .expect("assign")
+        .set("a,b".to_owned());
     reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 3);
@@ -294,11 +282,9 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
 
     ui.component
         .borrow_mut()
-        .assign(
-            "label",
-            Value::Array(vec![Value::String("a".into())].into()),
-        )
-        .expect("assign");
+        .slot::<String>("label", String::new())
+        .expect("assign")
+        .set("a".to_owned());
     reactive.flush();
     ui.settle().expect("settle");
     assert_eq!(ui.components.len(), 2);
@@ -318,47 +304,36 @@ pub(super) fn a_removed_each_row_cancels_only_its_component_timer() {
 
 pub(super) fn raising_view(
     theme: ThemeIndex,
-    build: &mut Build,
+    _build: &mut Build,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
     if theme == ThemeIndex::new(1) {
         return Err(unknown_theme());
     }
-    let script = Script::Generated {
-        init: noop_init,
-        dispatch: raise_dispatch,
-    };
-    let events = [runtime::ComponentEvent {
-        name: "clicked",
-        call: Rc::new(applied_call),
-        params: &[],
-        component: Rc::clone(component),
-    }];
-    let child = runtime::instance(
-        build,
-        component,
-        runtime::Instance {
-            theme,
-            view: child_view,
-            script: Some(script),
-            name: "Child",
-            names: NAMES,
-            props: &[],
-            defaults: &[],
-            events: &events,
-            slots: &[],
-        },
-    )?;
+    let queue = RAISED_QUEUE.with(|cell| cell.borrow().as_ref().expect("raised queue").clone());
+    let child = Widget::text("child");
+    let click = child.id();
     let text = Widget::text("");
-    let id = text.id();
+    let label = text.id();
     Ok(Built {
-        widget: Widget::view(Direction::Column, vec![child.widget, text]),
+        widget: Widget::view(Direction::Column, vec![child, text]),
         bindings: vec![Binding::new(
             component,
-            id,
+            label,
             BindingTarget::Text(text!("label")),
         )],
-        handlers: child.handlers,
+        handlers: vec![
+            Handler::new(
+                component,
+                Some(click),
+                EventKind::Click,
+                move |_: &mut Component| {
+                    queue.push(UiEvent::window(Event::click()));
+                    Ok(())
+                },
+            ),
+            Handler::new(component, None, EventKind::Click, applied_call),
+        ],
         props: Vec::new(),
     })
 }

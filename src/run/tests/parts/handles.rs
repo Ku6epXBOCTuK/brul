@@ -1,32 +1,28 @@
 use super::*;
+use crate::FrameworkCommand;
+
 #[test]
 pub(super) fn a_handle_message_reaches_the_component() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let seeds = [("name", Value::String("".into()))];
-    let component = generated_component(NAMES, None, &seeds, graph).expect("component");
     let defs = vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
         view: seeded_view,
         setup: |_| {},
     }];
-    let mut runtime = Runtime::new(
-        defs,
-        reactive,
-        component,
-        Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Vec::new(),
-        None,
-    );
+    let mut runtime = runtime_with(defs);
     runtime.create(WindowKey(0)).expect("window");
     let id = LAST_ID
         .with(|slot| slot.borrow_mut().take())
         .expect("widget");
 
     runtime
-        .frame(vec![scoped(Message::Set("name".to_owned(), "live".into()))])
+        .update(
+            WindowKey(0),
+            vec![Message::Set {
+                name: NAME.to_owned(),
+                value: "live".into(),
+            }],
+        )
         .expect("apply");
 
     let tree = &mut runtime.uis[&WindowKey(0)].tree.borrow_mut();
@@ -34,68 +30,51 @@ pub(super) fn a_handle_message_reaches_the_component() {
 }
 
 #[test]
-pub(super) fn a_handle_call_runs_the_script_function() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let seeds = [("name", Value::String("".into()))];
-    let script = Script::Generated {
-        init: noop_init,
-        dispatch: mark,
-    };
-    let component = generated_component(NAMES, Some(script), &seeds, graph).expect("component");
+pub(super) fn a_handle_call_reaches_the_command_host() {
     let defs = vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
         view: seeded_view,
         setup: |_| {},
     }];
-    let mut runtime = Runtime::new(
-        defs,
-        reactive,
-        component,
-        Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Vec::new(),
-        None,
-    );
+    let mut runtime = runtime_with(defs);
     runtime.create(WindowKey(0)).expect("window");
-    let id = LAST_ID
-        .with(|slot| slot.borrow_mut().take())
-        .expect("widget");
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    runtime.sink = Some(Box::new(Recorder(Rc::clone(&sent))));
 
     runtime
-        .frame(vec![scoped(Message::Call("mark".to_owned(), Vec::new()))])
+        .update(
+            WindowKey(0),
+            vec![Message::Call(FrameworkCommand::HideWindow)],
+        )
         .expect("apply");
 
-    let tree = &mut runtime.uis[&WindowKey(0)].tree.borrow_mut();
-    assert!(!tree.set_text(id, "called".to_owned()));
+    assert_eq!(
+        *sent.borrow(),
+        vec![ScopedCommand {
+            window: WindowKey(0),
+            command: WindowCommand::Hide,
+        }]
+    );
 }
 
 #[test]
 pub(super) fn a_tracked_failure_reaches_the_producer_thread() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let component = generated_component(NAMES, None, &[], graph).expect("component");
-    let mut runtime = Runtime::new(
-        vec![WindowDef {
-            name: "Only",
-            config: WindowConfig::default(),
-            view: seeded_view,
-            setup: |_| {},
-        }],
-        reactive,
-        component,
-        Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Vec::new(),
-        None,
-    );
+    let mut runtime = runtime_with(vec![WindowDef {
+        name: "Only",
+        config: WindowConfig::default(),
+        view: seeded_view,
+        setup: |_| {},
+    }]);
     let (reply, receiver) = std::sync::mpsc::sync_channel(1);
     runtime
         .frame(vec![ScopedMessage {
             window: WindowKey(0),
             message: Message::Tracked {
-                message: Box::new(Message::Set("missing".to_owned(), Value::Null)),
+                message: Box::new(Message::Set {
+                    name: "missing".to_owned(),
+                    value: "live".into(),
+                }),
                 reply,
             },
         }])
@@ -105,16 +84,13 @@ pub(super) fn a_tracked_failure_reaches_the_producer_thread() {
     let error = producer.join().expect("producer").expect("error");
     assert!(matches!(
         error,
-        RunError::Script(crate::Error::Undefined(name)) if name == "missing"
+        RunError::Core(CoreError::UnknownState(name)) if name == "missing"
     ));
 }
 
-pub(super) fn record_widget_event(
-    _component: &mut Component,
-    _arguments: &[Dyn],
-) -> Result<Dyn, crate::Error> {
+pub(super) fn record_widget_event(_component: &mut Component) -> Result<(), CoreError> {
     WIDGET_CALLS.with(|calls| calls.borrow_mut().push("changed".to_owned()));
-    Ok(Dyn::null())
+    Ok(())
 }
 
 pub(super) fn stateful_view(
@@ -134,24 +110,17 @@ pub(super) fn stateful_view(
         props: Vec::new(),
     })
 }
+
 #[test]
 fn a_widget_state_survives_a_theme_change() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let component = generated_component(NAMES, None, &[], graph).expect("component");
-    let mut runtime = Runtime::new(
+    let mut runtime = runtime_with_theme(
         vec![WindowDef {
             name: "Only",
             config: WindowConfig::default(),
             view: stateful_view,
             setup: |_| {},
         }],
-        reactive,
-        component,
-        Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(TestTheme::Dark),
-        Vec::new(),
-        None,
+        TestTheme::Dark.into(),
     );
     runtime.create(WindowKey(0)).expect("window");
     let states = Rc::clone(&runtime.uis[&WindowKey(0)].states);
@@ -168,31 +137,22 @@ fn a_widget_state_survives_a_theme_change() {
 
 #[test]
 fn a_widget_event_reaches_the_state_owner() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let component = generated_component(NAMES, None, &[], graph).expect("component");
-    let mut runtime = Runtime::new(
-        vec![WindowDef {
-            name: "Only",
-            config: WindowConfig::default(),
-            view: stateful_view,
-            setup: |_| {},
-        }],
-        reactive,
-        component,
-        Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Vec::new(),
-        None,
-    );
+    let mut runtime = runtime_with(vec![WindowDef {
+        name: "Only",
+        config: WindowConfig::default(),
+        view: stateful_view,
+        setup: |_| {},
+    }]);
     runtime.create(WindowKey(0)).expect("window");
 
     runtime
-        .frame(vec![scoped(Message::Widget {
-            state: WIDGET_STATE,
-            event: "changed".to_owned(),
-            arguments: Vec::new(),
-        })])
+        .update(
+            WindowKey(0),
+            vec![Message::Widget {
+                state: WIDGET_STATE,
+                event: "changed",
+            }],
+        )
         .expect("apply");
 
     assert_eq!(
@@ -201,81 +161,36 @@ fn a_widget_event_reaches_the_state_owner() {
     );
 }
 
-#[test]
-fn a_handle_call_passes_arguments() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    const CALL_NAMES: &[&str] = &["name", "label"];
-    let seeds = [("name", Value::from(""))];
-    let script = Script::Generated {
-        init: noop_init,
-        dispatch: mark_with_arg,
-    };
-    let component =
-        generated_component(CALL_NAMES, Some(script), &seeds, graph).expect("component");
-    let mut runtime = Runtime::new(
-        defs(),
-        reactive,
-        component,
-        Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Vec::new(),
-        None,
-    );
-
-    runtime
-        .frame(vec![scoped(Message::Call(
-            "mark".to_owned(),
-            vec![Value::from("argument")],
-        ))])
-        .expect("apply");
-
-    assert_eq!(
-        runtime.component.borrow().read("name"),
-        Ok(Value::from("argument"))
-    );
-}
-
 #[cfg(debug_assertions)]
 #[test]
 pub(super) fn a_state_change_arms_a_capture() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let seeds = [("name", Value::from(""))];
-    let component = generated_component(NAMES, None, &seeds, graph).expect("component");
-    let previous = component.borrow().read("name").expect("read");
-    let defs = vec![WindowDef {
+    let mut runtime = runtime_with(vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
         view: empty_view,
         setup: |_| {},
-    }];
-    let mut runtime = Runtime::new(
-        defs,
-        reactive,
-        component,
-        Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Vec::new(),
-        None,
-    );
+    }]);
+    let previous = runtime.component().borrow().state_text(NAME).expect("read");
     let commands = Rc::new(RefCell::new(Vec::new()));
     runtime.sink = Some(Box::new(Recorder(Rc::clone(&commands))));
     runtime.state_captures = vec![StateCapture {
-        name: "name".to_owned(),
-        value: Value::from("live"),
+        name: NAME.to_owned(),
+        value: "live".to_owned(),
         frames: 2,
         previous,
         fired: false,
     }];
 
     runtime
-        .frame(vec![scoped(Message::Set(
-            "name".to_owned(),
-            Value::from("live"),
-        ))])
+        .update(
+            WindowKey(0),
+            vec![Message::Set {
+                name: NAME.to_owned(),
+                value: "live".into(),
+            }],
+        )
         .expect("frame");
-    runtime.frame(Vec::new()).expect("next frame");
+    runtime.flush().expect("next frame");
 
     let sent = commands.borrow();
     assert_eq!(sent.len(), 1);
@@ -307,35 +222,10 @@ fn empty_view(
     })
 }
 
-fn hide_dispatch(
-    component: &mut Component,
-    name: &str,
-    _arguments: Vec<Dyn>,
-) -> Result<Dyn, crate::Error> {
-    if name != "hide" {
-        return Err(crate::Error::UnknownFunction(name.to_owned()));
-    }
-    brul_script::eval::call(component, "hideWindow", Vec::new())?;
-    Ok(Dyn::null())
-}
-
 #[test]
 fn a_handle_call_targets_its_window() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    const HIDE_NAMES: &[&str] = &["hide"];
-    let script = Script::Generated {
-        init: noop_init,
-        dispatch: hide_dispatch,
-    };
-    let component = generated_component(HIDE_NAMES, Some(script), &[], graph).expect("component");
-    let commands = Rc::new(RefCell::new(Vec::new()));
-    component.borrow_mut().set_host(CommandHost {
-        commands: Rc::clone(&commands),
-        app: None,
-        windows: Rc::new(HashMap::new()),
-    });
-    let defs = vec![
+    let recorded = Rc::new(RefCell::new(Vec::new()));
+    let mut runtime = runtime_with(vec![
         WindowDef {
             name: "Main",
             config: WindowConfig::default(),
@@ -348,25 +238,16 @@ fn a_handle_call_targets_its_window() {
             view: empty_view,
             setup: |_| {},
         },
-    ];
-    let recorded = Rc::new(RefCell::new(Vec::new()));
-    let mut runtime = Runtime::new(
-        defs,
-        reactive,
-        component,
-        commands,
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Vec::new(),
-        Some(Box::new(Recorder(Rc::clone(&recorded)))),
-    );
+    ]);
+    runtime.sink = Some(Box::new(Recorder(Rc::clone(&recorded))));
     runtime.create(WindowKey(0)).expect("main window");
     runtime.create(WindowKey(1)).expect("other window");
 
     runtime
-        .frame(vec![ScopedMessage {
-            window: WindowKey(1),
-            message: Message::Call("hide".to_owned(), Vec::new()),
-        }])
+        .update(
+            WindowKey(1),
+            vec![Message::Call(FrameworkCommand::HideWindow)],
+        )
         .expect("apply");
 
     assert_eq!(
@@ -376,28 +257,4 @@ fn a_handle_call_targets_its_window() {
             command: WindowCommand::Hide,
         }]
     );
-}
-
-#[test]
-fn a_handle_set_carries_a_list() {
-    let reactive = brul::Reactive::new();
-    let graph = reactive.handle();
-    let component =
-        generated_component(NAMES, None, &[("name", Value::Null)], graph).expect("component");
-    let mut runtime = Runtime::new(
-        defs(),
-        reactive,
-        component,
-        Rc::new(RefCell::new(Vec::new())),
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Vec::new(),
-        None,
-    );
-    let rows = Value::Array(vec![Value::from(1.0), Value::from(2.0)].into());
-
-    runtime
-        .frame(vec![scoped(Message::Set("name".to_owned(), rows.clone()))])
-        .expect("apply");
-
-    assert_eq!(runtime.component.borrow().read("name"), Ok(rows));
 }

@@ -1,16 +1,17 @@
 use super::*;
+use dispatch::{typed_component, typed_flag};
 
 fn ui_with_click_handler(state: &'static str) -> (Ui, ComponentHandle) {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
 
-    let component = component_with(graph.clone(), &["ran"]);
+    let component = typed_component(graph.clone());
     let hooks = Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", state),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: |_, _| Ok(()),
+        apply: |_| Ok(()),
         event: |_, _| Ok(Dispatch::CONTINUE),
         raw_event: |_, _| Ok(Dispatch::CONTINUE),
         cleanup: |_| {},
@@ -58,12 +59,12 @@ fn an_event_queued_by_one_ui_is_not_delivered_to_another() {
     capability.emit_event(UiEvent::window(Event::click()));
 
     ui_a.dispatch(&[key_event()]).expect("dispatch");
-    assert_ne!(component_a.borrow().read("ran"), Ok(Value::Bool(true)));
-    assert_ne!(component_b.borrow().read("ran"), Ok(Value::Bool(true)));
+    assert!(!typed_flag(&component_a, "ran"));
+    assert!(!typed_flag(&component_b, "ran"));
 
     ui_b.settle().expect("settle");
-    assert_ne!(component_a.borrow().read("ran"), Ok(Value::Bool(true)));
-    assert_eq!(component_b.borrow().read("ran"), Ok(Value::Bool(true)));
+    assert!(!typed_flag(&component_a, "ran"));
+    assert!(typed_flag(&component_b, "ran"));
 }
 
 #[test]
