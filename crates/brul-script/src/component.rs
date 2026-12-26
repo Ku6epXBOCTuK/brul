@@ -335,6 +335,9 @@ impl Component {
 
     pub fn assign_id(&mut self, id: VariableId, value: Value) -> Result<(), Error> {
         if self.environment.contains(id) {
+            if self.environment.get(id) == Some(&value) {
+                return Ok(());
+            }
             self.environment.assign(id, value)?;
             self.external_changed();
             return Ok(());

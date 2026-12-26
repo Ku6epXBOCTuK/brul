@@ -1,6 +1,6 @@
 use brul::gui::{Color, VerticalAlign, WidgetId};
 
-use crate::model::{Column, RowId};
+use crate::model::{Column, RowId, TableModel};
 
 pub const WIDTH: u32 = 1000;
 pub const HEIGHT: u32 = 700;
@@ -16,18 +16,19 @@ pub const BUTTON_GAP: u32 = 6;
 pub const FONT_SIZE: f32 = 14.0;
 pub const SMALL_FONT: f32 = 13.0;
 pub const SLOTS: usize = 14;
+pub const GRID_BORDER: u32 = 1;
+pub const GRID_TOP_BORDER: u32 = 0;
+pub const GRID_VERTICAL_BORDER: u32 = GRID_BORDER + GRID_TOP_BORDER;
 
 pub const USABLE_WIDTH: u32 = WIDTH - 2 * PADDING as u32;
 pub const TITLE_WIDTH: u32 = 420;
-pub const COLUMN_WIDTHS: [u32; 4] = [64, 708, 112, 92];
 pub const GRID_COLUMN_WIDTHS: [u32; 4] = [63, 708, 111, 92];
-pub const GRID_COLUMN_X: [i32; 4] = [0, 63, 771, 882];
-pub const COLUMN_X: [i32; 4] = [12, 76, 784, 896];
-pub const BUTTON_X: [i32; 5] = [784, 826, 868, 910, 952];
-pub const BUTTON_Y: i32 = 12;
-pub const NOTE_Y: i32 = 58;
-pub const HEADER_Y: i32 = 218;
-pub const BODY_Y: i32 = HEADER_Y + HEADER_HEIGHT as i32;
+pub const BODY_Y: i32 = PADDING
+    + TOP_HEIGHT as i32
+    + GAP as i32
+    + NOTE_HEIGHT as i32
+    + GAP as i32
+    + HEADER_HEIGHT as i32;
 
 pub const COLOR_BG: Color = Color::rgb(15, 19, 27);
 pub const COLOR_PANEL: Color = Color::rgb(26, 33, 46);
@@ -58,7 +59,17 @@ pub fn text_max_width(width: u32, origin_x: i32) -> f32 {
 }
 
 pub const fn cell_content_width(column: Column) -> u32 {
-    COLUMN_WIDTHS[column.index()].saturating_sub(2)
+    GRID_COLUMN_WIDTHS[column.index()].saturating_sub(2)
+}
+
+pub const fn column_x(column: Column) -> i32 {
+    let mut x = 0;
+    let mut index = 0;
+    while index < column.index() {
+        x += GRID_COLUMN_WIDTHS[index] as i32;
+        index += 1;
+    }
+    x
 }
 
 pub const ID_TITLE: WidgetId = WidgetId::new(10_001);
@@ -66,7 +77,8 @@ pub const ID_BUTTON_BASE: u32 = 10_010;
 pub const ID_NOTE: WidgetId = WidgetId::new(10_020);
 pub const ID_HEADER_BASE: u32 = 10_030;
 pub const ID_BODY: WidgetId = WidgetId::new(10_040);
-pub const ID_SLOT_BASE: u32 = 10_050;
+pub const ID_GRID: WidgetId = WidgetId::new(10_050);
+pub const ID_EDITOR: WidgetId = WidgetId::new(10_060);
 pub const ID_CELL_BASE: u32 = 10_100;
 
 pub const fn button_id(index: usize) -> WidgetId {
@@ -75,10 +87,6 @@ pub const fn button_id(index: usize) -> WidgetId {
 
 pub const fn header_id(column: usize) -> WidgetId {
     WidgetId::new(ID_HEADER_BASE + column as u32)
-}
-
-pub const fn slot_id(slot: usize) -> WidgetId {
-    WidgetId::new(ID_SLOT_BASE + slot as u32)
 }
 
 pub const fn cell_id(slot: usize, column: usize) -> WidgetId {
@@ -128,16 +136,27 @@ pub enum Control {
     None,
 }
 
-pub fn button_rect(button: Button) -> (i32, i32, u32, u32) {
-    (BUTTON_X[button.index()], BUTTON_Y, BUTTON_SIZE, BUTTON_SIZE)
-}
-
-pub fn column_at(x: i32) -> Column {
-    for column in Column::ALL {
-        let left = COLUMN_X[column.index()];
-        if (left..left + COLUMN_WIDTHS[column.index()] as i32).contains(&x) {
-            return column;
+pub fn control_for(id: WidgetId, first: usize, model: &TableModel) -> Control {
+    let raw = id.get();
+    if id == ID_TITLE {
+        return Control::Title;
+    }
+    if id == ID_NOTE {
+        return Control::Note;
+    }
+    if (ID_BUTTON_BASE..ID_BUTTON_BASE + Button::ALL.len() as u32).contains(&raw) {
+        return Control::Button(Button::ALL[(raw - ID_BUTTON_BASE) as usize]);
+    }
+    if (ID_HEADER_BASE..ID_HEADER_BASE + Column::ALL.len() as u32).contains(&raw) {
+        return Control::Header(Column::ALL[(raw - ID_HEADER_BASE) as usize]);
+    }
+    if (ID_CELL_BASE..ID_CELL_BASE + (SLOTS * Column::ALL.len()) as u32).contains(&raw) {
+        let at = (raw - ID_CELL_BASE) as usize;
+        let slot = at / Column::ALL.len();
+        let column = Column::ALL[at % Column::ALL.len()];
+        if let Some(row) = model.row_at_view(first + slot) {
+            return Control::Cell { row, column };
         }
     }
-    Column::Status
+    Control::None
 }

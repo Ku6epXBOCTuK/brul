@@ -35,7 +35,7 @@ fn ordered_children<'a>(tree: &'a [Node], children: &'a [Slot]) -> impl Iterator
 struct BuildCtx<'a> {
     tree: &'a [Node],
     boxes: &'a [LayoutBox],
-    texts: &'a HashMap<WidgetId, ShapedText>,
+    texts: &'a HashMap<WidgetId, TextVariants>,
     painters: &'a HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     scene: &'a mut Scene,
     slots: Vec<Slot>,
@@ -47,7 +47,7 @@ pub(super) fn build_scene(
     tree: &[Node],
     root: Slot,
     geometry: &Geometry,
-    texts: &HashMap<WidgetId, ShapedText>,
+    texts: &HashMap<WidgetId, TextVariants>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
 ) -> Scene {
     let root_box = &geometry.boxes[root.index()];
@@ -194,7 +194,7 @@ fn canvas_clip(node: &Node, layout_box: &LayoutBox) -> Option<ClipRect> {
 fn scene_item(
     node: &Node,
     layout_box: &LayoutBox,
-    texts: &HashMap<WidgetId, ShapedText>,
+    texts: &HashMap<WidgetId, TextVariants>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     clips: (ClipRange, Option<ClipRange>),
     hide_border: bool,
@@ -226,7 +226,7 @@ fn scene_item(
         Content::Text { .. } => SnapshotContent::Text {
             layout: texts
                 .get(&node.id)
-                .map(|cached| cached.variants.resolve(node.state)),
+                .map(|variants| variants.resolve(node.state)),
         },
         Content::Image(image) => SnapshotContent::Image {
             image: image.clone(),
@@ -384,7 +384,7 @@ pub(super) fn patch_geometry(
     tree: &[Node],
     slot_index: &HashMap<WidgetId, Slot>,
     boxes: &[LayoutBox],
-    texts: &HashMap<WidgetId, ShapedText>,
+    texts: &HashMap<WidgetId, TextVariants>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     changed: &HashSet<WidgetId>,
 ) -> bool {
@@ -403,7 +403,7 @@ fn patch_geometry_subtree(
     scene: &mut Scene,
     tree: &[Node],
     boxes: &[LayoutBox],
-    texts: &HashMap<WidgetId, ShapedText>,
+    texts: &HashMap<WidgetId, TextVariants>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     slot: Slot,
 ) -> bool {
@@ -454,7 +454,7 @@ pub(super) fn patch_visual(
     tree: &[Node],
     slot_index: &HashMap<WidgetId, Slot>,
     boxes: &[LayoutBox],
-    texts: &HashMap<WidgetId, ShapedText>,
+    texts: &HashMap<WidgetId, TextVariants>,
     painters: &HashMap<WidgetId, Rc<dyn CanvasPainter>>,
     changed: &HashSet<WidgetId>,
 ) -> bool {

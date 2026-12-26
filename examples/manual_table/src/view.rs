@@ -200,12 +200,17 @@ fn cell_widget(slot: usize, column: Column) -> Widget {
     } else {
         COLOR_ROW_B
     };
-    Widget::canvas(CanvasSpec::new())
+    Widget::styled_text("", body_text_style())
         .with_id(cell_id(slot, index))
         .focusable(true)
         .with_layout(LayoutStyle {
             width: Dimension::Px(GRID_COLUMN_WIDTHS[index]),
             height: Dimension::Px(ROW_HEIGHT),
+            padding: Sides {
+                left: CELL_TEXT_ORIGIN.0 as u32,
+                top: CELL_TEXT_ORIGIN.1 as u32,
+                ..Sides::default()
+            },
             ..LayoutStyle::default()
         })
         .with_styles(
@@ -222,6 +227,16 @@ fn cell_widget(slot: usize, column: Column) -> Widget {
             )
             .with(StyleState::Focused, focus_patch()),
         )
+}
+
+fn editor_widget() -> Widget {
+    Widget::canvas(CanvasSpec::new())
+        .with_id(ID_EDITOR)
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(USABLE_WIDTH - 2),
+            height: Dimension::Px(ROW_HEIGHT),
+            ..LayoutStyle::default()
+        })
 }
 
 fn apply(context: &brul::CapabilityContext, _params: &[Dyn]) -> Result<(), ViewError> {
@@ -318,8 +333,8 @@ pub fn view(
             display: Display::Grid,
             grid_template_columns: grid_columns(),
             grid_template_rows: vec![TrackSize::Px((HEADER_HEIGHT - 2) as f64)],
-            border_width: Sides::all(1),
-            grid_line_width: 1,
+            border_width: Sides::all(GRID_BORDER),
+            grid_line_width: GRID_BORDER,
             ..LayoutStyle::default()
         })
         .with_styles(StyleSet::new(WidgetStyle {
@@ -336,8 +351,8 @@ pub fn view(
                 .map(|column| cell_widget(slot, column)),
         );
     }
-    let body = Widget::row(cells)
-        .with_id(ID_BODY)
+    let grid = Widget::row(cells)
+        .with_id(ID_GRID)
         .with_border_mode(BorderMode::GridLines)
         .with_layout(LayoutStyle {
             width: Dimension::Px(USABLE_WIDTH),
@@ -345,15 +360,29 @@ pub fn view(
             display: Display::Grid,
             grid_template_columns: grid_columns(),
             grid_template_rows: vec![TrackSize::Px(ROW_HEIGHT as f64); SLOTS],
-            border_width: Sides::all(1),
-            grid_line_width: 1,
+            border_width: Sides {
+                top: GRID_TOP_BORDER,
+                ..Sides::all(GRID_BORDER)
+            },
+            grid_line_width: GRID_BORDER,
+            ..LayoutStyle::default()
+        })
+        .with_styles(StyleSet::new(WidgetStyle {
+            border: border(COLOR_BORDER),
+            grid_line_color: COLOR_BORDER,
+            ..WidgetStyle::default()
+        }));
+
+    let body = Widget::column(vec![grid, editor_widget()])
+        .with_id(ID_BODY)
+        .with_layout(LayoutStyle {
+            width: Dimension::Px(USABLE_WIDTH),
+            height: Dimension::Px(BODY_HEIGHT),
             ..LayoutStyle::default()
         })
         .with_styles(StyleSet::new(WidgetStyle {
             clip: true,
             scroll: true,
-            border: border(COLOR_BORDER),
-            grid_line_color: COLOR_BORDER,
             ..WidgetStyle::default()
         }));
 

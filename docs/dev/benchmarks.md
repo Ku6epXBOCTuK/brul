@@ -471,3 +471,54 @@ What changed:
   border strips to resolve; grid lines are emitted directly from the container
   tracks.
 - `layout` stays at 0 us on hover and scroll. `submit` stays near 63-101 us.
+
+## 2026-12-26, kernel-owned slots and text cache (BRUL-922)
+
+Measured on the same machine, toolchain, viewport and command as the BRUL-920
+section:
+`cargo bench -p manual_table --bench frame -- --warm-up-time 0.5 --measurement-time 1 --sample-size 10`.
+`TextEngine` now holds one bounded `Rc<TextLayout>` cache keyed by text and
+style, and `WidgetTree` dropped its duplicate per-widget text cache. Scrolling
+shifts offset descendants, so `manual_table` rebases one `ID_GRID` instead of
+offsetting all 56 cells, uses kernel hit-test and hover, and keeps one canvas
+editor. `Component::assign_id` skips equal-value writes. Values are median in us
+at 100 000 rows.
+
+Forced frames, median in us:
+
+| Scenario | input | reactive | advance | layout | snapshot | gpu_buffers | submit | gpu_complete |
+| -------- | ----: | -------: | ------: | -----: | -------: | ----------: | -----: | -----------: |
+| stable   |   0.0 |      0.0 |     0.4 |    0.0 |     67.9 |        61.8 |   56.8 |        389.9 |
+| hover    |   2.0 |     11.8 |     0.2 |    0.0 |     67.0 |        56.0 |   58.6 |        317.7 |
+| scroll   |   2.2 |     13.6 |     0.2 |    0.0 |     67.8 |        55.8 |   59.4 |        323.4 |
+
+Incremental frames, median in us (`FramePolicy::Incremental`):
+
+| Scenario               | input | reactive | advance | layout | snapshot | gpu_buffers | submit | gpu_complete |
+| ---------------------- | ----: | -------: | ------: | -----: | -------: | ----------: | -----: | -----------: |
+| hover/gpu/incremental  |   2.1 |     12.2 |     0.3 |    0.0 |     30.0 |        17.0 |   66.0 |        348.6 |
+| scroll/gpu/incremental |   2.2 |     13.8 |     0.2 |    0.0 |     57.3 |        65.8 |   59.4 |        310.9 |
+
+CPU is the sum of input, reactive, advance, layout, snapshot, gpu_buffers and
+submit. Reference numbers come from `apps/table/NOTES.md`.
+
+| Scenario           | BRUL CPU | Reference CPU | BRUL gpu_complete | Reference gpu_complete |
+| ------------------ | -------: | ------------: | ----------------: | ---------------------: |
+| stable forced      |      193 |           180 |               390 |                    198 |
+| hover forced       |      207 |           199 |               318 |                    210 |
+| scroll forced      |      209 |           220 |               323 |                    228 |
+| hover incremental  |      128 |           199 |               349 |                    210 |
+| scroll incremental |      199 |           220 |               311 |                    228 |
+
+What changed:
+
+- Forced `gpu_buffers` at 100 000 rows dropped from 363 to 62 us on stable, from
+  381 to 56 us on hover and from 360 to 56 us on scroll. Cached text layouts and
+  fixed cell geometry replace 56 canvas painters per frame.
+- `reactive` dropped from 86-98 us to 12-14 us on hover and scroll. Only changed
+  state wakes the reactive graph.
+- Incremental scroll CPU dropped from about 520 to 199 us, and incremental hover
+  CPU from about 191 to 128 us. The remaining gap to the reference is `submit`
+  and GPU-complete time, owned by BRUL-904 and BRUL-906.
+- Sorting 100 000 rows still takes 54.8 ms against 13.56 ms in the reference.
+  That path is BRUL-923.

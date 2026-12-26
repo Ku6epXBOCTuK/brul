@@ -116,7 +116,7 @@ pub struct WidgetTree {
     scene_stale: bool,
     pending: Dirty,
     last_patch: Option<Dirty>,
-    texts: HashMap<WidgetId, ShapedText>,
+    texts: HashMap<WidgetId, TextVariants>,
     hovered: Vec<WidgetId>,
     pointer: Option<(i32, i32)>,
     hover_dirty: bool,
@@ -151,13 +151,6 @@ struct Geometry {
     viewport: Size,
     scale: f32,
     boxes: Vec<LayoutBox>,
-}
-
-struct ShapedText {
-    content: String,
-    width: Option<u32>,
-    scale: f32,
-    variants: TextVariants,
 }
 
 #[derive(Clone, Debug)]

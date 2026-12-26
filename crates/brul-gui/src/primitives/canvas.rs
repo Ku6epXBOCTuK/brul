@@ -59,7 +59,7 @@ impl<'a> PaintCtx<'a> {
         text: &str,
         style: &TextStyle,
         max_width: Option<f32>,
-    ) -> Result<TextLayout, TextError> {
+    ) -> Result<Rc<TextLayout>, TextError> {
         self.shaper.layout(text, style, max_width, self.scale)
     }
 }

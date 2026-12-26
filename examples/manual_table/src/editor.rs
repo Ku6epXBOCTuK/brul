@@ -119,8 +119,31 @@ impl InputSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TextContent {
+    Empty,
     Static(String),
     Editing(InputSnapshot),
+}
+
+pub fn text_vertical_offset(
+    origin_y: i32,
+    align: VerticalAlign,
+    rect: Rect,
+    layout_height: u32,
+) -> i32 {
+    let height = rect.height.saturating_sub(origin_y.max(0) as u32);
+    align.offset(height, layout_height) as i32
+}
+
+pub fn text_origin(
+    origin: (i32, i32),
+    align: VerticalAlign,
+    rect: Rect,
+    layout_height: u32,
+) -> (i32, i32) {
+    (
+        rect.x + origin.0,
+        rect.y + origin.1 + text_vertical_offset(origin.1, align, rect, layout_height),
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -148,18 +171,12 @@ impl TextPainter {
             caret,
         }
     }
-
-    pub fn text_origin(&self, rect: Rect, layout_height: u32) -> (i32, i32) {
-        (
-            rect.x + self.origin.0,
-            rect.y + self.origin.1 + self.align.offset(rect.height, layout_height) as i32,
-        )
-    }
 }
 
 impl CanvasPainter for TextPainter {
     fn paint(&self, ctx: &mut PaintCtx<'_>) -> Vec<PaintCommand> {
         let (text, anchor, caret, preedit) = match &self.content {
+            TextContent::Empty => return Vec::new(),
             TextContent::Static(text) => (text.as_str(), 0, 0, ""),
             TextContent::Editing(snapshot) => (
                 snapshot.display.as_str(),
@@ -173,7 +190,7 @@ impl CanvasPainter for TextPainter {
         let Ok(layout) = ctx.layout(text, &self.style, max_width) else {
             return Vec::new();
         };
-        let (ox, oy) = self.text_origin(rect, layout.size.height);
+        let (ox, oy) = text_origin(self.origin, self.align, rect, layout.size.height);
         let mut commands = Vec::new();
 
         for selection in layout.selection(anchor, caret) {

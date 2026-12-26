@@ -7,7 +7,7 @@ use brul::gui::{
 use brul::kit::InputChange;
 use brul::{CapabilityContext, Dispatch, HookResult, PainterGuard, Value, ViewError};
 
-use crate::editor::{Editor, InputSnapshot, TextContent, TextPainter};
+use crate::editor::{Editor, InputSnapshot, TextContent, TextPainter, text_vertical_offset};
 use crate::layout::*;
 use crate::model::{Column, RowId, TableModel};
 use crate::view::{DEFAULT_NOTE, DEFAULT_TITLE, body_text_style};
@@ -35,6 +35,13 @@ pub enum TextKind {
     Cell(RowId, Column),
 }
 
+#[derive(Copy, Clone, PartialEq, Eq)]
+struct CellsKey {
+    first: usize,
+    version: u64,
+    editing: Option<(RowId, Column)>,
+}
+
 pub struct TableApp {
     model: TableModel,
     title: Editor,
@@ -45,7 +52,8 @@ pub struct TableApp {
     pressed: Option<Button>,
     title_painter: Option<PainterSlot>,
     note_painter: Option<PainterSlot>,
-    cell_painters: Vec<Option<PainterSlot>>,
+    editor_painter: Option<PainterSlot>,
+    bound_cells: Option<CellsKey>,
 }
 
 pub fn attach(context: &CapabilityContext) -> Result<(), ViewError> {
@@ -102,7 +110,8 @@ impl TableApp {
             pressed: None,
             title_painter: None,
             note_painter: None,
-            cell_painters: (0..SLOTS * Column::ALL.len()).map(|_| None).collect(),
+            editor_painter: None,
+            bound_cells: None,
         }
     }
 
@@ -315,10 +324,11 @@ impl TableApp {
         let bottom = top + ROW_HEIGHT as i32;
         let body = context.element_for(ID_BODY).expect("body");
         let current = body.scroll_offset();
+        let viewport = (BODY_HEIGHT - GRID_VERTICAL_BORDER) as i32;
         let delta = if top < current {
             top - current
-        } else if bottom > current + BODY_HEIGHT as i32 {
-            bottom - BODY_HEIGHT as i32 - current
+        } else if bottom > current + viewport {
+            bottom - viewport - current
         } else {
             return;
         };
@@ -423,7 +433,7 @@ impl TableApp {
         let scroll = Self::body_scroll(context);
         match &event.event {
             RawEvent::Press { x, y, .. } => {
-                let control = self.control_at(scroll, *x, *y);
+                let control = self.control_at(context, scroll, *x, *y);
                 self.pressed = match control {
                     Some(Control::Button(button)) if self.button_enabled(button) => Some(button),
                     _ => None,
@@ -436,12 +446,7 @@ impl TableApp {
                         } else {
                             Focus::Note
                         });
-                        let id = if control == Some(Control::Title) {
-                            ID_TITLE
-                        } else {
-                            ID_NOTE
-                        };
-                        self.pointer_caret(context, id, *x, *y);
+                        self.pointer_caret(context, *x, *y);
                     }
                     Some(Control::Header(column)) => {
                         self.commit_editor();
@@ -453,22 +458,17 @@ impl TableApp {
                             .as_ref()
                             .is_some_and(|(current, col, _)| *current == row && *col == column);
                         if editing {
-                            if column.editable()
-                                && let Some(slot) = self.cell_slot(row, scroll)
-                            {
+                            if column.editable() {
                                 self.last_editor = TextKind::Cell(row, column);
-                                self.pointer_caret(context, cell_id(slot, column.index()), *x, *y);
+                                self.pointer_caret(context, *x, *y);
                             }
                         } else {
                             self.commit_editor();
                             let was_focused = self.focus == Focus::Cell { row, column };
                             self.set_focus(Focus::Cell { row, column });
-                            if was_focused
-                                && column.editable()
-                                && let Some(slot) = self.cell_slot(row, scroll)
-                            {
+                            if was_focused && column.editable() {
                                 self.start_editor(row, column);
-                                self.pointer_caret(context, cell_id(slot, column.index()), *x, *y);
+                                self.pointer_caret(context, *x, *y);
                             }
                         }
                     }
@@ -478,7 +478,7 @@ impl TableApp {
                 }
             }
             RawEvent::Release { x, y, .. } => {
-                let released = self.control_at(scroll, *x, *y);
+                let released = self.control_at(context, scroll, *x, *y);
                 if let Some(button) = self.pressed.take()
                     && released == Some(Control::Button(button))
                 {
@@ -503,58 +503,41 @@ impl TableApp {
         let _ = self.project(context);
     }
 
-    fn control_at(&self, scroll: i32, x: i32, y: i32) -> Option<Control> {
-        for button in Button::ALL {
-            if !self.button_enabled(button) {
-                continue;
-            }
-            let (bx, by, bw, bh) = button_rect(button);
-            if (bx..bx + bw as i32).contains(&x) && (by..by + bh as i32).contains(&y) {
-                return Some(Control::Button(button));
-            }
+    fn control_at(
+        &self,
+        context: &CapabilityContext,
+        scroll: i32,
+        x: i32,
+        y: i32,
+    ) -> Option<Control> {
+        let id = context.hit(x, y)?;
+        if id == ID_EDITOR {
+            let (row, column, _) = self.cell_editor.as_ref()?;
+            return Some(Control::Cell {
+                row: *row,
+                column: *column,
+            });
         }
-        if (12..12 + TITLE_WIDTH as i32).contains(&x) && (12..12 + TOP_HEIGHT as i32).contains(&y) {
-            return Some(Control::Title);
-        }
-        if (12..12 + USABLE_WIDTH as i32).contains(&x)
-            && (NOTE_Y..NOTE_Y + NOTE_HEIGHT as i32).contains(&y)
-        {
-            return Some(Control::Note);
-        }
-        if (12..12 + USABLE_WIDTH as i32).contains(&x)
-            && (HEADER_Y..HEADER_Y + HEADER_HEIGHT as i32).contains(&y)
-        {
-            return Some(Control::Header(column_at(x)));
-        }
-        if (12..12 + USABLE_WIDTH as i32).contains(&x)
-            && (BODY_Y..BODY_Y + BODY_HEIGHT as i32).contains(&y)
-        {
-            let top = BODY_Y - scroll.rem_euclid(ROW_HEIGHT as i32);
-            let slot = (y - top) / ROW_HEIGHT as i32;
-            if (0..SLOTS as i32).contains(&slot) {
-                let row = self
-                    .model
-                    .row_at_view(Self::first_row(scroll) + slot as usize)?;
-                return Some(Control::Cell {
-                    row,
-                    column: column_at(x),
-                });
-            }
-        }
-        None
+        Some(control_for(id, Self::first_row(scroll), &self.model))
     }
 
-    fn pointer_caret(&mut self, context: &CapabilityContext, id: WidgetId, x: i32, y: i32) {
-        if self.focus_widget(Self::body_scroll(context)) != Some(id) {
+    fn pointer_caret(&mut self, context: &CapabilityContext, x: i32, y: i32) {
+        let Some((origin, align)) = self.text_origin() else {
             return;
-        }
+        };
+        let editing = self.cell_editor.is_some() && matches!(self.focus, Focus::Cell { .. });
+        let id = if editing {
+            ID_EDITOR
+        } else {
+            let Some(id) = self.focus_widget(Self::body_scroll(context)) else {
+                return;
+            };
+            id
+        };
         let Some(element) = context.element_for(id) else {
             return;
         };
         let Some((local_x, local_y)) = element.local_point(x, y) else {
-            return;
-        };
-        let Some((origin, align)) = self.text_origin() else {
             return;
         };
         let Some(rect) = element.rect() else {
@@ -566,7 +549,7 @@ impl TableApp {
         let Ok(layout) = editor.state.layout(&editor.state.display()) else {
             return;
         };
-        let dy = align.offset(rect.height, layout.size.height) as i32;
+        let dy = text_vertical_offset(origin.1, align, rect, layout.size.height);
         editor
             .state
             .set_pointer_caret(local_x - origin.0, local_y - origin.1 - dy);
@@ -706,51 +689,73 @@ impl TableApp {
     }
 
     pub fn project(&mut self, context: &CapabilityContext) -> Result<(), ViewError> {
-        let extent =
-            (self.model.row_count() as u64 * ROW_HEIGHT as u64).min(u32::MAX as u64) as u32;
+        let extent = (self.model.row_count() as u64 * ROW_HEIGHT as u64
+            + GRID_VERTICAL_BORDER as u64)
+            .min(u32::MAX as u64) as u32;
         let body = context.element_for(ID_BODY).expect("body");
         body.set_scroll_extent(Some(extent));
         let scroll = body.scroll_offset();
 
         let first = Self::first_row(scroll);
+        let grid = context.element_for(ID_GRID).expect("grid");
+        let (dx, dy) = (GRID_BORDER as i32, GRID_TOP_BORDER as i32);
+        grid.set_offset(0, first as i32 * ROW_HEIGHT as i32);
+
         let editing = self.cell_editor.as_ref().and_then(|(row, column, editor)| {
             self.cell_slot(*row, scroll)
                 .map(|slot| (slot, *row, *column, InputSnapshot::from_editor(editor)))
         });
-        for slot in 0..SLOTS {
-            let y = (first + slot) as i32 * ROW_HEIGHT as i32 - scroll - 1;
-            let row = self.model.row_at_view(first + slot);
-            for column in Column::ALL {
-                if let Some(element) = context.element_for(cell_id(slot, column.index())) {
-                    element.set_offset(GRID_COLUMN_X[column.index()], y);
-                }
-                let active = editing.as_ref().filter(|(edit_slot, edit_row, col, _)| {
-                    *edit_slot == slot && Some(*edit_row) == row && *col == column
-                });
-                let content = match active {
-                    Some((_, _, _, snapshot)) => TextContent::Editing(snapshot.clone()),
-                    None => {
-                        let text = row
-                            .and_then(|id| self.model.cell(id, column))
-                            .map_or(String::new(), |text| text.to_string());
-                        TextContent::Static(text)
+        let editing_target = editing.as_ref().map(|(_, row, column, _)| (*row, *column));
+        let cells_key = CellsKey {
+            first,
+            version: self.model.version(),
+            editing: editing_target,
+        };
+        if self.bound_cells != Some(cells_key) {
+            for slot in 0..SLOTS {
+                let row = self.model.row_at_view(first + slot);
+                for column in Column::ALL {
+                    let active = editing
+                        .as_ref()
+                        .is_some_and(|(edit_slot, edit_row, col, _)| {
+                            *edit_slot == slot && Some(*edit_row) == row && *col == column
+                        });
+                    let text = if active {
+                        String::new()
+                    } else {
+                        row.and_then(|id| self.model.cell(id, column))
+                            .map_or(String::new(), |text| text.to_string())
+                    };
+                    if let Some(element) = context.element_for(cell_id(slot, column.index())) {
+                        element.set_text(text);
                     }
-                };
-                let index = slot * Column::ALL.len() + column.index();
-                Self::set_painter(
-                    context,
-                    cell_id(slot, column.index()),
-                    &mut self.cell_painters[index],
-                    TextPainter::new(
-                        content,
-                        CELL_TEXT_ORIGIN,
-                        VERTICAL_ALIGN,
-                        body_text_style(),
-                        active.is_some(),
-                    ),
-                );
+                }
             }
+            self.bound_cells = Some(cells_key);
         }
+
+        let editor = context.element_for(ID_EDITOR).expect("editor");
+        let (content, editor_x, editor_y) = match &editing {
+            Some((slot, _, column, snapshot)) => (
+                TextContent::Editing(snapshot.clone()),
+                dx + column_x(*column),
+                dy + first as i32 * ROW_HEIGHT as i32 + *slot as i32 * ROW_HEIGHT as i32,
+            ),
+            None => (TextContent::Empty, dx, BODY_HEIGHT as i32),
+        };
+        editor.set_offset(editor_x, editor_y);
+        Self::set_painter(
+            context,
+            ID_EDITOR,
+            &mut self.editor_painter,
+            TextPainter::new(
+                content,
+                CELL_TEXT_ORIGIN,
+                VERTICAL_ALIGN,
+                body_text_style(),
+                editing.is_some(),
+            ),
+        );
 
         for column in Column::ALL {
             let label = match self.model.sort_order() {
@@ -839,7 +844,9 @@ impl TableApp {
         let Some((origin, align)) = self.text_origin() else {
             return;
         };
-        let Some(element) = context.element_for(id) else {
+        let editing = self.cell_editor.is_some() && matches!(self.focus, Focus::Cell { .. });
+        let area_widget = if editing { ID_EDITOR } else { id };
+        let Some(element) = context.element_for(area_widget) else {
             return;
         };
         let Some((ox, oy)) = element.content_origin() else {
@@ -855,8 +862,11 @@ impl TableApp {
             return;
         };
         let area = layout.caret_area(editor.state.display_caret());
-        let dy = align.offset(rect.height, layout.size.height) as i32;
-        let _ = element.set_ime_caret_area(Some(CaretArea {
+        let dy = text_vertical_offset(origin.1, align, rect, layout.size.height);
+        let Some(target) = context.element_for(id) else {
+            return;
+        };
+        let _ = target.set_ime_caret_area(Some(CaretArea {
             x: ox + origin.0 + area.x,
             y: oy + origin.1 + dy + area.y,
             ..area

@@ -93,6 +93,7 @@ pub struct TableModel {
     view_index: HashMap<RowId, usize>,
     sort: Option<(Column, bool)>,
     next_id: u64,
+    version: u64,
 }
 
 impl TableModel {
@@ -118,6 +119,7 @@ impl TableModel {
             view_index: HashMap::new(),
             sort: None,
             next_id: count as u64 + 1,
+            version: 0,
         };
         model.rebuild();
         model
@@ -195,12 +197,21 @@ impl TableModel {
         self.sort
     }
 
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    fn changed(&mut self) {
+        self.version = self.version.wrapping_add(1);
+    }
+
     pub fn sort_by(&mut self, column: Column) {
         self.sort = match self.sort {
             Some((current, descending)) if current == column => Some((column, !descending)),
             _ => Some((column, false)),
         };
         self.rebuild();
+        self.changed();
     }
 
     pub fn add_row(&mut self) -> RowId {
@@ -220,6 +231,7 @@ impl TableModel {
         self.order.insert(position, id);
         self.view_index.insert(id, position);
         self.update_view_index_from(position + 1);
+        self.changed();
         id
     }
 
@@ -239,6 +251,7 @@ impl TableModel {
             self.view_index.remove(&id);
             self.update_view_index_from(position);
         }
+        self.changed();
         true
     }
 
@@ -294,6 +307,7 @@ impl TableModel {
             self.order.insert(new_position, id);
             self.update_view_index_from(new_position);
         }
+        self.changed();
         true
     }
 }

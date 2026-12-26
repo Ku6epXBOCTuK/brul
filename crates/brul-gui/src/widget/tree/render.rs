@@ -2,7 +2,6 @@ use super::*;
 use crate::layout::{self, Layouter, NodeShape};
 use crate::text::TextEngine;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 pub(super) struct Pass<'a> {
     pub(super) tree: &'a [Node],
@@ -87,7 +86,7 @@ impl Pass<'_> {
 pub(super) fn measure_text(
     node: &Node,
     engine: &mut TextEngine,
-    texts: &mut HashMap<WidgetId, ShapedText>,
+    texts: &mut HashMap<WidgetId, TextVariants>,
     width: Option<u32>,
     scale: f32,
 ) -> Result<Size, WidgetError> {
@@ -102,47 +101,22 @@ pub(super) fn measure_text(
         _ => return Ok(Size::default()),
     };
 
-    let max_width = width.map(|width| width as f32 / scale);
-    let cached = texts.get(&node.id).filter(|cached| {
-        cached.width == width && cached.scale == scale && cached.content == content
-    });
-    if cached.is_none() {
-        let mut styles = styles.clone();
-        if let Some(class) = &node.class {
-            styles.apply_layers(&class.text);
-        }
-        let mut variants = TextVariants::new(Rc::new(engine.layout(
-            content,
-            styles.base(),
-            max_width,
-            scale,
-        )?));
-        for &state in StyleState::ALL {
-            let style = styles.resolve(state.flags());
-            if style == *styles.base() {
-                continue;
-            }
-            variants = variants.with(
-                state,
-                Rc::new(engine.layout(content, &style, max_width, scale)?),
-            );
-        }
-        texts.insert(
-            node.id,
-            ShapedText {
-                content: content.to_owned(),
-                width,
-                scale,
-                variants,
-            },
-        );
+    let mut styles = styles.clone();
+    if let Some(class) = &node.class {
+        styles.apply_layers(&class.text);
     }
-    let size = texts
-        .get(&node.id)
-        .expect("shaped text cached")
-        .variants
-        .base
-        .size;
+    let max_width = width.map(|width| width as f32 / scale);
+    let mut variants =
+        TextVariants::new(engine.layout(content, styles.base(), max_width, scale)?);
+    for &state in StyleState::ALL {
+        let style = styles.resolve(state.flags());
+        if style == *styles.base() {
+            continue;
+        }
+        variants = variants.with(state, engine.layout(content, &style, max_width, scale)?);
+    }
+    let size = variants.base.size;
+    texts.insert(node.id, variants);
     Ok(Size {
         width: size.width,
         height: size.height,
@@ -222,9 +196,19 @@ pub(super) fn set_offset_visual(
                 + i64::from(style.padding.top),
         ),
     );
+    let mut shift = (0, 0);
+    let mut ancestor = Some(parent);
+    while let Some(current) = ancestor {
+        if let Some(state) = &nodes[current.index()].scroll {
+            let (dx, dy) = scroll_shift(nodes, current, 0, state.offset);
+            shift.0 += dx;
+            shift.1 += dy;
+        }
+        ancestor = nodes[current.index()].parent;
+    }
     let target = (
-        clamp_i32(i64::from(origin.0) + i64::from(offset.x)),
-        clamp_i32(i64::from(origin.1) + i64::from(offset.y)),
+        clamp_i32(i64::from(origin.0) + i64::from(offset.x) + i64::from(shift.0)),
+        clamp_i32(i64::from(origin.1) + i64::from(offset.y) + i64::from(shift.1)),
     );
     let current = &boxes[slot.index()];
     let delta = (target.0 - current.x, target.1 - current.y);
@@ -276,7 +260,7 @@ fn shift_flow_subtree(
 
 fn collect_shifted_flow_subtree(nodes: &[Node], slot: Slot, out: &mut Vec<Slot>) {
     for &child in &nodes[slot.index()].children {
-        if nodes[child.index()].z_order != ZOrder::Flow || nodes[child.index()].offset.is_some() {
+        if nodes[child.index()].z_order != ZOrder::Flow {
             continue;
         }
         out.push(child);

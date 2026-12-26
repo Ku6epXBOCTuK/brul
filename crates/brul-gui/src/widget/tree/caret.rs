@@ -45,9 +45,8 @@ impl WidgetTree {
     pub fn caret_area_at(&self, id: WidgetId, byte: usize) -> Option<CaretArea> {
         let slot = self.index.get(&id).copied()?;
         let cached = self.texts.get(&id)?;
-        let (content_x, content_y, offset) =
-            self.text_origin(slot, cached.variants.base.size.height)?;
-        let position = cached.variants.base.caret(byte);
+        let (content_x, content_y, offset) = self.text_origin(slot, cached.base.size.height)?;
+        let position = cached.base.caret(byte);
         let x = content_x.saturating_add(position.x);
         let y = content_y.saturating_add(position.y).saturating_add(offset);
         Some(CaretArea {
@@ -61,10 +60,9 @@ impl WidgetTree {
     pub fn caret_at_pixel(&self, id: WidgetId, x: i32, y: i32) -> Option<usize> {
         let slot = self.index.get(&id).copied()?;
         let cached = self.texts.get(&id)?;
-        let (content_x, content_y, offset) =
-            self.text_origin(slot, cached.variants.base.size.height)?;
+        let (content_x, content_y, offset) = self.text_origin(slot, cached.base.size.height)?;
         let local_x = x.saturating_sub(content_x);
         let local_y = y.saturating_sub(content_y).saturating_sub(offset);
-        Some(cached.variants.base.caret_at(local_x, local_y))
+        Some(cached.base.caret_at(local_x, local_y))
     }
 }

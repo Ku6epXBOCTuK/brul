@@ -1,4 +1,6 @@
 use cosmic_text::{Align, Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, Weight};
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
 
 use crate::atlas::{Atlas, AtlasSlot};
 use crate::widget::CaretArea;
@@ -248,7 +250,7 @@ pub trait TextShaper: sealed::Sealed {
         style: &TextStyle,
         max_width: Option<f32>,
         scale: f32,
-    ) -> Result<TextLayout, TextError>;
+    ) -> Result<Rc<TextLayout>, TextError>;
 }
 
 impl sealed::Sealed for TextEngine {}
@@ -260,8 +262,37 @@ impl TextShaper for TextEngine {
         style: &TextStyle,
         max_width: Option<f32>,
         scale: f32,
-    ) -> Result<TextLayout, TextError> {
+    ) -> Result<Rc<TextLayout>, TextError> {
         TextEngine::layout(self, text, style, max_width, scale)
+    }
+}
+
+const TEXT_CACHE_LIMIT: usize = 2048;
+
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct TextKey {
+    text: Box<str>,
+    family: Option<Box<str>>,
+    font_size: u32,
+    line_height: u32,
+    weight: u16,
+    align: u8,
+    max_width: Option<u32>,
+    scale: u32,
+}
+
+impl TextKey {
+    fn new(text: &str, style: &TextStyle, max_width: Option<f32>, scale: f32) -> Self {
+        Self {
+            text: text.into(),
+            family: style.family.as_deref().map(Into::into),
+            font_size: style.font_size.to_bits(),
+            line_height: style.line_height.to_bits(),
+            weight: style.weight,
+            align: style.align as u8,
+            max_width: max_width.map(f32::to_bits),
+            scale: scale.to_bits(),
+        }
     }
 }
 
@@ -270,6 +301,8 @@ pub struct TextEngine {
     swash: SwashCache,
     atlas: Atlas,
     buffer: Option<Buffer>,
+    cache: HashMap<TextKey, Rc<TextLayout>>,
+    order: VecDeque<TextKey>,
 }
 
 impl TextEngine {
@@ -287,6 +320,8 @@ impl TextEngine {
             swash: SwashCache::new(),
             atlas: Atlas::new(),
             buffer: None,
+            cache: HashMap::new(),
+            order: VecDeque::new(),
         }
     }
 
@@ -300,7 +335,7 @@ impl TextEngine {
         style: &TextStyle,
         max_width: Option<f32>,
         scale: f32,
-    ) -> Result<TextLayout, TextError> {
+    ) -> Result<Rc<TextLayout>, TextError> {
         if !scale.is_finite() || scale <= 0.0 {
             return Err(TextError::InvalidScale);
         }
@@ -315,6 +350,11 @@ impl TextEngine {
             && (!width.is_finite() || width < 0.0)
         {
             return Err(TextError::InvalidWidth);
+        }
+
+        let key = TextKey::new(text, style, max_width, scale);
+        if let Some(cached) = self.cache.get(&key) {
+            return Ok(Rc::clone(cached));
         }
 
         let metrics = Metrics::new(style.font_size, style.line_height);
@@ -343,7 +383,15 @@ impl TextEngine {
         };
 
         self.buffer = Some(buffer);
-        result
+        let layout = Rc::new(result?);
+        while self.order.len() >= TEXT_CACHE_LIMIT {
+            if let Some(old) = self.order.pop_front() {
+                self.cache.remove(&old);
+            }
+        }
+        self.order.push_back(key.clone());
+        self.cache.insert(key, Rc::clone(&layout));
+        Ok(layout)
     }
 }
 
@@ -380,8 +428,10 @@ impl InputGeometry {
     }
 
     pub fn layout(&mut self, text: &str) -> Result<TextLayout, TextError> {
-        self.engine
-            .layout(text, &self.style, self.max_width, self.scale)
+        Ok((*self
+            .engine
+            .layout(text, &self.style, self.max_width, self.scale)?)
+        .clone())
     }
 }
 
@@ -465,8 +515,10 @@ fn ceil_pixels(value: f32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        CaretStop, InputGeometry, SelectionRect, TextError, TextLayout, TextSize, TextStyle,
+        CaretStop, InputGeometry, SelectionRect, TextEngine, TextError, TextLayout, TextSize,
+        TextStyle,
     };
+    use std::rc::Rc;
 
     fn stop(byte: usize, x: i32, y: i32) -> CaretStop {
         CaretStop {
@@ -493,6 +545,23 @@ mod tests {
                 stop(2, 20, 0),
             ],
         )
+    }
+
+    #[test]
+    fn layout_reuses_cached_text_for_identical_input() {
+        let mut engine = TextEngine::new();
+        let style = TextStyle::new(16.0);
+        let first = engine
+            .layout("abc", &style, Some(100.0), 1.0)
+            .expect("layout");
+        let second = engine
+            .layout("abc", &style, Some(100.0), 1.0)
+            .expect("layout");
+        assert!(Rc::ptr_eq(&first, &second));
+        let other = engine
+            .layout("abd", &style, Some(100.0), 1.0)
+            .expect("layout");
+        assert!(!Rc::ptr_eq(&first, &other));
     }
 
     #[test]

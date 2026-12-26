@@ -198,23 +198,23 @@ impl WidgetTree {
     }
 
     pub fn text_layout(&self, id: WidgetId) -> Option<std::rc::Rc<crate::text::TextLayout>> {
-        Some(self.texts.get(&id)?.variants.base.clone())
+        Some(self.texts.get(&id)?.base.clone())
     }
 
     pub fn line_start(&self, id: WidgetId, byte: usize) -> Option<usize> {
-        Some(self.texts.get(&id)?.variants.base.line_start(byte))
+        Some(self.texts.get(&id)?.base.line_start(byte))
     }
 
     pub fn line_end(&self, id: WidgetId, byte: usize) -> Option<usize> {
-        Some(self.texts.get(&id)?.variants.base.line_end(byte))
+        Some(self.texts.get(&id)?.base.line_end(byte))
     }
 
     pub fn caret_above(&self, id: WidgetId, byte: usize) -> Option<usize> {
-        self.texts.get(&id)?.variants.base.caret_above(byte)
+        self.texts.get(&id)?.base.caret_above(byte)
     }
 
     pub fn caret_below(&self, id: WidgetId, byte: usize) -> Option<usize> {
-        self.texts.get(&id)?.variants.base.caret_below(byte)
+        self.texts.get(&id)?.base.caret_below(byte)
     }
 
     pub fn selection_rects(
@@ -223,8 +223,8 @@ impl WidgetTree {
         anchor: usize,
         caret: usize,
     ) -> Vec<crate::text::SelectionRect> {
-        self.texts.get(&id).map_or_else(Vec::new, |cached| {
-            cached.variants.base.selection(anchor, caret)
-        })
+        self.texts
+            .get(&id)
+            .map_or_else(Vec::new, |cached| cached.base.selection(anchor, caret))
     }
 }

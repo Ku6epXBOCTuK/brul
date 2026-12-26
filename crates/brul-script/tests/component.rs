@@ -28,6 +28,34 @@ fn number(value: f64) -> Value {
 }
 
 #[test]
+fn assigning_an_equal_value_does_not_wake_readers() {
+    let reactive = brul_reactive::Reactive::new();
+    let graph = reactive.handle();
+    let component = Rc::new(RefCell::new(component(graph.clone())));
+    component
+        .borrow_mut()
+        .declare("count", number(2.0), false)
+        .unwrap();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let reader = Rc::clone(&component);
+    let observed = Rc::clone(&seen);
+    let _effect = graph.effect(move || {
+        let value = reader.borrow().read("count").unwrap();
+        observed.borrow_mut().push(value);
+    });
+    reactive.flush();
+    assert_eq!(seen.borrow().len(), 1);
+
+    component.borrow_mut().assign("count", number(2.0)).unwrap();
+    reactive.flush();
+    assert_eq!(seen.borrow().len(), 1);
+
+    component.borrow_mut().assign("count", number(3.0)).unwrap();
+    reactive.flush();
+    assert_eq!(seen.borrow().len(), 2);
+}
+
+#[test]
 fn property_reads_its_value() {
     let reactive = brul_reactive::Reactive::new();
     let graph = reactive.handle();

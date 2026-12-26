@@ -12,12 +12,12 @@ use brul_display_test::{Action, apply_action};
 use brul_window::NoopPlatformBackendFactory;
 use manual_table::capture::Scene;
 use manual_table::layout::{
-    BODY_HEIGHT, BODY_Y, COLOR_FOCUS, COLOR_HOVER, COLOR_ROW_A, COLOR_ROW_B, HEIGHT, ROW_HEIGHT,
-    SLOTS, WIDTH, cell_id,
+    BODY_HEIGHT, BODY_Y, COLOR_FOCUS, COLOR_HOVER, COLOR_ROW_A, COLOR_ROW_B, GRID_VERTICAL_BORDER,
+    HEIGHT, ROW_HEIGHT, SLOTS, WIDTH, cell_id,
 };
 use manual_table::model::{Column, TableModel};
 
-const MAX_SCROLL: i64 = 100_000 * 34 - BODY_HEIGHT as i64;
+const MAX_SCROLL: i64 = 100_000 * 34 - BODY_HEIGHT as i64 + GRID_VERTICAL_BORDER as i64;
 
 const SCENARIOS: [(&str, &str, &str, i64); 12] = [
     ("table", "note", "none", 0),
@@ -242,7 +242,7 @@ fn cell_navigation_scrolls_selected_cell_into_view() {
 
     let page = (BODY_HEIGHT / ROW_HEIGHT) as i32;
     let row = ROW_HEIGHT as i32;
-    let body = BODY_HEIGHT as i32;
+    let body = (BODY_HEIGHT - GRID_VERTICAL_BORDER) as i32;
     let focused = press_key(
         &mut runtime,
         &tree,
