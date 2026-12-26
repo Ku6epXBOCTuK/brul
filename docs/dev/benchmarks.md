@@ -599,3 +599,36 @@ What changed:
   `NodeShape.children: &[u32]` contract are unchanged.
 
 Run noise on this machine is above 20% for time; allocation counts are exact.
+
+## 2026-12-26, active animation registry (BRUL-902, BRUL-903)
+
+Measured on the same machine and toolchain with
+`cargo bench -p brul --bench tree_topology -- --sample-size 10`. The bench
+installs a counting `GlobalAlloc`. Each synthetic tree has 60, 500 or 2000
+nodes; leaf widgets carry a 10 s opacity transition that is triggered on 0, 1 or
+10% of the leaves before sampling. `advance` and `animating` are measured with
+200 timed samples; values are median / p95 in us and mean allocations per
+`advance` call.
+
+| Scenario             | Nodes | Before      | After       | Allocs/op |
+| -------------------- | ----: | ----------- | ----------- | --------: |
+| advance/idle         |    60 | 0.2 / 0.2   | 0.1 / 0.1   |       0.0 |
+| advance/idle         |   500 | 1.0 / 1.1   | 0.1 / 0.1   |       0.0 |
+| advance/idle         |  2000 | 14.6 / 22.6 | 0.1 / 0.1   |       0.0 |
+| advance/one          |  2000 | 14.1 / 26.9 | 0.2 / 0.2   |       0.0 |
+| advance/active-10pct |  2000 | 42.3 / 47.9 | 25.3 / 29.6 |       0.0 |
+| animating/idle       |  2000 | 7.2 / 9.7   | 0.0 / 0.1   |         - |
+
+Before the change, `WidgetTree::advance` scanned every `ColdNode` twice and
+`animating()` scanned all nodes once more when no transition was active. Active
+transitions, animated canvases, animated effects and external images now live in
+one sparse active set in `Arena`, keyed by `Slot`. `ColdNode` dropped
+`Option<Box<Transition>>` and shrank from 2928 to 2920 bytes. `WidgetTree`
+dropped its duplicate `transitioning` set. The slot-to-entry index uses
+`Option<NonMaxU32>`, 4 bytes per slot, so absence needs no sentinel value.
+
+The remaining cost of `advance/active-10pct` is `mark_dirty` for each active
+node; it grows with the active count, not with the tree size. The reference
+applications in `examples/` have no active style transitions: `manual_table` and
+`manual_minimal` define none, `canvas` has one animated canvas and `aurora` has
+one animated effect. The idle gain matters only for large trees.

@@ -69,3 +69,25 @@ fn a_shared_external_texture_advances_once_per_frame() {
 
     assert_eq!(frames.advances.get(), 1);
 }
+
+#[test]
+fn replacing_an_external_image_stops_advancing_the_source() {
+    let frames = Rc::new(Frames {
+        advances: Cell::new(0),
+    });
+    let texture = Rc::new(
+        Texture::external(1, 1, Rc::clone(&frames) as Rc<dyn ExternalTexture>).expect("texture"),
+    );
+    let id = brul_gui::WidgetId::new(3);
+    let mut tree = WidgetTree::new(Widget::image(texture).with_id(id));
+    let delta = Duration::from_millis(16);
+
+    assert!(tree.advance(delta));
+    assert_eq!(frames.advances.get(), 1);
+
+    let plain = Rc::new(Texture::empty());
+    assert!(tree.set_image(id, plain.into()));
+    assert!(!tree.advance(delta));
+    assert!(!tree.animating());
+    assert_eq!(frames.advances.get(), 1);
+}

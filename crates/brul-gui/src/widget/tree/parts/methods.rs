@@ -46,7 +46,6 @@ impl WidgetTree {
             stale: HashSet::new(),
             rebuild: true,
             layout_dirty: true,
-            transitioning: HashSet::new(),
             external_animating: false,
             layouter: Layouter::new(),
             theme,
@@ -172,7 +171,6 @@ impl WidgetTree {
             source,
             scroll: None,
             border_mode,
-            transition: None,
         };
         let slots = &self.scratch.insert_keys[start..];
         let slot = self.arena.insert(hot, cold, slots, parent);
@@ -194,7 +192,6 @@ impl WidgetTree {
             if self.modal_focus == Some(id) {
                 self.modal_focus = None;
             }
-            self.set_transition(current, None);
             self.arena
                 .detach_children_extend(current, &mut self.scratch.remove_stack);
             self.arena.release(current);
@@ -238,7 +235,6 @@ impl WidgetTree {
         self.painters.clear();
         self.ime_caret_areas.clear();
         self.stale.clear();
-        self.transitioning.clear();
         self.geometry = None;
         self.clear_interaction();
         self.root = self.insert(root);

@@ -1,6 +1,23 @@
 use super::*;
 use crate::rect::ClipRect;
+use core::pat::pattern_type;
 use std::collections::{HashMap, HashSet};
+use std::mem::transmute;
+use std::time::Duration;
+
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct NonMaxU32(pattern_type!(u32 is ..=4_294_967_294));
+
+impl NonMaxU32 {
+    fn new(value: u32) -> Option<Self> {
+        (value != u32::MAX).then(|| unsafe { transmute::<u32, Self>(value) })
+    }
+
+    fn get(self) -> u32 {
+        unsafe { transmute::<Self, u32>(self) }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) struct Slot(u32);
@@ -61,12 +78,146 @@ pub(super) struct ColdNode {
     pub(super) source: Option<&'static str>,
     pub(super) scroll: Option<ScrollState>,
     pub(super) border_mode: BorderMode,
-    pub(super) transition: Option<Box<Transition>>,
 }
 
 pub(super) struct ScrollState {
     pub(super) offset: i32,
     pub(super) extent: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct VisualSource(u8);
+
+impl VisualSource {
+    const NONE: Self = Self(0);
+    const CANVAS: Self = Self(1);
+    const EFFECT: Self = Self(2);
+    const EXTERNAL: Self = Self(4);
+
+    fn from_cold(cold: &ColdNode) -> Self {
+        let mut visual = Self::NONE;
+        match &cold.data {
+            Content::Image(image) if image.is_external() => visual.0 |= Self::EXTERNAL.0,
+            Content::Canvas(spec) if spec.animated => visual.0 |= Self::CANVAS.0,
+            _ => {}
+        }
+        if cold.effect.as_ref().is_some_and(|effect| effect.animated) {
+            visual.0 |= Self::EFFECT.0;
+        }
+        visual
+    }
+
+    fn contains(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    fn animated(self) -> bool {
+        self.contains(Self::CANVAS) || self.contains(Self::EFFECT)
+    }
+}
+
+pub(super) struct ActiveEntry {
+    pub(super) slot: Slot,
+    transition: Option<Box<Transition>>,
+    visual: VisualSource,
+}
+
+impl ActiveEntry {
+    pub(super) fn is_external(&self) -> bool {
+        self.visual.contains(VisualSource::EXTERNAL)
+    }
+
+    pub(super) fn is_canvas(&self) -> bool {
+        self.visual.contains(VisualSource::CANVAS)
+    }
+}
+
+#[derive(Default)]
+struct ActiveAnimations {
+    index: Vec<Option<NonMaxU32>>,
+    entries: Vec<ActiveEntry>,
+}
+
+impl ActiveAnimations {
+    fn entry(&self, slot: Slot) -> Option<&ActiveEntry> {
+        let at = (*self.index.get(slot.index())?)?.get();
+        Some(&self.entries[at as usize])
+    }
+
+    fn entry_mut(&mut self, slot: Slot) -> Option<&mut ActiveEntry> {
+        let at = (*self.index.get(slot.index())?)?.get();
+        Some(&mut self.entries[at as usize])
+    }
+
+    fn transition(&self, slot: Slot) -> Option<&Transition> {
+        self.entry(slot)?.transition.as_deref()
+    }
+
+    fn any_animated(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.transition.is_some() || entry.visual.animated())
+    }
+
+    fn refresh(&mut self, slot: Slot, visual: VisualSource) {
+        match self.entry_mut(slot) {
+            Some(entry) => {
+                entry.visual = visual;
+                if entry.visual == VisualSource::NONE && entry.transition.is_none() {
+                    self.remove(slot);
+                }
+            }
+            None if visual != VisualSource::NONE => self.insert(slot, None, visual),
+            None => {}
+        }
+    }
+
+    fn set_transition(&mut self, slot: Slot, transition: Option<Box<Transition>>) {
+        if transition.is_none() {
+            let Some(entry) = self.entry_mut(slot) else {
+                return;
+            };
+            entry.transition = None;
+            if entry.visual == VisualSource::NONE {
+                self.remove(slot);
+            }
+            return;
+        }
+        match self.entry_mut(slot) {
+            Some(entry) => entry.transition = transition,
+            None => self.insert(slot, transition, VisualSource::NONE),
+        }
+    }
+
+    fn insert(&mut self, slot: Slot, transition: Option<Box<Transition>>, visual: VisualSource) {
+        let at = u32::try_from(self.entries.len()).expect("active entry index");
+        let at = NonMaxU32::new(at).expect("active entry index");
+        self.entries.push(ActiveEntry {
+            slot,
+            transition,
+            visual,
+        });
+        if slot.index() >= self.index.len() {
+            self.index.resize(slot.index() + 1, None);
+        }
+        self.index[slot.index()] = Some(at);
+    }
+
+    fn remove(&mut self, slot: Slot) {
+        let Some(at) = self.index.get_mut(slot.index()).and_then(Option::take) else {
+            return;
+        };
+        let removed = self.entries.swap_remove(at.get() as usize);
+        debug_assert_eq!(removed.slot, slot);
+        if let Some(moved) = self.entries.get(at.get() as usize) {
+            self.index[moved.slot.index()] = Some(at);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.index.clear();
+        self.entries.clear();
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -158,6 +309,7 @@ pub(super) struct Arena {
     index: HashMap<WidgetId, Slot>,
     free: Vec<Slot>,
     links: Links,
+    active: ActiveAnimations,
 }
 
 pub(super) struct SceneChildren<'a> {
@@ -221,6 +373,7 @@ impl Arena {
             index: HashMap::new(),
             free: Vec::new(),
             links: Links::default(),
+            active: ActiveAnimations::default(),
         }
     }
 
@@ -230,6 +383,7 @@ impl Arena {
         self.index.clear();
         self.free.clear();
         self.links = Links::default();
+        self.active.clear();
     }
 
     pub(super) fn len(&self) -> usize {
@@ -265,16 +419,49 @@ impl Arena {
         &self.cold[slot.index()]
     }
 
-    pub(super) fn cold_mut(&mut self, slot: Slot) -> &mut ColdNode {
-        &mut self.cold[slot.index()]
+    pub(super) fn update(&mut self, slot: Slot, update: impl FnOnce(&mut HotNode, &mut ColdNode)) {
+        let (hot, cold) = (&mut self.hot[slot.index()], &mut self.cold[slot.index()]);
+        update(hot, cold);
+        let visual = VisualSource::from_cold(cold);
+        self.active.refresh(slot, visual);
     }
 
-    pub(super) fn get(&self, slot: Slot) -> (&HotNode, &ColdNode) {
-        (&self.hot[slot.index()], &self.cold[slot.index()])
+    pub(super) fn active(&self) -> &[ActiveEntry] {
+        &self.active.entries
     }
 
-    pub(super) fn get_mut(&mut self, slot: Slot) -> (&mut HotNode, &mut ColdNode) {
-        (&mut self.hot[slot.index()], &mut self.cold[slot.index()])
+    pub(super) fn any_animated(&self) -> bool {
+        self.active.any_animated()
+    }
+
+    pub(super) fn transition(&self, slot: Slot) -> Option<&Transition> {
+        self.active.transition(slot)
+    }
+
+    pub(super) fn set_transition(&mut self, slot: Slot, transition: Option<Transition>) {
+        self.active.set_transition(slot, transition.map(Box::new));
+    }
+
+    pub(super) fn advance_transitions(&mut self, delta: Duration, touched: &mut Vec<Slot>) -> bool {
+        let start = touched.len();
+        let mut active_count = 0;
+        let mut running = false;
+        for entry in &mut self.active.entries {
+            let Some(transition) = entry.transition.as_mut() else {
+                continue;
+            };
+            touched.push(entry.slot);
+            active_count += 1;
+            if transition.advance(delta) {
+                running = true;
+            } else {
+                touched.push(entry.slot);
+            }
+        }
+        for &slot in &touched[start + active_count..] {
+            self.active.set_transition(slot, None);
+        }
+        running
     }
 
     pub(super) fn parent(&self, slot: Slot) -> Option<Slot> {
@@ -282,10 +469,9 @@ impl Arena {
     }
 
     pub(super) fn style(&self, slot: Slot) -> WidgetStyle {
-        let (hot, cold) = self.get(slot);
-        match &cold.transition {
+        match self.active.transition(slot) {
             Some(transition) => transition.style(),
-            None => self.styles(slot).resolve(hot.state),
+            None => self.styles(slot).resolve(self.hot(slot).state),
         }
     }
 
@@ -366,6 +552,8 @@ impl Arena {
             self.hot[child.index()].parent = Some(slot);
         }
         self.index.insert(id, slot);
+        let visual = VisualSource::from_cold(&self.cold[slot.index()]);
+        self.active.refresh(slot, visual);
         slot
     }
 
@@ -395,6 +583,7 @@ impl Arena {
         let id = self.hot[slot.index()].id;
         debug_assert!(self.hot[slot.index()].children.is_empty());
         self.index.remove(&id);
+        self.active.remove(slot);
         self.free.push(slot);
     }
 }
@@ -434,5 +623,6 @@ pub(super) struct Scratch {
     pub(super) by_id: HashMap<WidgetId, Slot>,
     pub(super) seen_textures: HashSet<*const crate::texture::Texture>,
     pub(super) changed: Vec<WidgetId>,
+    pub(super) touched: Vec<Slot>,
     pub(super) buckets: Vec<Vec<crate::widget::SceneItem>>,
 }

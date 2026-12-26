@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use brul::gui::{
-    Dimension, LayoutStyle, NODE_SIZES, Size, TextEngine, TextStyle, Widget, WidgetId, WidgetTree,
+    Dimension, LayoutStyle, NODE_SIZES, Size, StyleSet, StyleState, TextEngine, TextStyle,
+    Transitions, Widget, WidgetId, WidgetStyle, WidgetStylePatch, WidgetTree,
 };
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 
@@ -15,6 +16,7 @@ const VIEWPORT: Size = Size {
 const SCALE: f32 = 1.0;
 const SIZES: [usize; 3] = [60, 500, 2000];
 const SAMPLES: usize = 200;
+const ADVANCE_DELTA: Duration = Duration::from_millis(1);
 
 struct CountingAllocator;
 
@@ -48,7 +50,7 @@ fn counts() -> (usize, usize) {
     )
 }
 
-fn description(target: usize) -> (Widget, usize) {
+fn description(target: usize) -> (Widget, usize, Vec<WidgetId>) {
     let rows = ((target - 1) as f64).sqrt().floor() as usize;
     let leaves = target - 1 - rows;
     let base_cols = leaves / rows;
@@ -64,6 +66,18 @@ fn description(target: usize) -> (Widget, usize) {
         height: Dimension::Px(16),
         ..LayoutStyle::default()
     };
+    let cell_styles = StyleSet::new(WidgetStyle::default())
+        .with(
+            StyleState::Hovered,
+            WidgetStylePatch {
+                opacity: Some(0.5),
+                ..WidgetStylePatch::DEFAULT
+            },
+        )
+        .with_transitions(Transitions {
+            opacity: Some(Duration::from_secs(10)),
+            ..Transitions::default()
+        });
     let mut id = 1u32;
     let mut next_id = || {
         let value = WidgetId::new(id);
@@ -71,6 +85,7 @@ fn description(target: usize) -> (Widget, usize) {
         value
     };
     let mut nodes = 1;
+    let mut leaf_ids = Vec::with_capacity(leaves);
     let children = (0..rows)
         .map(|row| {
             nodes += 1;
@@ -78,9 +93,12 @@ fn description(target: usize) -> (Widget, usize) {
             let cells = (0..cols)
                 .map(|_| {
                     nodes += 1;
+                    let leaf_id = next_id();
+                    leaf_ids.push(leaf_id);
                     Widget::styled_text("x", TextStyle::default())
-                        .with_id(next_id())
+                        .with_id(leaf_id)
                         .with_layout(cell_style.clone())
+                        .with_styles(cell_styles.clone())
                 })
                 .collect();
             Widget::row(cells)
@@ -98,6 +116,7 @@ fn description(target: usize) -> (Widget, usize) {
                 ..LayoutStyle::default()
             }),
         nodes,
+        leaf_ids,
     )
 }
 
@@ -114,11 +133,12 @@ struct Bench {
     tree: WidgetTree,
     engine: TextEngine,
     first_id: WidgetId,
+    leaf_ids: Vec<WidgetId>,
     target: usize,
 }
 
 fn prepare(target: usize) -> Bench {
-    let (widget, actual) = description(target);
+    let (widget, actual, leaf_ids) = description(target);
     let first_id = widget.id();
     let mut tree = WidgetTree::new(widget);
     let mut engine = TextEngine::new();
@@ -132,6 +152,7 @@ fn prepare(target: usize) -> Bench {
         tree,
         engine,
         first_id,
+        leaf_ids,
         target,
     }
 }
@@ -210,6 +231,48 @@ fn report(bench: &mut Bench) {
     );
 }
 
+fn report_advance(bench: &mut Bench, label: &str, active: usize) {
+    for &id in bench.leaf_ids.iter().take(active) {
+        bench.tree.set_hovered(id, true);
+    }
+    for _ in 0..10 {
+        black_box(bench.tree.animating());
+        black_box(bench.tree.advance(ADVANCE_DELTA));
+        let _ = bench.tree.snapshot().expect("bench snapshot");
+    }
+    let mut advance_times = Vec::with_capacity(SAMPLES);
+    let mut animating_times = Vec::with_capacity(SAMPLES);
+    let mut advance_allocs = Vec::with_capacity(SAMPLES);
+    for _ in 0..SAMPLES {
+        let before = counts().0;
+        let started = Instant::now();
+        black_box(bench.tree.advance(ADVANCE_DELTA));
+        advance_times.push(started.elapsed());
+        advance_allocs.push(counts().0 - before);
+        let started = Instant::now();
+        black_box(bench.tree.animating());
+        animating_times.push(started.elapsed());
+    }
+    advance_times.sort();
+    animating_times.sort();
+    let avg_allocs = advance_allocs.iter().sum::<usize>() as f64 / SAMPLES as f64;
+    println!(
+        "topology/{}/advance-{}: median {} us, p95 {} us, {:.1} allocs/op",
+        bench.target,
+        label,
+        format_us(percentile(&advance_times, 50)),
+        format_us(percentile(&advance_times, 95)),
+        avg_allocs
+    );
+    println!(
+        "topology/{}/animating-{}: median {} us, p95 {} us",
+        bench.target,
+        label,
+        format_us(percentile(&animating_times, 50)),
+        format_us(percentile(&animating_times, 95))
+    );
+}
+
 fn report_build(target: usize) {
     for _ in 0..10 {
         black_box(WidgetTree::new(description(target).0));
@@ -246,6 +309,9 @@ fn measure(criterion: &mut Criterion) {
     for &target in &SIZES {
         report_build(target);
         report(&mut prepare(target));
+        report_advance(&mut prepare(target), "idle", 0);
+        report_advance(&mut prepare(target), "one", 1);
+        report_advance(&mut prepare(target), "active-10pct", target / 10);
     }
 
     let mut group = criterion.benchmark_group("tree_topology");

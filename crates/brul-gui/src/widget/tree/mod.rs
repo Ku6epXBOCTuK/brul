@@ -73,7 +73,6 @@ pub struct WidgetTree {
     stale: HashSet<Slot>,
     rebuild: bool,
     layout_dirty: bool,
-    transitioning: HashSet<Slot>,
     external_animating: bool,
     layouter: Layouter<Slot>,
     theme: ThemeIndex,
@@ -234,13 +233,15 @@ impl WidgetTree {
         let Some(slot) = self.arena.slot(id) else {
             return false;
         };
-        let cold = self.arena.cold_mut(slot);
-        if cold.class_name == name {
-            cold.class_resolver = resolver;
+        if self.arena.cold(slot).class_name == name {
+            self.arena
+                .update(slot, |_, cold| cold.class_resolver = resolver);
             return false;
         }
-        cold.class_name = name.clone();
-        cold.class_resolver = resolver;
+        self.arena.update(slot, |_, cold| {
+            cold.class_name = name.clone();
+            cold.class_resolver = resolver;
+        });
         let class = name
             .as_deref()
             .and_then(|name| resolver.and_then(|resolver| resolver(self.theme, name)));
@@ -333,16 +334,20 @@ impl WidgetTree {
         let Some(slot) = self.arena.slot(id) else {
             return false;
         };
-        let Content::Text {
-            content: current, ..
-        } = &mut self.arena.cold_mut(slot).data
-        else {
-            return false;
-        };
-        if *current == content {
+        if !matches!(
+            &self.arena.cold(slot).data,
+            Content::Text { content: current, .. } if current != &content
+        ) {
             return false;
         }
-        *current = content;
+        self.arena.update(slot, |_, cold| {
+            if let Content::Text {
+                content: current, ..
+            } = &mut cold.data
+            {
+                *current = content;
+            }
+        });
         self.stale.insert(slot);
         if self.fixed_content_box(slot) {
             self.reshape.insert(slot);
@@ -357,13 +362,14 @@ impl WidgetTree {
         let Some(slot) = self.arena.slot(id) else {
             return false;
         };
-        let Content::Image(current) = &mut self.arena.cold_mut(slot).data else {
+        let Content::Image(current) = &self.arena.cold(slot).data else {
             return false;
         };
         if current.ptr_eq(&image) {
             return false;
         }
-        *current = image;
+        self.arena
+            .update(slot, |_, cold| cold.data = Content::Image(image));
         self.stale.insert(slot);
         if self.fixed_content_box(slot) {
             self.mark_visual(id);
@@ -388,7 +394,8 @@ impl WidgetTree {
         if self.arena.cold(slot).offset == Some(offset) {
             return false;
         }
-        self.arena.cold_mut(slot).offset = Some(offset);
+        self.arena
+            .update(slot, |_, cold| cold.offset = Some(offset));
         if let Some(geometry) = self.geometry.as_mut() {
             render::set_offset_visual(
                 &self.arena,
@@ -411,7 +418,8 @@ impl WidgetTree {
         if self.arena.cold(slot).effect.as_ref() == Some(&effect) {
             return false;
         }
-        self.arena.cold_mut(slot).effect = Some(effect);
+        self.arena
+            .update(slot, |_, cold| cold.effect = Some(effect));
         self.mark_dirty(id);
         true
     }

@@ -288,15 +288,7 @@ impl WidgetTree {
     }
 
     pub fn animating(&self) -> bool {
-        !self.transitioning.is_empty() || self.external_animating || self.animated_effects()
-    }
-
-    fn animated_effects(&self) -> bool {
-        self.arena.indices().any(|slot| {
-            let cold = self.arena.cold(slot);
-            cold.effect.as_ref().is_some_and(|effect| effect.animated)
-                || matches!(&cold.data, Content::Canvas(spec) if spec.animated)
-        })
+        self.arena.any_animated() || self.external_animating
     }
 
     pub fn advance(&mut self, delta: Duration) -> bool {
@@ -306,22 +298,19 @@ impl WidgetTree {
         self.scratch.seen_textures.clear();
         self.scratch.changed.clear();
         let mut external_animating = false;
-        for slot in self.arena.indices() {
-            let (hot, cold) = self.arena.get(slot);
-            match &cold.data {
-                Content::Image(image) if image.is_external() => {
-                    if self.arena.contains(hot.id) {
-                        let result = image.advance(delta, &mut self.scratch.seen_textures);
-                        external_animating |= result.animating;
-                        if result.changed {
-                            self.scratch.changed.push(hot.id);
-                        }
+        for entry in self.arena.active() {
+            let id = self.arena.hot(entry.slot).id;
+            let cold = self.arena.cold(entry.slot);
+            if entry.is_external() {
+                if let Content::Image(image) = &cold.data {
+                    let result = image.advance(delta, &mut self.scratch.seen_textures);
+                    external_animating |= result.animating;
+                    if result.changed {
+                        self.scratch.changed.push(id);
                     }
                 }
-                Content::Canvas(spec) if spec.animated && self.arena.contains(hot.id) => {
-                    self.scratch.changed.push(hot.id);
-                }
-                _ => {}
+            } else if entry.is_canvas() {
+                self.scratch.changed.push(id);
             }
         }
         self.external_animating = external_animating;
@@ -329,29 +318,15 @@ impl WidgetTree {
             let id = self.scratch.changed[at];
             self.mark_dirty(id);
         }
-        let mut running = false;
-        for slot in self.arena.indices() {
-            let id = self.arena.hot(slot).id;
-            let Some(transition) = self.arena.cold_mut(slot).transition.as_mut() else {
-                continue;
-            };
-            let active = transition.advance(delta);
-            if !active {
-                self.set_transition(slot, None);
-            }
-            running |= active;
+        self.scratch.touched.clear();
+        let running = self
+            .arena
+            .advance_transitions(delta, &mut self.scratch.touched);
+        for at in 0..self.scratch.touched.len() {
+            let id = self.arena.hot(self.scratch.touched[at]).id;
             self.mark_dirty(id);
         }
         running || !self.scratch.changed.is_empty() || self.external_animating
-    }
-
-    pub(super) fn set_transition(&mut self, slot: Slot, transition: Option<Transition>) {
-        if transition.is_some() {
-            self.transitioning.insert(slot);
-        } else {
-            self.transitioning.remove(&slot);
-        }
-        self.arena.cold_mut(slot).transition = transition.map(Box::new);
     }
 
     pub(super) fn update_visual(
@@ -361,12 +336,11 @@ impl WidgetTree {
         update: impl FnOnce(&mut HotNode, &mut ColdNode),
     ) -> WidgetStyle {
         let previous = self.arena.style(slot);
-        let (hot, cold) = self.arena.get_mut(slot);
-        update(hot, cold);
+        self.arena.update(slot, update);
         let styles = self.arena.styles(slot);
         let state = self.arena.hot(slot).state;
         let target = styles.resolve(state);
-        let active = self.arena.cold(slot).transition.as_ref();
+        let active = self.arena.transition(slot);
         let from = match (change, active) {
             (StateChange::Animated, Some(active)) if active.to == target => return target,
             (StateChange::Animated, Some(active)) => active.style(),
@@ -380,7 +354,7 @@ impl WidgetTree {
                     .then(|| Transition::new(from, target, durations))
             }
         };
-        self.set_transition(slot, transition);
+        self.arena.set_transition(slot, transition);
         target
     }
 }

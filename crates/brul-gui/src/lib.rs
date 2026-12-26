@@ -1,3 +1,5 @@
+#![feature(pattern_types)]
+
 //! BRUL rendering layer: primitives, text, layout and widgets.
 //!
 //! ```
