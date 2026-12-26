@@ -7,7 +7,7 @@ use brul_gui::{ThemeIndex, WidgetId, WidgetTree};
 
 use super::registry::owners;
 use super::{ElementOwner, Registry};
-use crate::each::reconcile_each;
+use crate::each::apply_each;
 use crate::{
     Build, BuildParts, Built, Clipboard, ComponentHandle, EventQueue, EventSink, Hooks, RowInfo,
     RunError, Services, SharedStates, Structure, ViewError,
@@ -113,12 +113,11 @@ impl Pending {
             props,
         } = built;
         let mut tree = tree.borrow_mut();
-        let children = if structure.each {
-            reconcile_each(&mut tree, parent, &old_rows, widget, &rows)
+        if structure.each {
+            apply_each(&mut tree, parent, widget, &rows);
         } else {
-            widget.into_children()
-        };
-        tree.replace_all_children(parent, children);
+            tree.replace_all_children(parent, widget.into_children());
+        }
         if structure.each
             && let Some(owner) = self.owners.structure_mut(parent)
         {

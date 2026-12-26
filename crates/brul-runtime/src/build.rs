@@ -119,6 +119,10 @@ impl Build {
         self.components.push(component);
     }
 
+    pub fn last_component(&self) -> Option<&ComponentHandle> {
+        self.components.last()
+    }
+
     pub(crate) fn queue(&self) -> &EventQueue {
         &self.queue
     }

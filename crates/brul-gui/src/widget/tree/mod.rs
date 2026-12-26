@@ -100,6 +100,11 @@ impl Node {
     }
 }
 
+pub enum ChildSpec {
+    Keep(WidgetId),
+    New(Box<Widget>),
+}
+
 pub struct WidgetTree {
     nodes: Vec<Node>,
     index: HashMap<WidgetId, Slot>,
@@ -112,10 +117,10 @@ pub struct WidgetTree {
     pending: Dirty,
     last_patch: Option<Dirty>,
     texts: HashMap<WidgetId, ShapedText>,
-    hovered: Vec<Slot>,
+    hovered: Vec<WidgetId>,
     pointer: Option<(i32, i32)>,
     hover_dirty: bool,
-    pressed: Vec<Slot>,
+    pressed: Vec<WidgetId>,
     hit_scratch: HitScratch,
     focused: Option<WidgetId>,
     modal_focus: Option<WidgetId>,

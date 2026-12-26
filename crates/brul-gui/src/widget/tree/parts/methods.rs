@@ -193,45 +193,6 @@ impl WidgetTree {
         slot
     }
 
-    fn extract(&mut self, slot: Slot) -> Widget {
-        let children = std::mem::take(&mut self.nodes[slot.index()].children);
-        let children = children
-            .into_iter()
-            .map(|child| self.extract(child))
-            .collect();
-        self.set_transition(slot, None);
-        let node = &mut self.nodes[slot.index()];
-        // NOTE: the slot is freed and refilled by insert, so the placeholder never reaches a snapshot
-        let data = std::mem::replace(&mut node.data, Content::View);
-        let widget = Widget {
-            id: node.id,
-            data,
-            children,
-            layout: node.layout.clone(),
-            border_mode: node.border_mode,
-            styles: node.styles.clone(),
-            class_table: node.class_table,
-            class_theme_count: node.class_theme_count,
-            class_indices: node.class_indices.clone(),
-            state: node.state,
-            offset: node.offset,
-            anchor: node.anchor,
-            drag_region: node.drag_region,
-            focusable: node.focusable,
-            z_order: node.z_order,
-            modal: node.modal,
-            effect: node.effect.clone(),
-            #[cfg(debug_assertions)]
-            name: node.name,
-            #[cfg(debug_assertions)]
-            source: node.source,
-        };
-        self.index.remove(&widget.id);
-        self.ime_caret_areas.remove(&widget.id);
-        self.free.push(slot);
-        widget
-    }
-
     fn remove(&mut self, slot: Slot) {
         let id = self.nodes[slot.index()].id;
         self.ime_caret_areas.remove(&id);
@@ -305,38 +266,50 @@ impl WidgetTree {
         if !self.nodes[slot.index()].data.is_group() {
             return false;
         }
-        let current = self.nodes[slot.index()].children.len();
-        if start > current || count > current - start {
+        let current = &self.nodes[slot.index()].children;
+        if start > current.len() || count > current.len() - start {
             return false;
         }
-        self.clear_interaction();
-        let removed: Vec<Slot> = self.nodes[slot.index()]
-            .children
-            .splice(start..start + count, [])
+        let kept: Vec<WidgetId> = current
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| *at < start || *at >= start + count)
+            .map(|(_, &child)| self.nodes[child.index()].id)
             .collect();
-        for child in removed {
-            self.remove(child);
+        let mut desired = Vec::with_capacity(kept.len() + children.len());
+        let mut kept = kept.into_iter();
+        for _ in 0..start {
+            if let Some(id) = kept.next() {
+                desired.push(ChildSpec::Keep(id));
+            }
         }
-        let mut inserted = Vec::with_capacity(children.len());
-        for child in children {
-            inserted.push(self.insert(child));
-        }
-        self.nodes[slot.index()]
-            .children
-            .splice(start..start, inserted);
-        self.stale.insert(slot);
-        self.invalidate();
-        true
+        desired.extend(
+            children
+                .into_iter()
+                .map(|child| ChildSpec::New(Box::new(child))),
+        );
+        desired.extend(kept.map(ChildSpec::Keep));
+        self.set_children_by_id(parent, desired)
     }
 
     pub fn replace_all_children(&mut self, parent: WidgetId, children: Vec<Widget>) -> bool {
+        self.set_children_by_id(
+            parent,
+            children
+                .into_iter()
+                .map(|child| ChildSpec::New(Box::new(child)))
+                .collect(),
+        )
+    }
+
+    pub fn set_children_by_id(&mut self, parent: WidgetId, desired: Vec<ChildSpec>) -> bool {
         let Some(slot) = self.index.get(&parent).copied() else {
             return false;
         };
         if !self.nodes[slot.index()].data.is_group() {
             return false;
         }
-        let old = std::mem::take(&mut self.nodes[slot.index()].children);
+        let old = self.nodes[slot.index()].children.clone();
         let order: Vec<WidgetId> = old
             .iter()
             .map(|&child| self.nodes[child.index()].id)
@@ -345,17 +318,38 @@ impl WidgetTree {
             .into_iter()
             .map(|child| (self.nodes[child.index()].id, child))
             .collect();
+        if desired
+            .iter()
+            .any(|spec| matches!(spec, ChildSpec::Keep(id) if !old_by_id.contains_key(id)))
+        {
+            return false;
+        }
         let mut paint = Vec::new();
-        let mut layout = order != children.iter().map(Widget::id).collect::<Vec<_>>();
-        let mut next = Vec::with_capacity(children.len());
-        for child in children {
-            let id = child.id();
-            if let Some(existing) = old_by_id.remove(&id) {
-                layout |= self.reconcile_node(existing, child, &mut paint);
-                next.push(existing);
-            } else {
-                next.push(self.insert_with_source(child, None, Some(slot)));
-                layout = true;
+        let mut layout = order
+            != desired
+                .iter()
+                .map(|spec| match spec {
+                    ChildSpec::Keep(id) => *id,
+                    ChildSpec::New(widget) => widget.id(),
+                })
+                .collect::<Vec<_>>();
+        let mut next = Vec::with_capacity(desired.len());
+        for spec in desired {
+            match spec {
+                ChildSpec::Keep(id) => {
+                    next.push(old_by_id.remove(&id).expect("checked above"));
+                }
+                ChildSpec::New(widget) => {
+                    let widget = *widget;
+                    let id = widget.id();
+                    if let Some(existing) = old_by_id.remove(&id) {
+                        layout |= self.reconcile_node(existing, widget, &mut paint);
+                        next.push(existing);
+                    } else {
+                        next.push(self.insert_with_source(widget, None, Some(slot)));
+                        layout = true;
+                    }
+                }
             }
         }
         layout |= !old_by_id.is_empty();
@@ -367,8 +361,7 @@ impl WidgetTree {
         }
         self.nodes[slot.index()].children = next;
         if layout {
-            self.clear_interaction();
-            self.invalidate();
+            self.invalidate_layout();
         } else {
             for id in paint {
                 self.mark_dirty(id);
@@ -466,22 +459,6 @@ impl WidgetTree {
         }
         self.nodes[slot.index()].children = next;
         layout
-    }
-
-    pub fn take_children(&mut self, parent: WidgetId) -> Option<Vec<Widget>> {
-        let slot = *self.index.get(&parent)?;
-        if !self.nodes[slot.index()].data.is_group() {
-            return None;
-        }
-        self.clear_interaction();
-        let children = std::mem::take(&mut self.nodes[slot.index()].children);
-        let children = children
-            .into_iter()
-            .map(|child| self.extract(child))
-            .collect();
-        self.stale.insert(slot);
-        self.invalidate();
-        Some(children)
     }
 
     pub fn contains(&self, id: WidgetId) -> bool {

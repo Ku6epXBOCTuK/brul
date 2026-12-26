@@ -45,13 +45,13 @@ pub enum RowKey {
     Index(usize),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RowInfo {
     pub key: RowKey,
     pub item: Value,
-    pub start: usize,
-    pub count: usize,
-    pub reuse: Option<usize>,
+    pub widget: WidgetId,
+    pub component: ComponentHandle,
+    pub fresh: Option<usize>,
 }
 
 pub struct Built {

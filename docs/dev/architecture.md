@@ -338,11 +338,14 @@ reads through `component.read_id`. There is no baked-in AST.
 effect watches the condition and queues the structure. `Ui::settle` replaces the
 subtree after `flush`.
 
-`rebuild` receives rows from the previous pass. `RowKey` identifies an `each`
-row by an explicit key or by position. `RowMatcher` finds a pair by key hash and
-checks the element with equality in that bucket. A matching row is returned
-without a build. `settle` takes its widgets from the old tree. Only changed rows
-are rebuilt.
+`rebuild` receives `RowInfo` from the previous pass. `RowKey` identifies an
+`each` row by an explicit key or by position. `RowMatcher` pairs rows by key
+hash and key equality, never by item equality. A matching row keeps its
+`WidgetId`, its component scope, and its live node. Its new item is written to
+the row scope, so bindings wake by signal without a build. `RowInfo.fresh`
+points to a new `Widget` only for rows that enter the tree. `settle` applies
+`ChildSpec::Keep` and `ChildSpec::New` in place through `set_children_by_id`,
+without extracting live widgets.
 
 `settle` finds a structure by parent hash. The tree is borrowed once per pass,
 not once per binding and handler.

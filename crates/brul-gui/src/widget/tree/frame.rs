@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct HitScratch {
     pub clips: Vec<ClipRect>,
     pub path: Vec<Slot>,
-    pub active: Vec<Slot>,
+    pub active: Vec<WidgetId>,
 }
 
 impl HitScratch {
@@ -685,7 +685,7 @@ pub(super) fn contains(layout_box: &LayoutBox, x: i32, y: i32) -> bool {
         && i64::from(y) < bottom
 }
 
-pub(super) fn common_prefix(left: &[Slot], right: &[Slot]) -> usize {
+pub(super) fn common_prefix(left: &[WidgetId], right: &[WidgetId]) -> usize {
     left.iter()
         .zip(right)
         .take_while(|(left, right)| left == right)

@@ -76,8 +76,13 @@ fn replacing_the_same_children_keeps_the_focus_on_its_widget() {
     let mut tree = laid_out(root);
 
     tree.set_focused(Some(first_id));
-    let children = tree.take_children(root_id).expect("children");
-    assert!(tree.replace_all_children(root_id, children));
+    assert!(tree.set_children_by_id(
+        root_id,
+        vec![
+            brul_gui::ChildSpec::Keep(first_id),
+            brul_gui::ChildSpec::Keep(second_id),
+        ]
+    ));
 
     assert_eq!(tree.focused(), Some(first_id));
     {

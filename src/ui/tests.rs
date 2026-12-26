@@ -183,14 +183,18 @@ fn rebuild_timer_rows(
     let mut rows = Vec::new();
     for (position, item) in items.iter().cloned().enumerate() {
         let key = RowKey::Explicit(item.clone());
-        let start = children.len();
-        if let Some(other) = matcher.take(&key, &item, position) {
+        if let Some(other) = matcher.take(&key, position) {
+            let old = &old_rows[other];
+            old.component
+                .borrow_mut()
+                .set_scope(Scope::each((item.clone(), position as f64)));
+            old.component.borrow().touch();
             rows.push(RowInfo {
                 key,
                 item,
-                start,
-                count: 0,
-                reuse: Some(other),
+                widget: old.widget,
+                component: Rc::clone(&old.component),
+                fresh: None,
             });
             continue;
         }
@@ -209,14 +213,19 @@ fn rebuild_timer_rows(
                 slots: &[],
             },
         )?;
+        let row_component = Rc::clone(build.last_component().expect("row component"));
+        row_component
+            .borrow_mut()
+            .set_scope(Scope::each((item.clone(), position as f64)));
+        let widget = child.widget.id();
         children.push(child.widget);
         handlers.extend(child.handlers);
         rows.push(RowInfo {
             key,
             item,
-            start,
-            count: 1,
-            reuse: None,
+            widget,
+            component: row_component,
+            fresh: Some(children.len() - 1),
         });
     }
     Ok((
@@ -273,15 +282,23 @@ fn structured_view(
     })
 }
 
-fn child_count(ui: &Ui, parent: WidgetId) -> usize {
-    let children = ui
-        .tree
-        .borrow_mut()
-        .take_children(parent)
-        .unwrap_or_default();
-    let count = children.len();
-    ui.tree.borrow_mut().replace_all_children(parent, children);
-    count
+fn child_count(ui: &Ui, _parent: brul_gui::WidgetId) -> usize {
+    let mut tree = ui.tree.borrow_mut();
+    let mut engine = TextEngine::new();
+    tree.layout(
+        &mut engine,
+        Size {
+            width: 100,
+            height: 100,
+        },
+        1.0,
+    )
+    .expect("layout");
+    tree.snapshot()
+        .expect("snapshot")
+        .items
+        .len()
+        .saturating_sub(1)
 }
 
 #[test]

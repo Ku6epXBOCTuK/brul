@@ -1,42 +1,32 @@
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use brul_gui::{Widget, WidgetId, WidgetTree};
+use brul_gui::{ChildSpec, Widget, WidgetId, WidgetTree};
 use brul_script::Value;
 
 use crate::{RowInfo, RowKey};
 
-pub(crate) fn reconcile_each(
+pub fn apply_each(
     tree: &mut WidgetTree,
     parent: WidgetId,
-    old_rows: &[RowInfo],
     new_widget: Widget,
     new_rows: &[RowInfo],
-) -> Vec<Widget> {
-    let Some(old_children) = tree.take_children(parent) else {
-        return new_widget.into_children();
-    };
-    let mut old_widgets = group(old_children, old_rows);
-    let mut new_widgets = group(new_widget.into_children(), new_rows);
-
-    let mut children = Vec::new();
-    for (index, row) in new_rows.iter().enumerate() {
-        match row.reuse.and_then(|other| old_widgets.get_mut(other)) {
-            Some(reused) => children.append(reused),
-            None => children.append(&mut new_widgets[index]),
+) -> bool {
+    let mut children: Vec<Option<Widget>> =
+        new_widget.into_children().into_iter().map(Some).collect();
+    let mut desired = Vec::with_capacity(new_rows.len());
+    for row in new_rows {
+        match row.fresh {
+            Some(at) => {
+                let Some(widget) = children.get_mut(at).and_then(Option::take) else {
+                    return false;
+                };
+                desired.push(ChildSpec::New(Box::new(widget)));
+            }
+            None => desired.push(ChildSpec::Keep(row.widget)),
         }
     }
-    children
-}
-
-fn group(children: Vec<Widget>, rows: &[RowInfo]) -> Vec<Vec<Widget>> {
-    let mut remaining = children;
-    rows.iter()
-        .map(|row| {
-            let take = row.count.min(remaining.len());
-            remaining.drain(..take).collect()
-        })
-        .collect()
+    tree.set_children_by_id(parent, desired)
 }
 
 pub struct RowMatcher<'a> {
@@ -60,17 +50,18 @@ impl<'a> RowMatcher<'a> {
         }
     }
 
-    pub fn take(&mut self, key: &RowKey, item: &Value, index: usize) -> Option<usize> {
+    pub fn take(&mut self, key: &RowKey, index: usize) -> Option<usize> {
         let RowKey::Explicit(key) = key else {
-            let same_place = !self.taken.get(index).copied().unwrap_or(true)
+            if !self.taken.get(index).copied().unwrap_or(true)
                 && self
                     .old
                     .get(index)
-                    .is_some_and(|old| matches!(old.key, RowKey::Index(_)) && old.item == *item);
-            return same_place.then(|| {
+                    .is_some_and(|old| matches!(old.key, RowKey::Index(_)))
+            {
                 self.taken[index] = true;
-                index
-            });
+                return Some(index);
+            }
+            return None;
         };
 
         let at = self
@@ -79,9 +70,7 @@ impl<'a> RowMatcher<'a> {
             .iter()
             .copied()
             .find(|&at| {
-                !self.taken[at]
-                    && matches!(&self.old[at].key, RowKey::Explicit(old) if old == key)
-                    && self.old[at].item == *item
+                !self.taken[at] && matches!(&self.old[at].key, RowKey::Explicit(old) if old == key)
             })?;
         self.taken[at] = true;
         Some(at)
@@ -98,239 +87,347 @@ fn fingerprint(key: &Value) -> u64 {
 mod tests {
     use super::*;
 
-    use brul_gui::Direction;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use brul_gui::{CaretArea, Direction, Dirty, Size, TextEngine, WidgetStyle};
 
     use crate::Value;
 
-    fn row(key: Option<Value>, item: &str, count: usize) -> RowInfo {
+    fn child_ids(tree: &mut WidgetTree) -> Vec<WidgetId> {
+        tree.snapshot()
+            .expect("snapshot")
+            .items
+            .iter()
+            .map(|item| item.id)
+            .skip(1)
+            .collect()
+    }
+
+    fn row(key: Option<Value>, item: &str, widget: WidgetId) -> RowInfo {
         RowInfo {
             key: key.map_or(RowKey::Index(0), RowKey::Explicit),
             item: Value::String(item.into()),
-            start: 0,
-            count,
-            reuse: None,
+            widget,
+            component: Rc::new(RefCell::new(crate::Component::new(
+                crate::Reactive::new().handle(),
+            ))),
+            fresh: None,
         }
     }
 
-    fn matched(old: &[RowInfo], new: Vec<RowInfo>) -> Vec<RowInfo> {
+    fn matched(old: &[RowInfo], keys: Vec<Option<Value>>, items: &[&str]) -> Vec<RowInfo> {
         let mut matcher = RowMatcher::new(old);
-        new.into_iter()
+        keys.into_iter()
             .enumerate()
-            .map(|(index, row)| RowInfo {
-                reuse: matcher.take(&row.key, &row.item, index),
-                ..row
+            .map(|(index, key)| {
+                let key = key.map_or(RowKey::Index(index), RowKey::Explicit);
+                let reuse = matcher.take(&key, index);
+                let mut info = row(
+                    match key {
+                        RowKey::Explicit(value) => Some(value),
+                        RowKey::Index(_) => None,
+                    },
+                    items[index],
+                    WidgetId::new(100 + index as u32),
+                );
+                if let Some(at) = reuse {
+                    info.widget = old[at].widget;
+                    info.component = old[at].component.clone();
+                } else {
+                    info.fresh = Some(index);
+                }
+                info
             })
             .collect()
     }
 
     #[test]
-    fn each_without_old_children_builds_the_new_ones() {
-        let mut tree = WidgetTree::new(Widget::view(Direction::Column, Vec::new()));
-        let absent = Widget::text("absent").id();
-        let fresh = Widget::view(Direction::Column, vec![Widget::text("a")]);
-        let new_id = fresh.id();
-        let old_rows = [row(None, "a", 1)];
-        let new_rows = matched(&old_rows, vec![row(None, "a", 1)]);
-        let children = reconcile_each(&mut tree, absent, &old_rows, fresh, &new_rows);
-        assert_eq!(children.len(), 1);
-        assert_ne!(children[0].id(), new_id);
-    }
-
-    #[test]
-    fn an_empty_branch_row_replaces_the_items() {
-        let first = Widget::text("a");
-        let first_id = first.id();
-        let root = Widget::view(Direction::Column, vec![first]);
-        let parent = root.id();
+    fn apply_each_keeps_live_nodes_for_reused_rows() {
+        let first_id = WidgetId::new(1);
+        let first = Widget::text("a").with_id(first_id).focusable(true);
+        let parent_id = WidgetId::new(100);
+        let root = Widget::view(Direction::Column, vec![first]).with_id(parent_id);
         let mut tree = WidgetTree::new(root);
-        let old_rows = [row(None, "a", 1)];
-        let new_rows = matched(
-            &old_rows,
-            vec![RowInfo {
-                key: RowKey::Index(0),
-                item: Value::Array(std::sync::Arc::new(Vec::new())),
-                start: 0,
-                count: 1,
-                reuse: None,
-            }],
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 100,
+                height: 100,
+            },
+            1.0,
+        )
+        .expect("layout");
+        tree.set_focused(Some(first_id));
+        tree.set_hovered(first_id, true);
+        tree.set_ime_caret_area(
+            first_id,
+            Some(CaretArea {
+                x: 0,
+                y: 0,
+                width: 4,
+                height: 10,
+            }),
         );
-        let children = reconcile_each(
+        let before = tree.ime_caret_area(first_id);
+        let _ = tree.take_dirty();
+
+        let old = [row(None, "a", first_id)];
+        let new = matched(&old, vec![None], &["b"]);
+        assert_eq!(new[0].widget, first_id);
+        assert_eq!(new[0].fresh, None);
+        assert!(apply_each(
             &mut tree,
-            parent,
-            &old_rows,
-            Widget::view(Direction::Column, vec![Widget::text("empty")]),
-            &new_rows,
-        );
-        assert_eq!(children.len(), 1);
-        assert_ne!(children[0].id(), first_id);
+            parent_id,
+            Widget::view(Direction::Column, Vec::new()),
+            &new
+        ));
+
+        assert!(tree.take_dirty().is_empty());
+        assert_eq!(tree.focused(), Some(first_id));
+        assert!(tree.hovered(first_id));
+        assert_eq!(tree.ime_caret_area(first_id), before);
     }
 
     #[test]
-    fn an_unkeyed_row_reuses_the_widget_in_the_same_place() {
-        let first = Widget::text("a");
-        let first_id = first.id();
-        let root = Widget::view(Direction::Column, vec![first]);
-        let parent = root.id();
-        let mut tree = WidgetTree::new(root);
-        let old_rows = [row(None, "a", 1)];
-        let new_rows = matched(&old_rows, vec![row(None, "a", 1)]);
-        let children = reconcile_each(
-            &mut tree,
-            parent,
-            &old_rows,
-            Widget::view(Direction::Column, vec![Widget::text("a")]),
-            &new_rows,
-        );
-        assert_eq!(children[0].id(), first_id);
-    }
-
-    #[test]
-    fn an_unkeyed_row_with_a_different_item_is_rebuilt() {
-        let first = Widget::text("a");
-        let first_id = first.id();
-        let root = Widget::view(Direction::Column, vec![first]);
-        let parent = root.id();
-        let mut tree = WidgetTree::new(root);
-        let old_rows = [row(None, "a", 1)];
-        let new_rows = matched(&old_rows, vec![row(None, "b", 1)]);
-        let children = reconcile_each(
-            &mut tree,
-            parent,
-            &old_rows,
-            Widget::view(Direction::Column, vec![Widget::text("b")]),
-            &new_rows,
-        );
-        assert_ne!(children[0].id(), first_id);
-    }
-
-    #[test]
-    fn a_keyed_row_is_rebuilt_when_its_item_changes() {
-        let first = Widget::text("a");
-        let first_id = first.id();
-        let root = Widget::view(Direction::Column, vec![first]);
-        let parent = root.id();
-        let mut tree = WidgetTree::new(root);
-        let key = Some(Value::Number(1.0));
-        let old_rows = [row(key.clone(), "a", 1)];
-        let new_rows = matched(&old_rows, vec![row(key, "b", 1)]);
-        let children = reconcile_each(
-            &mut tree,
-            parent,
-            &old_rows,
-            Widget::view(Direction::Column, vec![Widget::text("b")]),
-            &new_rows,
-        );
-        assert_ne!(children[0].id(), first_id);
-    }
-
-    #[test]
-    fn a_keyed_row_takes_its_widget_only_once() {
-        let first = Widget::text("a");
-        let first_id = first.id();
-        let root = Widget::view(Direction::Column, vec![first]);
-        let parent = root.id();
-        let mut tree = WidgetTree::new(root);
-        let key = Some(Value::Number(1.0));
-        let fresh = Widget::view(
+    fn apply_each_reorders_keyed_rows_without_rebuilding_them() {
+        let first_id = WidgetId::new(1);
+        let second_id = WidgetId::new(2);
+        let root = Widget::view(
             Direction::Column,
-            vec![Widget::text("a"), Widget::text("a")],
-        );
-        let old_rows = [row(key.clone(), "a", 1)];
-        let new_rows = matched(&old_rows, vec![row(key.clone(), "a", 1), row(key, "a", 1)]);
-        let children = reconcile_each(&mut tree, parent, &old_rows, fresh, &new_rows);
-        assert_eq!(children[0].id(), first_id);
-        assert_ne!(children[1].id(), first_id);
-    }
-
-    #[test]
-    fn a_keyed_row_does_not_take_an_unkeyed_widget() {
-        let first = Widget::text("a");
-        let first_id = first.id();
-        let root = Widget::view(Direction::Column, vec![first]);
+            vec![
+                Widget::text("a").with_id(first_id),
+                Widget::text("b").with_id(second_id),
+            ],
+        )
+        .with_id(WidgetId::new(100));
         let parent = root.id();
         let mut tree = WidgetTree::new(root);
-        let old_rows = [row(None, "a", 1)];
-        let new_rows = matched(&old_rows, vec![row(Some(Value::Number(1.0)), "a", 1)]);
-        let children = reconcile_each(
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 100,
+                height: 100,
+            },
+            1.0,
+        )
+        .expect("layout");
+        let _ = tree.take_dirty();
+
+        let old = [
+            row(Some(Value::Number(1.0)), "a", first_id),
+            row(Some(Value::Number(2.0)), "b", second_id),
+        ];
+        let new = matched(
+            &old,
+            vec![Some(Value::Number(2.0)), Some(Value::Number(1.0))],
+            &["b", "a"],
+        );
+        assert!(apply_each(
             &mut tree,
             parent,
-            &old_rows,
-            Widget::view(Direction::Column, vec![Widget::text("a")]),
-            &new_rows,
-        );
-        assert_ne!(children[0].id(), first_id);
+            Widget::view(Direction::Column, Vec::new()),
+            &new
+        ));
+        assert_eq!(tree.take_dirty(), Dirty::all());
+        assert_eq!(child_ids(&mut tree), vec![second_id, first_id]);
     }
 
     #[test]
-    fn each_reuses_rows_with_the_same_key() {
-        let first = Widget::text("a");
-        let second = Widget::text("b");
-        let (first_id, second_id) = (first.id(), second.id());
-        let root = Widget::view(Direction::Column, vec![first, second]);
+    fn apply_each_inserts_fresh_rows_and_removes_absent_ones() {
+        let first_id = WidgetId::new(1);
+        let fresh_id = WidgetId::new(3);
+        let root = Widget::view(Direction::Column, vec![Widget::text("a").with_id(first_id)])
+            .with_id(WidgetId::new(100));
         let parent = root.id();
         let mut tree = WidgetTree::new(root);
-        let row = |key: f64, item: &str, start: usize| RowInfo {
-            key: RowKey::Explicit(Value::Number(key)),
-            item: Value::String(item.into()),
-            start,
-            count: 1,
-            reuse: None,
-        };
-        let old_rows = [row(1.0, "a", 0), row(2.0, "b", 1)];
-        let new_rows = matched(&old_rows, vec![row(2.0, "b", 0), row(1.0, "a", 1)]);
-        let fresh = Widget::view(
-            Direction::Column,
-            vec![Widget::text("b"), Widget::text("a")],
-        );
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 100,
+                height: 100,
+            },
+            1.0,
+        )
+        .expect("layout");
+        let _ = tree.take_dirty();
 
-        let children = reconcile_each(&mut tree, parent, &old_rows, fresh, &new_rows);
-        let ids: Vec<WidgetId> = children.iter().map(Widget::id).collect();
-        assert_eq!(ids, vec![second_id, first_id]);
+        let old = [row(None, "a", first_id)];
+        let mut new = matched(&old, vec![None, None], &["a", "b"]);
+        new[1].widget = fresh_id;
+        new[1].fresh = Some(0);
+        assert!(apply_each(
+            &mut tree,
+            parent,
+            Widget::view(Direction::Column, vec![Widget::text("b").with_id(fresh_id)]),
+            &new
+        ));
+        assert_eq!(tree.take_dirty(), Dirty::all());
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 100,
+                height: 100,
+            },
+            1.0,
+        )
+        .expect("layout");
+        assert_eq!(child_ids(&mut tree), vec![first_id, fresh_id]);
+
+        let removed = matched(&old, Vec::new(), &[]);
+        assert!(apply_each(
+            &mut tree,
+            parent,
+            Widget::view(Direction::Column, Vec::new()),
+            &removed
+        ));
+        assert_eq!(tree.take_dirty(), Dirty::all());
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 100,
+                height: 100,
+            },
+            1.0,
+        )
+        .expect("layout");
+        assert!(child_ids(&mut tree).is_empty());
+        assert!(!tree.contains(first_id));
+        assert!(!tree.contains(fresh_id));
     }
 
     #[test]
-    fn a_matcher_gives_a_keyed_row_the_same_place_after_a_move() {
-        let old = [row(Some(Value::Number(1.0)), "a", 0)];
+    fn a_matcher_reuses_keyed_rows_when_their_items_change() {
+        let old = [row(Some(Value::Number(1.0)), "a", WidgetId::new(1))];
         let mut matcher = RowMatcher::new(&old);
         let key = RowKey::Explicit(Value::Number(1.0));
-        assert_eq!(matcher.take(&key, &Value::String("a".into()), 3), Some(0));
+        assert_eq!(matcher.take(&key, 0), Some(0));
+    }
+
+    #[test]
+    fn a_matcher_reuses_unkeyed_rows_when_their_items_change() {
+        let old = [row(None, "a", WidgetId::new(1))];
+        let mut matcher = RowMatcher::new(&old);
+        assert_eq!(matcher.take(&RowKey::Index(0), 0), Some(0));
+        assert_eq!(matcher.take(&RowKey::Index(0), 0), None);
     }
 
     #[test]
     fn a_matcher_ignores_the_position_of_a_keyed_row() {
         let old = [
-            row(Some(Value::Number(1.0)), "a", 0),
-            row(Some(Value::Number(2.0)), "b", 1),
+            row(Some(Value::Number(1.0)), "a", WidgetId::new(1)),
+            row(Some(Value::Number(2.0)), "b", WidgetId::new(2)),
         ];
         let mut matcher = RowMatcher::new(&old);
         let key = RowKey::Explicit(Value::Number(2.0));
-        assert_eq!(matcher.take(&key, &Value::String("b".into()), 0), Some(1));
-        assert_eq!(matcher.take(&key, &Value::String("b".into()), 1), None);
+        assert_eq!(matcher.take(&key, 0), Some(1));
+        assert_eq!(matcher.take(&key, 1), None);
     }
 
     #[test]
-    fn a_matcher_needs_both_the_key_and_the_item_to_match() {
-        let old = [row(Some(Value::Number(1.0)), "a", 0)];
+    fn a_matcher_takes_a_keyed_row_only_once() {
+        let old = [row(Some(Value::Number(1.0)), "a", WidgetId::new(1))];
         let mut matcher = RowMatcher::new(&old);
         let key = RowKey::Explicit(Value::Number(1.0));
-        assert_eq!(matcher.take(&key, &Value::String("b".into()), 0), None);
+        assert_eq!(matcher.take(&key, 0), Some(0));
+        assert_eq!(matcher.take(&key, 1), None);
     }
 
     #[test]
-    fn a_matcher_keeps_unkeyed_rows_in_place() {
-        let old = [row(None, "a", 0), row(None, "b", 1)];
+    fn a_keyed_row_does_not_take_an_unkeyed_widget() {
+        let old = [row(None, "a", WidgetId::new(1))];
         let mut matcher = RowMatcher::new(&old);
-        assert_eq!(
-            matcher.take(&RowKey::Index(1), &Value::String("b".into()), 1),
-            Some(1)
-        );
-        assert_eq!(
-            matcher.take(&RowKey::Index(0), &Value::String("a".into()), 0),
-            Some(0)
-        );
-        assert_eq!(
-            matcher.take(&RowKey::Index(0), &Value::String("a".into()), 0),
-            None
-        );
+        assert_eq!(matcher.take(&RowKey::Explicit(Value::Number(1.0)), 0), None);
+    }
+
+    #[test]
+    fn an_unkeyed_row_does_not_take_a_keyed_widget() {
+        let old = [row(Some(Value::Number(1.0)), "a", WidgetId::new(1))];
+        let mut matcher = RowMatcher::new(&old);
+        assert_eq!(matcher.take(&RowKey::Index(0), 0), None);
+    }
+
+    #[test]
+    fn apply_each_rejects_a_missing_live_row() {
+        let root = Widget::view(Direction::Column, Vec::new()).with_id(WidgetId::new(100));
+        let parent = root.id();
+        let mut tree = WidgetTree::new(root);
+        let rows = [row(None, "a", WidgetId::new(99))];
+        assert!(!apply_each(
+            &mut tree,
+            parent,
+            Widget::view(Direction::Column, Vec::new()),
+            &rows
+        ));
+    }
+
+    #[test]
+    fn a_kept_row_preserves_its_transition() {
+        let id = WidgetId::new(7);
+        let parent = WidgetId::new(100);
+        let styled = || {
+            Widget::column(Vec::new())
+                .with_id(id)
+                .with_layout(brul_gui::LayoutStyle {
+                    width: brul_gui::Dimension::Px(50),
+                    height: brul_gui::Dimension::Px(50),
+                    ..brul_gui::LayoutStyle::default()
+                })
+                .with_styles(
+                    brul_gui::StyleSet::new(WidgetStyle::default())
+                        .with(
+                            brul_gui::StyleState::Hovered,
+                            brul_gui::WidgetStylePatch {
+                                background: Some(brul_gui::Paint::Color(brul_gui::Color::WHITE)),
+                                ..brul_gui::WidgetStylePatch::default()
+                            },
+                        )
+                        .with_transitions(brul_gui::Transitions {
+                            background: Some(Duration::from_millis(300)),
+                            ..brul_gui::Transitions::default()
+                        }),
+                )
+        };
+        let root = Widget::column(vec![styled()]).with_id(parent);
+        let mut tree = WidgetTree::new(root);
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 50,
+                height: 50,
+            },
+            1.0,
+        )
+        .expect("layout");
+        tree.set_hovered(id, true);
+        assert!(tree.animating());
+        let _ = tree.take_dirty();
+
+        let old = [row(None, "a", id)];
+        let new = matched(&old, vec![None], &["a"]);
+        assert!(apply_each(
+            &mut tree,
+            parent,
+            Widget::view(Direction::Column, Vec::new()),
+            &new
+        ));
+        assert!(tree.animating());
+        assert!(tree.take_dirty().is_empty());
+    }
+
+    #[test]
+    fn widget_id_derive_is_stable_and_disjoint_from_auto_ids() {
+        let auto = Widget::text("x").id();
+        let derived = WidgetId::derive(auto, 42, 3);
+        assert_eq!(derived, WidgetId::derive(auto, 42, 3));
+        assert_ne!(derived, WidgetId::derive(auto, 42, 4));
+        assert_ne!(derived, WidgetId::derive(auto, 43, 3));
+        assert!(derived.get() >= 0x8000_0000);
+        assert!(auto.get() < 0x8000_0000);
     }
 }

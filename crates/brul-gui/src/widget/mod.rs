@@ -9,6 +9,8 @@ use crate::text::TextStyle;
 
 static NEXT_WIDGET_ID: AtomicU32 = AtomicU32::new(1);
 
+const DERIVED_WIDGET_ID_BASE: u32 = 0x8000_0000;
+
 mod event;
 mod snapshot;
 mod state;
@@ -33,7 +35,7 @@ pub use snapshot::{BorderSegment, ClipRange, Scene, SceneItem, SnapshotContent};
 pub use state::StateId;
 pub use style::{Class, Layers, StyleSet, StyleState, Transitions, WidgetStyle, WidgetStylePatch};
 pub use text::TextStyleSet;
-pub use tree::WidgetTree;
+pub use tree::{ChildSpec, WidgetTree};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct WidgetId(u32);
@@ -45,6 +47,15 @@ impl WidgetId {
 
     pub const fn get(self) -> u32 {
         self.0
+    }
+
+    pub fn derive(parent: WidgetId, key: u64, path: u64) -> Self {
+        let mut hash = 0x9E37_79B9_7F4A_7C15u64;
+        for value in [u64::from(parent.get()), key, path] {
+            hash = (hash ^ value).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            hash ^= hash >> 31;
+        }
+        Self(DERIVED_WIDGET_ID_BASE | (hash as u32 & 0x7FFF_FFFF))
     }
 }
 
@@ -303,8 +314,17 @@ impl Widget {
     }
 
     fn new(data: Content) -> Self {
+        let id = NEXT_WIDGET_ID
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                Some(if current >= DERIVED_WIDGET_ID_BASE - 1 {
+                    1
+                } else {
+                    current + 1
+                })
+            })
+            .unwrap_or(1);
         Self {
-            id: WidgetId(NEXT_WIDGET_ID.fetch_add(1, Ordering::Relaxed)),
+            id: WidgetId(id),
             data,
             children: Vec::new(),
             layout: LayoutStyle::default(),

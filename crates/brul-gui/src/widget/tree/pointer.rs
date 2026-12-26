@@ -38,7 +38,8 @@ impl WidgetTree {
         self.hovered
             .iter()
             .rev()
-            .find_map(|slot| {
+            .find_map(|id| {
+                let slot = self.index.get(id)?;
                 let cursor = self.nodes[slot.index()].style().cursor;
                 (cursor != Cursor::Default).then_some(cursor)
             })
@@ -54,8 +55,7 @@ impl WidgetTree {
 
         if !self.pressed.is_empty() {
             let modifiers = self.modifiers;
-            for &slot in self.pressed.iter().rev() {
-                let id = self.nodes[slot.index()].id;
+            for &id in self.pressed.iter().rev() {
                 events.push(DispatchEvent::raw(
                     id,
                     RawEvent::pointer_move(x, y, modifiers),
@@ -87,12 +87,10 @@ impl WidgetTree {
 
         let mut events = Vec::new();
         if common != old.len() || common != new.len() {
-            for &slot in old[common..].iter().rev() {
-                let id = self.nodes[slot.index()].id;
+            for &id in old[common..].iter().rev() {
                 events.push(DispatchEvent::raw(id, RawEvent::pointer_leave()));
             }
-            for &slot in &new[common..] {
-                let id = self.nodes[slot.index()].id;
+            for &id in &new[common..] {
                 events.push(DispatchEvent::raw(id, RawEvent::pointer_enter()));
             }
         }
@@ -111,9 +109,11 @@ impl WidgetTree {
         let mut events = Vec::new();
         let mut dragging = false;
         let mut blocked = false;
-        for &slot in path.iter().rev() {
+        for &id in path.iter().rev() {
+            let Some(&slot) = self.index.get(&id) else {
+                continue;
+            };
             let node = &self.nodes[slot.index()];
-            let id = node.id;
             let region = node.drag_region;
             events.push(DispatchEvent::raw(id, RawEvent::press(x, y, modifiers)));
             if dragging || blocked {
@@ -140,8 +140,7 @@ impl WidgetTree {
 
         let mut events = Vec::new();
         let modifiers = self.modifiers;
-        for &slot in pressed.iter().rev() {
-            let id = self.nodes[slot.index()].id;
+        for &id in pressed.iter().rev() {
             events.push(DispatchEvent::raw(id, RawEvent::release(x, y, modifiers)));
         }
         self.hit_scratch.active = path;
@@ -155,12 +154,10 @@ impl WidgetTree {
         let pressed = std::mem::take(&mut self.pressed);
         let mut events = Vec::with_capacity(hovered.len() + pressed.len());
 
-        for &slot in hovered.iter().rev() {
-            let id = self.nodes[slot.index()].id;
+        for &id in hovered.iter().rev() {
             events.push(DispatchEvent::raw(id, RawEvent::pointer_leave()));
         }
-        for &slot in pressed.iter().rev() {
-            let id = self.nodes[slot.index()].id;
+        for &id in pressed.iter().rev() {
             events.push(DispatchEvent::raw(id, RawEvent::pointer_cancel()));
         }
         events
@@ -173,25 +170,17 @@ impl WidgetTree {
     pub(super) fn clear_interaction(&mut self) {
         let hovered = std::mem::take(&mut self.hovered);
         let pressed = std::mem::take(&mut self.pressed);
-        for slot in hovered {
-            if let Some(node) = self.nodes.get(slot.index()) {
-                self.set_state(node.id, StateChange::Immediate, |state| {
-                    state.hovered = false
-                });
-            }
+        for id in hovered {
+            self.set_state(id, StateChange::Immediate, |state| state.hovered = false);
         }
-        for slot in pressed {
-            if let Some(node) = self.nodes.get(slot.index()) {
-                self.set_state(node.id, StateChange::Immediate, |state| {
-                    state.pressed = false
-                });
-            }
+        for id in pressed {
+            self.set_state(id, StateChange::Immediate, |state| state.pressed = false);
         }
     }
 
     fn collect_active_path(&mut self) {
         let HitScratch { path, active, .. } = &mut self.hit_scratch;
-        active_path(&self.nodes, path, active);
+        active_path(&self.nodes, &self.index, path, active);
     }
 
     pub(super) fn hit_path(&mut self, x: i32, y: i32) -> Result<(), WidgetError> {
@@ -205,7 +194,12 @@ impl WidgetTree {
     }
 }
 
-fn active_path(nodes: &[Node], path: &[Slot], out: &mut Vec<Slot>) {
+fn active_path(
+    nodes: &[Node],
+    index: &HashMap<WidgetId, Slot>,
+    path: &[Slot],
+    out: &mut Vec<WidgetId>,
+) {
     out.clear();
     for &slot in path {
         let Some(node) = nodes.get(slot.index()) else {
@@ -214,6 +208,9 @@ fn active_path(nodes: &[Node], path: &[Slot], out: &mut Vec<Slot>) {
         if node.state.disabled || !node.state.visible {
             break;
         }
-        out.push(slot);
+        if index.get(&node.id) != Some(&slot) {
+            break;
+        }
+        out.push(node.id);
     }
 }

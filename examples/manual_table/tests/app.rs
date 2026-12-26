@@ -12,8 +12,8 @@ use brul_display_test::{Action, apply_action};
 use brul_window::NoopPlatformBackendFactory;
 use manual_table::capture::Scene;
 use manual_table::layout::{
-    BODY_HEIGHT, BODY_Y, COLOR_BORDER, COLOR_FOCUS, COLOR_HOVER, COLOR_ROW_A, COLOR_ROW_B,
-    COLUMN_X, HEADER_HEIGHT, HEADER_Y, HEIGHT, ROW_HEIGHT, SLOTS, WIDTH, cell_id,
+    BODY_HEIGHT, BODY_Y, COLOR_FOCUS, COLOR_HOVER, COLOR_ROW_A, COLOR_ROW_B, HEIGHT, ROW_HEIGHT,
+    SLOTS, WIDTH, cell_id,
 };
 use manual_table::model::{Column, TableModel};
 
