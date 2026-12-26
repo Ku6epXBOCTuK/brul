@@ -45,6 +45,7 @@ pub struct Scene {
     pub(crate) clips: Vec<ClipRect>,
     pub(crate) clip_nodes: Vec<ClipNode>,
     pub(crate) clip_node_index: HashMap<(WidgetId, bool), usize>,
+    pub(crate) regular_count: usize,
     pub(crate) line_slices: HashMap<WidgetId, LineSliceMeta>,
 }
 

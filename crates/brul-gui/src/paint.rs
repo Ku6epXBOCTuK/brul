@@ -6,12 +6,24 @@ use crate::rect::{ClipRect, Rect};
 use crate::widget::Dirty;
 use crate::{Color, Scene, SceneItem, Shadow, TextEngine};
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Frame {
     width: u32,
     height: u32,
     background: Color,
     pixels: Vec<u8>,
+    commands: Vec<DrawCommand>,
+}
+
+impl std::fmt::Debug for Frame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Frame")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("background", &self.background)
+            .field("pixels", &self.pixels.len())
+            .finish()
+    }
 }
 
 impl Frame {
@@ -25,6 +37,7 @@ impl Frame {
             height,
             background,
             pixels: Vec::new(),
+            commands: Vec::new(),
         };
         frame.allocate();
         frame
@@ -94,7 +107,7 @@ impl Frame {
             return;
         }
 
-        let full = dirty.is_full() || dirty.ids().iter().any(|id| snapshot.item(*id).is_none());
+        let full = dirty.is_full() || dirty.into_iter().any(|id| snapshot.item(id).is_none());
         let clip = if full {
             Some(Clip::frame(self.width, self.height))
         } else {
@@ -113,9 +126,9 @@ impl Frame {
             self.clear_region(clip);
         }
 
-        let mut commands = Vec::new();
-        draw_commands(snapshot, dirty, engine, scale, &mut commands);
+        draw_commands(snapshot, dirty, engine, scale, &mut self.commands);
         let atlas = engine.atlas();
+        let commands = std::mem::take(&mut self.commands);
         for command in &commands {
             let clips = snapshot.clip_rects(command.clip());
             match command {
@@ -132,6 +145,7 @@ impl Frame {
                 _ => {}
             }
         }
+        self.commands = commands;
     }
 
     fn paint_shape(
@@ -438,7 +452,7 @@ fn paint_clip(node: &SceneItem, clip: Clip) -> Option<Clip> {
 
 fn dirty_region(snapshot: &Scene, dirty: &Dirty) -> Option<Clip> {
     let mut region: Option<Clip> = None;
-    for id in dirty.ids() {
+    for id in dirty {
         let Some(node) = snapshot.item(id) else {
             continue;
         };

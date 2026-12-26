@@ -60,6 +60,7 @@ pub(super) struct HotNode {
 pub(super) struct ColdNode {
     pub(super) data: Content,
     pub(super) layout: LayoutStyle,
+    pub(super) resolved_layout: LayoutStyle,
     pub(super) styles: StyleSet,
     pub(super) class_table: Option<fn() -> &'static [Class]>,
     pub(super) class_theme_count: usize,
@@ -484,13 +485,16 @@ impl Arena {
         styles
     }
 
-    pub(super) fn layout_style(&self, slot: Slot) -> LayoutStyle {
-        let cold = self.cold(slot);
-        let mut layout = cold.layout.clone();
-        if let Some(class) = &cold.class {
-            layout.apply(&class.layout);
+    pub(super) fn layout_style(&self, slot: Slot) -> &LayoutStyle {
+        &self.cold(slot).resolved_layout
+    }
+
+    pub(super) fn resolve_layout(layout: &LayoutStyle, class: Option<&Class>) -> LayoutStyle {
+        let mut resolved = layout.clone();
+        if let Some(class) = class {
+            resolved.apply(&class.layout);
         }
-        layout
+        resolved
     }
 
     pub(super) fn layout_children(&self, slot: Slot) -> &[Slot] {
@@ -603,8 +607,16 @@ impl HitScratch {
 }
 
 #[derive(Default)]
+pub(super) struct LineScratch {
+    pub(super) roots: Vec<Slot>,
+    pub(super) cells: Vec<Slot>,
+    pub(super) grid: super::grid_lines::Scratch,
+}
+
+#[derive(Default)]
 pub(super) struct Scratch {
     pub(super) hit: HitScratch,
+    pub(super) lines: LineScratch,
     pub(super) keys: Vec<u32>,
     pub(super) dirty_stack: Vec<WidgetId>,
     pub(super) dirty_set: HashSet<WidgetId>,

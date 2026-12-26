@@ -1,6 +1,16 @@
+use super::arena::Slot;
 use crate::layout::{self, LayoutBox, LayoutStyle};
 use crate::widget::snapshot::BorderSegment;
 use crate::{Color, Rect};
+
+#[derive(Default)]
+pub(super) struct Scratch {
+    pub(super) ys: Vec<i32>,
+    pub(super) xs: Vec<i32>,
+    pub(super) horizontal: Vec<(i32, i32)>,
+    pub(super) vertical_runs: Vec<(i32, i32)>,
+    pub(super) resolved: Vec<BorderSegment>,
+}
 
 pub(super) fn effective_color(color: Color, opacity: f32) -> Color {
     let alpha = (f32::from(color.a) * opacity.clamp(0.0, 1.0)).round() as u8;
@@ -12,11 +22,21 @@ pub(super) fn effective_color(color: Color, opacity: f32) -> Color {
 
 pub(super) fn resolve(
     container: &LayoutBox,
+    boxes: &[LayoutBox],
+    cells: &[Slot],
     layout_style: &LayoutStyle,
-    cells: &[&LayoutBox],
     width: u32,
     color: Color,
-) -> Vec<BorderSegment> {
+    scratch: &mut Scratch,
+) {
+    let Scratch {
+        ys,
+        xs,
+        horizontal,
+        vertical_runs,
+        resolved: out,
+    } = scratch;
+    out.clear();
     let inner_left =
         container.x + layout_style.border_width.left as i32 + layout_style.padding.left as i32;
     let inner_top =
@@ -32,28 +52,31 @@ pub(super) fn resolve(
     let right = inner_left + inner_width;
     let bottom = inner_top + inner_height;
     if inner_width <= 0 || inner_height <= 0 || band <= 0 || color.a == 0 {
-        return Vec::new();
+        return;
     }
 
-    let mut ys: Vec<i32> = cells
-        .iter()
-        .map(|cell| cell.y + cell.height as i32)
-        .filter(|&y| y > inner_top && y < bottom)
-        .collect();
+    ys.clear();
+    xs.clear();
+    horizontal.clear();
+    vertical_runs.clear();
+    for &cell in cells {
+        let cell = &boxes[cell.index()];
+        let y = cell.y + cell.height as i32;
+        if y > inner_top && y < bottom {
+            ys.push(y);
+        }
+        let x = cell.x + cell.width as i32;
+        if x > inner_left && x < right {
+            xs.push(x);
+        }
+    }
     ys.sort_unstable();
     ys.dedup();
-
-    let mut xs: Vec<i32> = cells
-        .iter()
-        .map(|cell| cell.x + cell.width as i32)
-        .filter(|&x| x > inner_left && x < right)
-        .collect();
     xs.sort_unstable();
     xs.dedup();
 
-    let mut horizontal = Vec::new();
     let mut cursor = inner_top;
-    for boundary in ys {
+    for &boundary in &*ys {
         let start = (boundary - half).max(cursor).max(inner_top);
         let end = (start + band).min(bottom);
         if end > start {
@@ -62,9 +85,8 @@ pub(super) fn resolve(
         }
     }
 
-    let mut vertical_runs = Vec::new();
     cursor = inner_top;
-    for &(start, end) in &horizontal {
+    for &(start, end) in &*horizontal {
         if start > cursor {
             vertical_runs.push((cursor, start));
         }
@@ -74,29 +96,28 @@ pub(super) fn resolve(
         vertical_runs.push((cursor, bottom));
     }
 
-    let mut segments = Vec::with_capacity(horizontal.len() + xs.len() * vertical_runs.len());
-    for (start, end) in horizontal {
-        segments.push(BorderSegment {
+    out.reserve(horizontal.len() + xs.len() * vertical_runs.len());
+    for &(start, end) in &*horizontal {
+        out.push(BorderSegment {
             rect: Rect::new(inner_left, start, inner_width as u32, (end - start) as u32),
             color,
         });
     }
     cursor = inner_left;
-    for boundary in xs {
+    for &boundary in &*xs {
         let start = (boundary - half).max(cursor).max(inner_left);
         let end = (start + band).min(right);
         if end <= start {
             continue;
         }
         cursor = end;
-        for &(top, bottom) in &vertical_runs {
-            segments.push(BorderSegment {
+        for &(top, bottom) in &*vertical_runs {
+            out.push(BorderSegment {
                 rect: Rect::new(start, top, (end - start) as u32, (bottom - top) as u32),
                 color,
             });
         }
     }
-    segments
 }
 
 #[cfg(test)]
@@ -117,6 +138,25 @@ mod tests {
 
     fn cell(x: i32, y: i32, width: u32, height: u32) -> LayoutBox {
         container(x, y, width, height)
+    }
+
+    fn scenario(root: LayoutBox, cells: &[LayoutBox]) -> (Vec<LayoutBox>, Vec<Slot>) {
+        let mut boxes = vec![root];
+        boxes.extend_from_slice(cells);
+        let cells = (1..boxes.len()).map(|at| Slot::new(at as u32)).collect();
+        (boxes, cells)
+    }
+
+    fn resolve_for(
+        boxes: &[LayoutBox],
+        cells: &[Slot],
+        style: &LayoutStyle,
+        width: u32,
+        color: Color,
+    ) -> Vec<BorderSegment> {
+        let mut scratch = Scratch::default();
+        resolve(&boxes[0], boxes, cells, style, width, color, &mut scratch);
+        scratch.resolved
     }
 
     fn assert_disjoint(segments: &[BorderSegment]) {
@@ -144,14 +184,8 @@ mod tests {
             cell(10, 20, 30, 10),
             cell(40, 20, 30, 10),
         ];
-        let cells: Vec<_> = cells.iter().collect();
-        let segments = resolve(
-            &container(10, 10, 60, 20),
-            &LayoutStyle::default(),
-            &cells,
-            1,
-            LINE,
-        );
+        let (boxes, cells) = scenario(container(10, 10, 60, 20), &cells);
+        let segments = resolve_for(&boxes, &cells, &LayoutStyle::default(), 1, LINE);
         assert_disjoint(&segments);
         assert_eq!(segments.len(), 3);
         assert!(segments.iter().all(|s| s.color == LINE));
@@ -166,10 +200,10 @@ mod tests {
             border_width: crate::BorderWidths::all(2),
             ..LayoutStyle::default()
         };
-        let container = container(10, 10, 20, 24);
+        let root = container(10, 10, 20, 24);
         let cells = [cell(12, 12, 4, 20), cell(16, 12, 12, 20)];
-        let cells: Vec<_> = cells.iter().collect();
-        let segments = resolve(&container, &style, &cells, 3, LINE);
+        let (boxes, cells) = scenario(root, &cells);
+        let segments = resolve_for(&boxes, &cells, &style, 3, LINE);
         assert_disjoint(&segments);
         assert!(segments.iter().all(|s| s.color == LINE));
         assert!(segments.iter().all(|s| {
@@ -191,14 +225,8 @@ mod tests {
             cell(0, 10, 10, 10),
             cell(10, 10, 10, 10),
         ];
-        let cells: Vec<_> = cells.iter().collect();
-        let segments = resolve(
-            &container(0, 0, 20, 20),
-            &LayoutStyle::default(),
-            &cells,
-            2,
-            LINE,
-        );
+        let (boxes, cells) = scenario(container(0, 0, 20, 20), &cells);
+        let segments = resolve_for(&boxes, &cells, &LayoutStyle::default(), 2, LINE);
         assert_disjoint(&segments);
         let crossing = segments
             .iter()
@@ -217,14 +245,13 @@ mod tests {
     #[test]
     fn transparent_or_zero_width_lines_produce_no_segments() {
         let cells = [cell(0, 0, 10, 10), cell(10, 0, 10, 10)];
-        let cells: Vec<_> = cells.iter().collect();
-        let container = container(0, 0, 20, 10);
-        assert!(resolve(&container, &LayoutStyle::default(), &cells, 0, LINE).is_empty());
+        let (boxes, cells) = scenario(container(0, 0, 20, 10), &cells);
+        assert!(resolve_for(&boxes, &cells, &LayoutStyle::default(), 0, LINE).is_empty());
         assert!(
-            resolve(
-                &container,
-                &LayoutStyle::default(),
+            resolve_for(
+                &boxes,
                 &cells,
+                &LayoutStyle::default(),
                 1,
                 Color::TRANSPARENT
             )

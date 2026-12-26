@@ -1,6 +1,5 @@
-//! Measurement points: `measure` gets a counter reset after the first drawn
-//! frame and a report after the event loop stops; `start` and `startup` time
-//! the path to the first frame.
+//! Measurement points: `start` and `startup` time the path to the first frame;
+//! `exit` reports raster samples.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -12,8 +11,6 @@ use brul_window_config::Backend;
 
 use crate::frame::FrameStages;
 
-static AFTER_FIRST_FRAME: Mutex<Option<fn()>> = Mutex::new(None);
-static ON_EXIT: Mutex<Option<fn()>> = Mutex::new(None);
 static START: OnceLock<Instant> = OnceLock::new();
 static LOGGED: AtomicBool = AtomicBool::new(false);
 static RASTER: Mutex<Raster> = Mutex::new(Raster {
@@ -26,11 +23,6 @@ struct Raster {
     backend: Option<Backend>,
     first: Option<f64>,
     samples: Vec<f64>,
-}
-
-pub fn measure(reset: fn(), report: fn()) {
-    *lock(&AFTER_FIRST_FRAME) = Some(reset);
-    *lock(&ON_EXIT) = Some(report);
 }
 
 pub(crate) fn start() {
@@ -49,12 +41,6 @@ pub(crate) fn startup(backend: crate::window::Backend, scale: f64, width: u32, h
         target: "brul",
         "brul startup: first frame in {millis:.1} ms, backend {backend}, scale {scale:.2}, surface {width}x{height}"
     );
-}
-
-pub(crate) fn first_frame() {
-    if let Some(callback) = lock(&AFTER_FIRST_FRAME).take() {
-        callback();
-    }
 }
 
 pub(crate) fn gpu_instance(millis: f64) {
@@ -121,9 +107,6 @@ pub(crate) fn dump_path() -> Option<PathBuf> {
 }
 
 pub(crate) fn exit() {
-    if let Some(callback) = lock(&ON_EXIT).take() {
-        callback();
-    }
     report_raster();
 }
 

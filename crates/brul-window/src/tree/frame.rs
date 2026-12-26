@@ -58,7 +58,7 @@ where
         if let Err(error) = layout {
             return self.fail(WindowError::Widgets(error).into());
         }
-        self.frame.reset_presented();
+        self.present.reset_presented();
         self.redraw_pending = true;
         Step::Continue
     }
@@ -117,7 +117,7 @@ where
         let capture_due = self
             .captures
             .iter()
-            .any(|capture| self.frame.frames() + 1 >= capture.at_frame);
+            .any(|capture| self.present.frames() + 1 >= capture.at_frame);
         #[cfg(debug_assertions)]
         let capture_pending = !self.captures.is_empty();
         #[cfg(not(debug_assertions))]
@@ -140,6 +140,7 @@ where
                 policy,
             },
             self.stages.as_mut(),
+            self.present.presented(),
         )?;
         if let Some(frame) = frame {
             self.platform.sync(frame.snapshot, surface.scale_factor())?;
@@ -147,7 +148,7 @@ where
             if capture_due {
                 renderer.arm_capture();
             }
-            self.frame.present(
+            self.present.present(
                 &frame,
                 surface,
                 renderer,
@@ -159,7 +160,7 @@ where
             if !self.captures.is_empty() {
                 let mut due = Vec::new();
                 self.captures.retain(|capture| {
-                    if self.frame.frames() >= capture.at_frame {
+                    if self.present.frames() >= capture.at_frame {
                         due.push(super::PendingCapture {
                             label: capture.label.clone(),
                             at_frame: capture.at_frame,
@@ -193,7 +194,7 @@ where
                 }
             }
             if !self.dumped
-                && self.frame.frames() >= 60
+                && self.present.frames() >= 60
                 && let Some(path) = crate::perf::dump_path()
                 && let Some(pixels) = renderer.capture()
             {
@@ -217,7 +218,6 @@ where
         if !self.revealed {
             self.revealed = true;
             surface.set_visible(self.config.settings.visible);
-            crate::perf::first_frame();
         }
         Ok(())
     }

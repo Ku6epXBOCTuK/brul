@@ -7,7 +7,7 @@ impl WidgetTree {
         let geometry = self.geometry.as_ref()?;
         let placed = geometry.boxes.get(slot.index())?;
         let style = self.arena.layout_style(slot);
-        let content_height = placed.height.saturating_sub(layout::inset_y(&style));
+        let content_height = placed.height.saturating_sub(layout::inset_y(style));
         let content_x = placed
             .x
             .saturating_add(style.border_width.left.saturating_add(style.padding.left) as i32);

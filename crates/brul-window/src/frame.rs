@@ -110,21 +110,19 @@ pub(crate) struct FrameRequest<'a> {
 
 pub(crate) struct Frame<'a> {
     pub(crate) snapshot: &'a Scene,
-    pub(crate) paint: Dirty,
+    pub(crate) paint: &'a Dirty,
     pub(crate) clock: EffectClock,
     pub(crate) effects: &'a Effects,
     pub(crate) scale: f32,
 }
 
 #[derive(Default)]
-pub(crate) struct FrameState {
+pub(crate) struct PresentState {
     presented: bool,
     frames: u32,
-    pending: Dirty,
 }
 
-impl FrameState {
-    #[cfg(test)]
+impl PresentState {
     pub(crate) fn presented(&self) -> bool {
         self.presented
     }
@@ -137,6 +135,42 @@ impl FrameState {
         self.presented = false;
     }
 
+    pub(crate) fn present(
+        &mut self,
+        frame: &Frame<'_>,
+        surface: &dyn Surface,
+        renderer: &mut Renderer,
+        engine: &mut TextEngine,
+        backend: Backend,
+        stages: Option<&mut FrameStages>,
+    ) {
+        let context = FrameContext {
+            clock: frame.clock,
+            effects: frame.effects,
+            scale: frame.scale,
+        };
+        let started = Instant::now();
+        let presented = renderer.render(
+            surface,
+            frame.snapshot,
+            engine,
+            frame.paint,
+            context,
+            stages,
+        );
+        perf::raster(backend, started.elapsed());
+        self.presented = presented;
+        self.frames += 1;
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct FrameBuffers {
+    pending: Dirty,
+    paint: Dirty,
+}
+
+impl FrameBuffers {
     pub(crate) fn sync(
         &mut self,
         tree: &mut WidgetTree,
@@ -164,17 +198,18 @@ impl FrameState {
             }
         }
         tree.reshape_text(engine);
-        self.pending += tree.take_dirty();
+        tree.take_dirty_into(&mut self.pending);
         Ok(())
     }
 
     pub(crate) fn begin<'a>(
-        &mut self,
+        &'a mut self,
         tree: &'a mut WidgetTree,
         engine: &mut TextEngine,
         surface: &dyn Surface,
         request: FrameRequest<'a>,
         mut stages: Option<&mut FrameStages>,
+        presented: bool,
     ) -> Result<Option<Frame<'a>>, WindowError> {
         self.sync(
             tree,
@@ -187,23 +222,28 @@ impl FrameState {
         let rebuild = tree.snapshot_rebuild();
         let full = match request.policy {
             FramePolicy::Forced => true,
-            FramePolicy::Incremental => rebuild || !self.presented || perf::measuring(),
+            FramePolicy::Incremental => rebuild || !presented || perf::measuring(),
         };
-        let dirty = std::mem::take(&mut self.pending);
         let paint = if full {
-            Dirty::all()
-        } else if dirty.is_empty() {
+            self.paint.clear();
+            self.paint.rebuild = true;
+            &self.paint
+        } else if self.pending.is_empty() {
             if animated {
-                Dirty::clock()
+                self.paint.clear();
+                self.paint.clock = true;
+                &self.paint
             } else {
                 return Ok(None);
             }
         } else {
-            dirty
+            std::mem::swap(&mut self.paint, &mut self.pending);
+            self.pending.clear();
+            &self.paint
         };
         let snapshot = {
             let _mark = Mark::new(stages, Stage::Snapshot);
-            tree.snapshot_with_dirty(&paint)
+            tree.snapshot_with_dirty(paint)
                 .map_err(WindowError::Widgets)?
         };
         Ok(Some(Frame {
@@ -213,34 +253,6 @@ impl FrameState {
             effects: request.effects,
             scale: request.scale,
         }))
-    }
-
-    pub(crate) fn present(
-        &mut self,
-        frame: &Frame<'_>,
-        surface: &dyn Surface,
-        renderer: &mut Renderer,
-        engine: &mut TextEngine,
-        backend: Backend,
-        stages: Option<&mut FrameStages>,
-    ) {
-        let context = FrameContext {
-            clock: frame.clock,
-            effects: frame.effects,
-            scale: frame.scale,
-        };
-        let started = Instant::now();
-        let presented = renderer.render(
-            surface,
-            frame.snapshot,
-            engine,
-            &frame.paint,
-            context,
-            stages,
-        );
-        perf::raster(backend, started.elapsed());
-        self.presented = presented;
-        self.frames += 1;
     }
 }
 

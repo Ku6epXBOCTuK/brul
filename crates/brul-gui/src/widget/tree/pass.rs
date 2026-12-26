@@ -154,20 +154,22 @@ impl WidgetTree {
     }
 
     pub fn snapshot(&mut self) -> Result<&Scene, WidgetError> {
-        let delta = self.drain_dirty();
+        let delta = self.drain_dirty(None);
         self.apply_snapshot(delta, true)
     }
 
     pub fn snapshot_with_dirty(&mut self, dirty: &Dirty) -> Result<&Scene, WidgetError> {
-        let mut delta = self.drain_dirty();
-        delta += dirty.clone();
+        let delta = self.drain_dirty(Some(dirty));
         self.apply_snapshot(delta, false)
     }
 
-    fn drain_dirty(&mut self) -> Dirty {
+    fn drain_dirty(&mut self, extra: Option<&Dirty>) -> Dirty {
         let mut delta = std::mem::take(&mut self.pending);
         delta.geometry.extend(self.geometry_dirty.drain());
         delta.visual.extend(self.visual_dirty.drain());
+        if let Some(extra) = extra {
+            delta += extra;
+        }
         delta
     }
 
@@ -185,12 +187,16 @@ impl WidgetTree {
                     painters: &self.painters,
                 },
                 &mut self.scratch.buckets,
+                &mut self.scratch.lines,
             );
             self.scene = Some(scene);
         }
         if remember && !delta.is_empty() {
-            self.last_patch = Some(delta);
+            let last = self.last_patch.get_or_insert_with(Dirty::default);
+            *last += &delta;
         }
+        delta.clear();
+        self.pending = delta;
         self.rebuild = false;
         self.geometry = Some(geometry);
         self.scene_stale = false;
@@ -222,6 +228,7 @@ impl WidgetTree {
                     buckets: &mut self.scratch.buckets,
                     slots: &mut self.scratch.slots,
                     topmost: &mut self.scratch.topmost,
+                    lines: &mut self.scratch.lines,
                 },
             )
         {
@@ -235,6 +242,7 @@ impl WidgetTree {
                 sources,
                 &self.scratch.visual_ids,
                 &mut self.scratch.buckets,
+                &mut self.scratch.lines,
             )
         {
             return false;
@@ -251,21 +259,32 @@ impl WidgetTree {
     }
 
     pub fn take_dirty(&mut self) -> Dirty {
+        let mut dirty = Dirty::default();
+        self.take_dirty_into(&mut dirty);
+        dirty
+    }
+
+    pub fn take_dirty_into(&mut self, out: &mut Dirty) {
+        out.clear();
         if std::mem::take(&mut self.rebuild) {
             self.geometry_dirty.clear();
             self.visual_dirty.clear();
-            self.pending = Dirty::default();
+            self.pending.clear();
             self.last_patch = None;
-            return Dirty::all();
+            out.rebuild = true;
+            return;
         }
-        let mut dirty = std::mem::take(&mut self.pending);
-        dirty.geometry.extend(self.geometry_dirty.iter().copied());
-        dirty.visual.extend(self.visual_dirty.iter().copied());
-        if dirty.is_empty() {
-            return self.last_patch.take().unwrap_or_default();
+        std::mem::swap(&mut self.pending, out);
+        out.geometry.extend(self.geometry_dirty.iter().copied());
+        out.visual.extend(self.visual_dirty.iter().copied());
+        if out.is_empty() {
+            if let Some(last) = self.last_patch.take() {
+                std::mem::swap(&mut self.pending, out);
+                *out = last;
+            }
+        } else {
+            self.last_patch = None;
         }
-        self.last_patch = None;
-        dirty
     }
 
     pub(super) fn dirty_subtree(&mut self, root: WidgetId) {

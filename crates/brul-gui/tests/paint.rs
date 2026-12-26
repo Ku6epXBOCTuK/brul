@@ -255,7 +255,7 @@ fn dirty_region_leaves_the_rest_of_the_frame_alone() {
     tree.set_checked(second_id, true);
     let dirty = tree.take_dirty();
     assert!(!dirty.is_full());
-    assert!(dirty.ids().contains(&second_id));
+    assert!(dirty.contains(second_id));
     let snapshot = tree.snapshot().expect("snapshot");
     frame.paint(snapshot, &mut engine, &dirty, 1.0);
 

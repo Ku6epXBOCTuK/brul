@@ -11,7 +11,7 @@ use super::textures::Resources;
 use super::{Gpu, Target};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FrameStage {
+pub(super) enum FrameStage {
     ClearBackdrop,
     ClearWidgets,
     LoadWidgets,
@@ -20,23 +20,33 @@ enum FrameStage {
     LoadOverlay,
 }
 
-fn frame_stages(ranges: &[EffectRange]) -> Vec<FrameStage> {
-    let mut stages = Vec::new();
+#[derive(Default)]
+pub(super) struct FrameScratch {
+    pub(super) image_ranges: Vec<ImageRange>,
+    image_bind_groups: Vec<wgpu::BindGroup>,
+    stages: Vec<FrameStage>,
+    backdrop_ranges: Vec<EffectRange>,
+    overlay_ranges: Vec<EffectRange>,
+    advancing: Vec<usize>,
+    effect_bind_groups: [Option<wgpu::BindGroup>; 2],
+}
+
+fn frame_stages(ranges: &[EffectRange], out: &mut Vec<FrameStage>) {
+    out.clear();
     if ranges
         .iter()
         .any(|range| range.phase == EffectPhase::Backdrop)
     {
-        stages.push(FrameStage::ClearBackdrop);
-        stages.push(FrameStage::LoadWidgets);
+        out.push(FrameStage::ClearBackdrop);
+        out.push(FrameStage::LoadWidgets);
     } else {
-        stages.push(FrameStage::ClearWidgets);
+        out.push(FrameStage::ClearWidgets);
     }
     if !ranges.is_empty() {
-        stages.push(FrameStage::CopyBackdrop);
-        stages.push(FrameStage::AdvanceHistory);
-        stages.push(FrameStage::LoadOverlay);
+        out.push(FrameStage::CopyBackdrop);
+        out.push(FrameStage::AdvanceHistory);
+        out.push(FrameStage::LoadOverlay);
     }
-    stages
 }
 
 impl Gpu {
@@ -100,7 +110,6 @@ impl Gpu {
         let (width, height) = surface.size();
         let atlas;
         let counts: DrawCounts;
-        let image_ranges: Vec<ImageRange>;
         {
             let _mark = Mark::new(stages.as_deref_mut(), Stage::GpuBuffers);
             self.frame.update(snapshot, engine, dirty, context.scale);
@@ -189,7 +198,7 @@ impl Gpu {
             if self.effects_enabled {
                 let mut effects_changed = dirty.is_full();
                 if !effects_changed {
-                    for id in dirty.ids() {
+                    for id in dirty {
                         let active = snapshot.index.get(&id).is_some_and(|&i| {
                             let node = &snapshot.items[i];
                             node.effect.as_ref().is_some_and(|spec| {
@@ -222,6 +231,7 @@ impl Gpu {
                     self.effect_instances = instances;
                     self.effect_ranges = ranges;
                 }
+                let effect_capacity = self.effect_capacity;
                 let mut writer = super::effects::EffectWriter::new(
                     &self.device,
                     &self.queue,
@@ -235,6 +245,9 @@ impl Gpu {
                     [width as f32, height as f32, 0.0, 0.0],
                     &self.effect_instances,
                 );
+                if self.effect_capacity != effect_capacity {
+                    self.scratch.effect_bind_groups = [None, None];
+                }
                 self.effect_ranges.retain(|range| {
                     let Some(def) = context.effects.get(range.name) else {
                         return false;
@@ -264,18 +277,22 @@ impl Gpu {
                 });
             }
             counts = self.frame.counts();
-            image_ranges = self.frame.images().to_vec();
+            self.scratch.image_ranges.clear();
+            self.scratch
+                .image_ranges
+                .extend_from_slice(self.frame.images());
         }
         let _mark = Mark::new(stages, Stage::Submit);
-        let effect_ranges = self.effect_ranges.clone();
-        self.present_frame(
+        let effect_ranges = std::mem::take(&mut self.effect_ranges);
+        let presented = self.present_frame(
             surface,
             (width.max(1), height.max(1)),
             atlas,
             counts,
-            image_ranges,
             &effect_ranges,
-        )
+        );
+        self.effect_ranges = effect_ranges;
+        presented
     }
 
     fn draw_widgets<'a>(
@@ -312,24 +329,15 @@ impl Gpu {
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
         ranges: &[EffectRange],
-        history: &'a wgpu::TextureView,
+        group: &'a wgpu::BindGroup,
     ) {
         for range in ranges {
             let Some(pipeline) = self.effect_pipelines.get(range.name) else {
                 continue;
             };
-            let group = super::effects::bind_group(
-                &self.device,
-                &self.effect_layout,
-                &self.effect_uniform_buffer,
-                &self.effect_buffer,
-                &self.effect_backdrop_view,
-                history,
-                &self.effect_sampler,
-            );
             pass.set_pipeline(&pipeline.main);
             pass.set_bind_group(0, &self.effect_empty_group, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.draw(0..6, range.start..range.start + range.count);
         }
     }
@@ -337,12 +345,36 @@ impl Gpu {
     fn present_frame(
         &mut self,
         surface: &dyn crate::surface::Surface,
+        size: (u32, u32),
+        atlas: &Atlas,
+        counts: DrawCounts,
+        effect_ranges: &[EffectRange],
+    ) -> bool {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let presented =
+            self.present_frame_with(surface, size, atlas, counts, effect_ranges, &mut scratch);
+        self.scratch = scratch;
+        presented
+    }
+
+    fn present_frame_with(
+        &mut self,
+        surface: &dyn crate::surface::Surface,
         (width, height): (u32, u32),
         atlas: &Atlas,
         counts: DrawCounts,
-        image_ranges: Vec<ImageRange>,
         effect_ranges: &[EffectRange],
+        scratch: &mut FrameScratch,
     ) -> bool {
+        let FrameScratch {
+            image_ranges,
+            image_bind_groups,
+            stages,
+            backdrop_ranges,
+            overlay_ranges,
+            advancing,
+            effect_bind_groups,
+        } = scratch;
         self.textures.tick();
         let res = Resources {
             device: &self.device,
@@ -354,8 +386,9 @@ impl Gpu {
         };
         let glyph_bind_group =
             (counts.glyphs > 0).then(|| self.textures.atlas(atlas, &res).clone());
-        let mut image_bind_groups = Vec::with_capacity(image_ranges.len());
-        for image in &image_ranges {
+        image_bind_groups.clear();
+        image_bind_groups.reserve(image_ranges.len());
+        for image in &*image_ranges {
             image_bind_groups.push(self.textures.image(&image.texture, &res).clone());
         }
 
@@ -378,22 +411,40 @@ impl Gpu {
         };
         let texture = target_frame.texture();
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let stages = frame_stages(effect_ranges);
+        frame_stages(effect_ranges, stages);
         let has_effects = !effect_ranges.is_empty();
         let backdrop = stages.contains(&FrameStage::ClearBackdrop);
         let load_widgets = stages.contains(&FrameStage::LoadWidgets);
         let read = self.effect_history_write;
         let write = 1 - read;
-        let backdrop_ranges: Vec<_> = effect_ranges
-            .iter()
-            .filter(|range| range.phase == EffectPhase::Backdrop)
-            .copied()
-            .collect();
-        let overlay_ranges: Vec<_> = effect_ranges
-            .iter()
-            .filter(|range| range.phase == EffectPhase::Overlay)
-            .copied()
-            .collect();
+        backdrop_ranges.clear();
+        backdrop_ranges.extend(
+            effect_ranges
+                .iter()
+                .filter(|range| range.phase == EffectPhase::Backdrop)
+                .copied(),
+        );
+        overlay_ranges.clear();
+        overlay_ranges.extend(
+            effect_ranges
+                .iter()
+                .filter(|range| range.phase == EffectPhase::Overlay)
+                .copied(),
+        );
+        for (at, group) in effect_bind_groups.iter_mut().enumerate() {
+            if group.is_none() {
+                *group = Some(super::effects::bind_group(
+                    &self.device,
+                    &self.effect_layout,
+                    &self.effect_uniform_buffer,
+                    &self.effect_buffer,
+                    &self.effect_backdrop_view,
+                    &self.effect_history_views[at],
+                    &self.effect_sampler,
+                ));
+            }
+        }
+        let effect_group = |at: usize| effect_bind_groups[at].as_ref().expect("effect bind group");
         let load_op = |clear: bool| {
             if clear {
                 wgpu::LoadOp::Clear(GpuColor(self.background).into())
@@ -423,11 +474,7 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            self.draw_effects(
-                &mut pass,
-                &backdrop_ranges,
-                &self.effect_history_views[read],
-            );
+            self.draw_effects(&mut pass, backdrop_ranges, effect_group(read));
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -451,8 +498,8 @@ impl Gpu {
                 counts,
                 shape_bind_group,
                 glyph_bind_group.as_ref(),
-                &image_ranges,
-                &image_bind_groups,
+                image_ranges,
+                image_bind_groups,
             );
         }
 
@@ -476,15 +523,19 @@ impl Gpu {
                     depth_or_array_layers: 1,
                 },
             );
-            let advancing: Vec<_> = effect_ranges
-                .iter()
-                .filter(|range| {
-                    self.effect_pipelines
-                        .get(range.name)
-                        .and_then(|pipeline| pipeline.advance.as_ref())
-                        .is_some()
-                })
-                .collect();
+            advancing.clear();
+            advancing.extend(
+                effect_ranges
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, range)| {
+                        self.effect_pipelines
+                            .get(range.name)
+                            .and_then(|pipeline| pipeline.advance.as_ref())
+                            .is_some()
+                    })
+                    .map(|(at, _)| at),
+            );
             if !advancing.is_empty() {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("brul-effect-advance"),
@@ -502,25 +553,17 @@ impl Gpu {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                for range in advancing {
+                for &at in &*advancing {
+                    let range = &effect_ranges[at];
                     let Some(pipeline) = self.effect_pipelines.get(range.name) else {
                         continue;
                     };
                     let Some(advance) = pipeline.advance.as_ref() else {
                         continue;
                     };
-                    let group = super::effects::bind_group(
-                        &self.device,
-                        &self.effect_layout,
-                        &self.effect_uniform_buffer,
-                        &self.effect_buffer,
-                        &self.effect_backdrop_view,
-                        &self.effect_history_views[read],
-                        &self.effect_sampler,
-                    );
                     pass.set_pipeline(advance);
                     pass.set_bind_group(0, &self.effect_empty_group, &[]);
-                    pass.set_bind_group(1, &group, &[]);
+                    pass.set_bind_group(1, effect_group(read), &[]);
                     pass.draw(0..6, range.start..range.start + range.count);
                 }
             }
@@ -541,11 +584,7 @@ impl Gpu {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
-                self.draw_effects(
-                    &mut pass,
-                    &overlay_ranges,
-                    &self.effect_history_views[write],
-                );
+                self.draw_effects(&mut pass, overlay_ranges, effect_group(write));
             }
             self.effect_history_write = write;
         }
@@ -662,8 +701,13 @@ mod tests {
             start: 1,
             count: 1,
         };
+        let stages = |ranges: &[EffectRange]| {
+            let mut out = Vec::new();
+            frame_stages(ranges, &mut out);
+            out
+        };
         assert_eq!(
-            frame_stages(&[backdrop, overlay]),
+            stages(&[backdrop, overlay]),
             vec![
                 FrameStage::ClearBackdrop,
                 FrameStage::LoadWidgets,
@@ -673,7 +717,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            frame_stages(&[overlay]),
+            stages(&[overlay]),
             vec![
                 FrameStage::ClearWidgets,
                 FrameStage::CopyBackdrop,
@@ -681,6 +725,6 @@ mod tests {
                 FrameStage::LoadOverlay,
             ]
         );
-        assert_eq!(frame_stages(&[]), vec![FrameStage::ClearWidgets]);
+        assert_eq!(stages(&[]), vec![FrameStage::ClearWidgets]);
     }
 }

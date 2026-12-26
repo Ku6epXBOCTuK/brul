@@ -1,4 +1,4 @@
-use super::arena::HitScratch;
+use super::arena::{HitScratch, LineScratch};
 use super::grid_lines;
 use super::*;
 use crate::canvas::CanvasPainter;
@@ -18,6 +18,7 @@ pub(super) struct PatchScratch<'a> {
     pub(super) buckets: &'a mut Vec<Vec<SceneItem>>,
     pub(super) slots: &'a mut HashSet<Slot>,
     pub(super) topmost: &'a mut Vec<Slot>,
+    pub(super) lines: &'a mut LineScratch,
 }
 
 struct BuildCtx<'a> {
@@ -28,6 +29,7 @@ struct BuildCtx<'a> {
     slots: Vec<Slot>,
     child_clips: Vec<ClipRange>,
     regular: usize,
+    lines: &'a mut LineScratch,
 }
 
 pub(super) fn build_scene(
@@ -36,6 +38,7 @@ pub(super) fn build_scene(
     geometry: &Geometry,
     sources: SceneSources<'_>,
     buckets: &mut Vec<Vec<SceneItem>>,
+    lines: &mut LineScratch,
 ) -> Scene {
     let root_box = &geometry.boxes[root.index()];
     let mut scene = Scene {
@@ -48,6 +51,7 @@ pub(super) fn build_scene(
         clips: Vec::new(),
         clip_nodes: Vec::new(),
         clip_node_index: HashMap::new(),
+        regular_count: 0,
         line_slices: HashMap::new(),
     };
     let mut ctx = BuildCtx {
@@ -58,6 +62,7 @@ pub(super) fn build_scene(
         slots: Vec::new(),
         child_clips: Vec::new(),
         regular: 0,
+        lines,
     };
     build_widget(&mut ctx, root, ClipRange::default(), None, false);
     let regular = ctx.regular;
@@ -168,10 +173,10 @@ fn canvas_clip(arena: &Arena, slot: Slot, layout_box: &LayoutBox) -> Option<Clip
     );
     let width = layout_box
         .width
-        .saturating_sub(layout::inset_x(&layout_style));
+        .saturating_sub(layout::inset_x(layout_style));
     let height = layout_box
         .height
-        .saturating_sub(layout::inset_y(&layout_style));
+        .saturating_sub(layout::inset_y(layout_style));
     (matches!(cold.data, Content::Canvas(_)) && width > 0 && height > 0)
         .then(|| ClipRect::new(x, y, width, height, 0))
 }
@@ -204,10 +209,10 @@ fn scene_item(
     );
     let content_width = layout_box
         .width
-        .saturating_sub(layout::inset_x(&layout_style));
+        .saturating_sub(layout::inset_x(layout_style));
     let content_height = layout_box
         .height
-        .saturating_sub(layout::inset_y(&layout_style));
+        .saturating_sub(layout::inset_y(layout_style));
     let content = match &cold.data {
         Content::View | Content::Structure => SnapshotContent::View,
         Content::Text { .. } => SnapshotContent::Text {
@@ -266,7 +271,7 @@ fn scene_item(
     }
 }
 
-fn line_slices(ctx: &BuildCtx<'_>, root: Slot) -> HashMap<WidgetId, LineSliceMeta> {
+fn line_slices(ctx: &mut BuildCtx<'_>, root: Slot) -> HashMap<WidgetId, LineSliceMeta> {
     let arena = ctx.arena;
     let regular = ctx.regular;
     let position: HashMap<WidgetId, usize> = ctx
@@ -276,7 +281,8 @@ fn line_slices(ctx: &BuildCtx<'_>, root: Slot) -> HashMap<WidgetId, LineSliceMet
         .map(|(at, &slot)| (arena.hot(slot).id, at))
         .collect();
     let mut slices = HashMap::new();
-    'roots: for slot in grid_line_roots(arena, root) {
+    grid_line_roots(arena, root, &mut ctx.lines.roots);
+    'roots: for &slot in &ctx.lines.roots {
         let mut ancestor = Some(slot);
         let owner_node = loop {
             let Some(current) = ancestor else {
@@ -334,24 +340,20 @@ fn segment_item(segment: BorderSegment, owner: WidgetId, slice: LineSliceMeta) -
 }
 
 fn rebuild_items(scene: &mut Scene, buckets: &mut [Vec<SceneItem>]) {
-    let regular: Vec<SceneItem> = scene
-        .items
-        .iter()
-        .filter(|item| item.segment.is_none())
-        .cloned()
-        .collect();
-    let mut items = Vec::with_capacity(regular.len() + buckets.iter().map(Vec::len).sum::<usize>());
-    let mut index = HashMap::with_capacity(regular.len());
-    for (at, item) in regular.into_iter().enumerate() {
-        index.insert(item.id, items.len());
-        items.push(item);
-        items.append(&mut buckets[at]);
+    let regular = scene.regular_count;
+    scene.items.retain(|item| item.segment.is_none());
+    for at in (0..=regular).rev() {
+        if !buckets[at].is_empty() {
+            let pos = (at + 1).min(scene.items.len());
+            scene.items.splice(pos..pos, buckets[at].drain(..));
+        }
     }
-    if let Some(tail) = buckets.last_mut() {
-        items.append(tail);
+    scene.index.clear();
+    for (at, item) in scene.items.iter().enumerate() {
+        if item.segment.is_none() {
+            scene.index.insert(item.id, at);
+        }
     }
-    scene.items = items;
-    scene.index = index;
 }
 
 fn assemble_lines(
@@ -361,14 +363,11 @@ fn assemble_lines(
     buckets: &mut Vec<Vec<SceneItem>>,
 ) {
     let slices = line_slices(ctx, root);
-    let scene = &mut ctx.scene;
-    scene.line_slices = slices.clone();
     prepare_buckets(buckets, regular);
-    for (segment, owner) in resolved_segments(ctx.arena, ctx.boxes) {
-        if let Some(&slice) = slices.get(&owner) {
-            buckets[slice.after.min(regular)].push(segment_item(segment, owner, slice));
-        }
-    }
+    push_resolved_segments(ctx.arena, ctx.boxes, &slices, ctx.lines, buckets);
+    let scene = &mut ctx.scene;
+    scene.regular_count = regular;
+    scene.line_slices = slices;
     rebuild_items(scene, buckets);
 }
 
@@ -391,6 +390,7 @@ pub(super) fn patch_geometry(
         buckets,
         slots,
         topmost,
+        lines,
     } = scratch;
     topmost_slots(arena, changed, slots, topmost);
     for &slot in topmost.iter() {
@@ -399,7 +399,7 @@ pub(super) fn patch_geometry(
         }
     }
     compile_clips(scene);
-    refresh_lines(scene, arena, boxes, buckets);
+    refresh_lines(scene, arena, boxes, buckets, lines);
     true
 }
 
@@ -460,6 +460,7 @@ pub(super) fn patch_visual(
     sources: SceneSources<'_>,
     changed: &HashSet<WidgetId>,
     buckets: &mut Vec<Vec<SceneItem>>,
+    lines: &mut LineScratch,
 ) -> bool {
     for &id in changed {
         let Some(slot) = arena.slot(id) else {
@@ -482,7 +483,7 @@ pub(super) fn patch_visual(
             None,
         );
     }
-    refresh_lines(scene, arena, boxes, buckets);
+    refresh_lines(scene, arena, boxes, buckets, lines);
     true
 }
 
@@ -507,23 +508,17 @@ fn refresh_lines(
     arena: &Arena,
     boxes: &[LayoutBox],
     buckets: &mut Vec<Vec<SceneItem>>,
+    lines: &mut LineScratch,
 ) {
     if scene.line_slices.is_empty() {
         return;
     }
-    let slices = scene.line_slices.clone();
-    let regular = scene
-        .items
-        .iter()
-        .filter(|item| item.segment.is_none())
-        .count();
+    let regular = scene.regular_count;
     prepare_buckets(buckets, regular);
-    for (segment, owner) in resolved_segments(arena, boxes) {
-        if let Some(&slice) = slices.get(&owner) {
-            buckets[slice.after.min(regular)].push(segment_item(segment, owner, slice));
-        }
-    }
+    let slices = std::mem::take(&mut scene.line_slices);
+    push_resolved_segments(arena, boxes, &slices, lines, buckets);
     rebuild_items(scene, buckets);
+    scene.line_slices = slices;
 }
 
 pub(super) fn topmost_slots(
@@ -564,7 +559,7 @@ fn root_slot(arena: &Arena) -> Slot {
         .unwrap_or_else(|| Slot::new(0))
 }
 
-fn grid_line_roots(arena: &Arena, root: Slot) -> Vec<Slot> {
+fn grid_line_roots(arena: &Arena, root: Slot, out: &mut Vec<Slot>) {
     fn walk(arena: &Arena, slot: Slot, out: &mut Vec<Slot>) {
         if !arena.hot(slot).state.visible {
             return;
@@ -576,14 +571,20 @@ fn grid_line_roots(arena: &Arena, root: Slot) -> Vec<Slot> {
             walk(arena, child, out);
         }
     }
-    let mut roots = Vec::new();
-    walk(arena, root, &mut roots);
-    roots
+    out.clear();
+    walk(arena, root, out);
 }
 
-fn resolved_segments(arena: &Arena, boxes: &[LayoutBox]) -> Vec<(BorderSegment, WidgetId)> {
-    let mut segments = Vec::new();
-    for slot in grid_line_roots(arena, root_slot(arena)) {
+fn push_resolved_segments(
+    arena: &Arena,
+    boxes: &[LayoutBox],
+    slices: &HashMap<WidgetId, LineSliceMeta>,
+    lines: &mut LineScratch,
+    buckets: &mut [Vec<SceneItem>],
+) {
+    let regular = buckets.len().saturating_sub(1);
+    grid_line_roots(arena, root_slot(arena), &mut lines.roots);
+    for &slot in &lines.roots {
         let id = arena.hot(slot).id;
         let style = arena.style(slot);
         let layout_style = arena.layout_style(slot);
@@ -591,22 +592,28 @@ fn resolved_segments(arena: &Arena, boxes: &[LayoutBox]) -> Vec<(BorderSegment, 
         if layout_style.grid_line_width == 0 || color.a == 0 {
             continue;
         }
-        let cells: Vec<&LayoutBox> = arena
-            .scene_children(slot)
-            .filter(|&child| arena.hot(child).state.visible)
-            .map(|child| &boxes[child.index()])
-            .collect();
-        for segment in grid_lines::resolve(
+        lines.cells.clear();
+        lines.cells.extend(
+            arena
+                .scene_children(slot)
+                .filter(|&child| arena.hot(child).state.visible),
+        );
+        grid_lines::resolve(
             &boxes[slot.index()],
-            &layout_style,
-            &cells,
+            boxes,
+            &lines.cells,
+            layout_style,
             layout_style.grid_line_width,
             color,
-        ) {
-            segments.push((segment, id));
+            &mut lines.grid,
+        );
+        if let Some(&slice) = slices.get(&id) {
+            let bucket = &mut buckets[slice.after.min(regular)];
+            for segment in lines.grid.resolved.drain(..) {
+                bucket.push(segment_item(segment, id, slice));
+            }
         }
     }
-    segments
 }
 
 pub(super) fn collect_hit(

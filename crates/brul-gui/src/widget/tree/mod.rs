@@ -286,7 +286,7 @@ impl WidgetTree {
                 return false;
             }
             (
-                self.arena.layout_style(slot),
+                self.arena.layout_style(slot).clone(),
                 cold.class
                     .as_ref()
                     .map(|class| class.text.clone())
@@ -296,9 +296,10 @@ impl WidgetTree {
         };
         let target = self.update_visual(slot, StateChange::Animated, |_, cold| {
             cold.class = class;
+            cold.resolved_layout = Arena::resolve_layout(&cold.layout, cold.class.as_ref());
         });
         let cold = self.arena.cold(slot);
-        let relayout = self.arena.layout_style(slot) != layout
+        let relayout = self.arena.layout_style(slot) != &layout
             || cold
                 .class
                 .as_ref()
@@ -476,7 +477,7 @@ impl WidgetTree {
             let layer = self.arena.layout_style(slot);
             let width = geometry.boxes[slot.index()]
                 .width
-                .saturating_sub(crate::layout::inset_x(&layer));
+                .saturating_sub(crate::layout::inset_x(layer));
             boxes.push((self.arena.hot(slot).id, Some(width)));
         }
         for (id, width) in boxes {

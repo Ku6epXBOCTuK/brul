@@ -14,7 +14,7 @@ pub(super) struct Pass<'a> {
 impl Pass<'_> {
     pub(super) fn build(&mut self, slot: Slot) -> Result<u32, WidgetError> {
         let cold = self.arena.cold(slot);
-        let mut layout_style = self.arena.layout_style(slot);
+        let mut layout_style = self.arena.layout_style(slot).clone();
         if self.arena.hot(slot).z_order != ZOrder::Flow {
             layout_style.width = Dimension::Px(self.viewport.width);
             layout_style.height = Dimension::Px(self.viewport.height);

@@ -150,9 +150,11 @@ impl WidgetTree {
             state,
             focusable,
         };
+        let resolved_layout = Arena::resolve_layout(&layout, class.as_ref());
         let cold = ColdNode {
             data,
             layout,
+            resolved_layout,
             styles,
             class_table,
             class_theme_count,
@@ -429,6 +431,7 @@ impl WidgetTree {
             cold.class_theme_count = class_theme_count;
             cold.class_indices = class_indices;
             cold.class = class;
+            cold.resolved_layout = Arena::resolve_layout(&cold.layout, cold.class.as_ref());
             cold.offset = offset;
             cold.anchor = anchor;
             cold.drag_region = drag_region;

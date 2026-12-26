@@ -76,4 +76,5 @@ pub(crate) struct Gpu {
     capture_premultiplied: bool,
     capture: bool,
     captured: Option<Vec<u8>>,
+    scratch: frame::FrameScratch,
 }

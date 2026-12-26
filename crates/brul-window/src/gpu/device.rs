@@ -543,6 +543,7 @@ impl Gpu {
             capture_premultiplied,
             capture,
             captured: None,
+            scratch: super::frame::FrameScratch::default(),
         })
     }
 

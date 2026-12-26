@@ -5,7 +5,7 @@ use brul_gui::{Cursor, Size, TextEngine, WidgetTree};
 use wgpu::DeviceType;
 
 use crate::capture::straight_rgba;
-use crate::frame::{FramePolicy, FrameRequest, FrameState};
+use crate::frame::{FrameBuffers, FramePolicy, FrameRequest, PresentState};
 use crate::gpu::{Gpu, GpuDevice};
 use crate::perf;
 use crate::surface::{Renderer, Surface};
@@ -18,7 +18,8 @@ pub struct Headless {
     engine: TextEngine,
     surface: HeadlessSurface,
     renderer: Renderer,
-    frame: FrameState,
+    frame: FrameBuffers,
+    present: PresentState,
     stages: FrameStages,
     effects: Effects,
     elapsed: Duration,
@@ -47,7 +48,8 @@ impl Headless {
             engine: TextEngine::new(),
             surface: HeadlessSurface { width, height },
             renderer: Renderer::Gpu(Box::new(gpu)),
-            frame: FrameState::default(),
+            frame: FrameBuffers::default(),
+            present: PresentState::default(),
             stages: FrameStages::default(),
             effects: config.effects,
             elapsed: Duration::ZERO,
@@ -104,11 +106,12 @@ impl Headless {
                 policy,
             },
             Some(&mut self.stages),
+            self.present.presented(),
         )?
         else {
             return Ok(false);
         };
-        self.frame.present(
+        self.present.present(
             &frame,
             &self.surface,
             &mut self.renderer,
@@ -117,9 +120,6 @@ impl Headless {
             Some(&mut self.stages),
         );
         perf::startup(Backend::Gpu, 1.0, self.size.width, self.size.height);
-        if self.frame.frames() == 1 {
-            perf::first_frame();
-        }
         Ok(true)
     }
 

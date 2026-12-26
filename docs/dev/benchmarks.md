@@ -86,31 +86,31 @@ What changed since the last snapshot:
 Two runs of `read` and `each` differ by up to 15% across rows. Run noise is
 above a difference of a few nanoseconds.
 
-## Allocation counter in an application (BRUL-232)
+## Allocations on a steady hover frame (BRUL-907)
 
-The counter is enabled for an application build. It lives in the generated
-module:
+BRUL-owned stages keep reusable buffers. A warmed incremental hover frame makes
+0 `alloc` and 0 `realloc` calls in `brul-gui` and `brul-window`, through
+`FrameCache::update` and the software `Frame::paint`. A thread-local counting
+`GlobalAlloc` checks the invariant on the current test thread:
 
 ```powershell
-$env:BRUL_ALLOC_COUNT = "1"
-cargo build --release
+cargo test -p brul-window --lib warmed_hover_frames_allocate_nothing_in_brul_stages
 ```
 
-Without the variable, the block is cut out by `#[cfg(brul_alloc_count)]`. With
-the variable enabled, `alloc` and `realloc` are counted separately. `dealloc`
-only passes through. Bytes are the requested size of each call.
+The `wgpu` backend allocates on every frame outside BRUL: `create_view`,
+`create_command_encoder`, `finish`, `submit`, and a staging buffer per
+`queue.write_buffer` call. `wgpu-core` and `wgpu-hal` own those calls, and
+`brul-window` has no API to reuse them. The same counter reports the floor on
+this machine (Vulkan, hardware adapter, 40x20 offscreen, 8 warmed hover frames,
+median 63, range 63-64 `alloc`, 0 `realloc`; call stacks are in `wgpu_hal` and
+`wgpu_core`):
 
-Counters reset after the first frame. Window and font initialization does not
-mix with the UI. The result goes to the application log at
-`~/.config/brul/<exe>.log` as a line of this form:
-
-```text
-brul allocations: init <allocs> allocs, <reallocs> reallocs, <bytes> bytes; ui ...
+```powershell
+cargo test -p brul-window --lib gpu_hover_frame_allocation_floor -- --ignored --nocapture
 ```
 
-`init` is startup before the first frame. `ui` is everything after it. The line
-is printed only on exit through the event loop. A killed process gives no
-report.
+The generated `BRUL_ALLOC_COUNT` counter was removed with the codegen hook. It
+counted the whole application and could not reach 0 on the GPU backend.
 
 ## 2026-11-16, cold start and config (BRUL-196)
 

@@ -138,7 +138,7 @@ fn painted_canvas_is_dirty_only_when_marked() {
     tree.set_painter(id, Rc::new(Probe));
     let dirty = tree.take_dirty();
     assert!(!dirty.is_full());
-    assert!(dirty.ids().contains(&id));
+    assert!(dirty.contains(id));
 
     let snapshot = tree.snapshot().expect("snapshot");
     let commands = draw(snapshot, &Dirty::default());
@@ -238,7 +238,7 @@ fn animated_canvas_keeps_frames() {
     let mut canvas_tree = tree(Widget::column(vec![canvas_widget]));
     assert!(canvas_tree.animating());
     assert!(canvas_tree.advance(Duration::from_millis(16)));
-    assert!(canvas_tree.take_dirty().ids().contains(&id));
+    assert!(canvas_tree.take_dirty().contains(id));
 
     let plain = canvas(CanvasSpec::new(), 1.0);
     let plain_tree = tree(Widget::column(vec![plain]));

@@ -151,6 +151,13 @@ impl Dirty {
         }
     }
 
+    pub fn clear(&mut self) {
+        self.geometry.clear();
+        self.visual.clear();
+        self.clock = false;
+        self.rebuild = false;
+    }
+
     pub fn is_empty(&self) -> bool {
         !self.rebuild && !self.clock && self.geometry.is_empty() && self.visual.is_empty()
     }
@@ -159,14 +166,23 @@ impl Dirty {
         self.rebuild
     }
 
-    pub fn ids(&self) -> Vec<WidgetId> {
-        let mut ids = self.geometry.clone();
-        ids.extend(self.visual.iter().copied());
-        ids
-    }
-
     pub fn contains(&self, id: WidgetId) -> bool {
         self.rebuild || self.geometry.contains(&id) || self.visual.contains(&id)
+    }
+}
+
+impl<'a> IntoIterator for &'a Dirty {
+    type Item = WidgetId;
+    type IntoIter = std::iter::Chain<
+        std::iter::Copied<std::slice::Iter<'a, WidgetId>>,
+        std::iter::Copied<std::slice::Iter<'a, WidgetId>>,
+    >;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.geometry
+            .iter()
+            .copied()
+            .chain(self.visual.iter().copied())
     }
 }
 
@@ -174,6 +190,15 @@ impl std::ops::AddAssign<Dirty> for Dirty {
     fn add_assign(&mut self, other: Dirty) {
         self.geometry.extend(other.geometry);
         self.visual.extend(other.visual);
+        self.clock |= other.clock;
+        self.rebuild |= other.rebuild;
+    }
+}
+
+impl std::ops::AddAssign<&Dirty> for Dirty {
+    fn add_assign(&mut self, other: &Dirty) {
+        self.geometry.extend_from_slice(&other.geometry);
+        self.visual.extend_from_slice(&other.visual);
         self.clock |= other.clock;
         self.rebuild |= other.rebuild;
     }

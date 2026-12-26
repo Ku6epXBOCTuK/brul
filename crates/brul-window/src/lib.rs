@@ -18,6 +18,8 @@
 //! run(WindowConfig::default()).expect("window");
 //! ```
 
+#[cfg(test)]
+mod alloc_test;
 mod capture;
 mod frame;
 mod gpu;
