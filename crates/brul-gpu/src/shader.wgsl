@@ -32,9 +32,11 @@ struct ClipInstance {
 @group(0) @binding(0) var<uniform> viewport: Viewport;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read> clips: array<ClipInstance>;
+@group(0) @binding(3) var<storage, read> shape_index: array<u32>;
 @group(0) @binding(4) var<storage, read> quads: array<QuadInstance>;
 @group(0) @binding(5) var quad_texture: texture_2d<f32>;
 @group(0) @binding(6) var quad_sampler: sampler;
+@group(0) @binding(7) var<storage, read> quad_index: array<u32>;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -49,7 +51,8 @@ const CORNERS = array<vec2<f32>, 6>(
 
 @vertex
 fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Varyings {
-    let shape = instances[instance];
+    let index = shape_index[instance];
+    let shape = instances[index];
     let corner = CORNERS[vertex];
     let padding = shape.padding.x;
     let offset = select(vec2<f32>(0.0), shape.extra.yz, shape.extra.w >= 1.5);
@@ -62,7 +65,7 @@ fn vs(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32
     var out: Varyings;
     out.position = vec4<f32>(clip, 0.0, 1.0);
     out.local = local;
-    out.index = instance;
+    out.index = index;
     return out;
 }
 
@@ -206,7 +209,7 @@ fn vs_quad(
     @builtin(vertex_index) vertex: u32,
     @builtin(instance_index) instance: u32,
 ) -> QuadVaryings {
-    let quad = quads[instance];
+    let quad = quads[quad_index[instance]];
     let corner = CORNERS[vertex];
     let pixel = quad.bounds.xy + corner * quad.bounds.zw;
     let clip = vec2<f32>(

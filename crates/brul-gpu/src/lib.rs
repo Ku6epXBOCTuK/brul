@@ -61,6 +61,7 @@ pub struct TextureBatch {
     pub instances: Vec<TextureInstance>,
 }
 
+#[derive(Default)]
 pub struct TextureBatches {
     pub glyphs: Vec<TextureInstance>,
     pub images: Vec<TextureBatch>,
@@ -73,23 +74,21 @@ pub struct ClipInstance {
     pub radius: [f32; 4],
 }
 
-pub fn clip_instances(clips: &[ClipRect]) -> Vec<ClipInstance> {
-    clips
-        .iter()
-        .map(|clip| ClipInstance {
-            bounds: [
-                clip.x as f32,
-                clip.y as f32,
-                clip.width as f32,
-                clip.height as f32,
-            ],
-            radius: [clip.radius as f32, 0.0, 0.0, 0.0],
-        })
-        .collect()
+pub fn clip_instances(clips: &[ClipRect], out: &mut Vec<ClipInstance>) {
+    out.clear();
+    out.extend(clips.iter().map(|clip| ClipInstance {
+        bounds: [
+            clip.x as f32,
+            clip.y as f32,
+            clip.width as f32,
+            clip.height as f32,
+        ],
+        radius: [clip.radius as f32, 0.0, 0.0, 0.0],
+    }));
 }
 
-pub fn shape_instances(commands: &[DrawCommand]) -> Vec<ShapeInstance> {
-    let mut shapes = Vec::new();
+pub fn shape_instances(commands: &[DrawCommand], out: &mut Vec<ShapeInstance>) {
+    out.clear();
     for command in commands {
         let DrawCommand::Shape(shape) = command else {
             continue;
@@ -103,7 +102,7 @@ pub fn shape_instances(commands: &[DrawCommand]) -> Vec<ShapeInstance> {
         ];
         let clip = shape.clip;
         if let Some(shadow) = shape.shadow {
-            shapes.push(ShapeInstance {
+            out.push(ShapeInstance {
                 bounds,
                 params: [rect.radius as f32, 0.0, shadow.blur as f32, shape.opacity],
                 fill: rgba(shadow.color),
@@ -138,7 +137,7 @@ pub fn shape_instances(commands: &[DrawCommand]) -> Vec<ShapeInstance> {
         } else {
             ([0.0; 4], [0.0; 4], [0.0; 4], 0.0)
         };
-        shapes.push(ShapeInstance {
+        out.push(ShapeInstance {
             bounds,
             params: [rect.radius as f32, 0.0, 0.0, shape.opacity],
             fill,
@@ -153,12 +152,13 @@ pub fn shape_instances(commands: &[DrawCommand]) -> Vec<ShapeInstance> {
             padding: [1.0, clip.offset as f32, clip.count as f32, 0.0],
         });
     }
-    shapes
 }
 
-pub fn texture_instances(commands: &[DrawCommand], atlas: &Atlas) -> TextureBatches {
-    let mut glyphs = Vec::new();
-    let mut images: Vec<TextureBatch> = Vec::new();
+pub fn texture_instances(commands: &[DrawCommand], atlas: &Atlas, out: &mut TextureBatches) {
+    out.glyphs.clear();
+    for batch in &mut out.images {
+        batch.instances.clear();
+    }
     for command in commands {
         match command {
             DrawCommand::Glyph(glyph) => {
@@ -168,7 +168,7 @@ pub fn texture_instances(commands: &[DrawCommand], atlas: &Atlas) -> TextureBatc
                     None => ([1.0; 4], 1.0),
                 };
                 let clip = glyph.clip;
-                glyphs.push(TextureInstance {
+                out.glyphs.push(TextureInstance {
                     bounds: [
                         glyph.x as f32,
                         glyph.y as f32,
@@ -187,17 +187,18 @@ pub fn texture_instances(commands: &[DrawCommand], atlas: &Atlas) -> TextureBatc
             }
             DrawCommand::Image(image) => {
                 let clip = image.clip;
-                let batch = match images
+                let batch = match out
+                    .images
                     .iter_mut()
                     .find(|batch| Rc::ptr_eq(&batch.texture, &image.texture))
                 {
                     Some(batch) => batch,
                     None => {
-                        images.push(TextureBatch {
+                        out.images.push(TextureBatch {
                             texture: Rc::clone(&image.texture),
                             instances: Vec::new(),
                         });
-                        images.last_mut().expect("batch")
+                        out.images.last_mut().expect("batch")
                     }
                 };
                 let mode = if image.texture.is_yuv() { 2.0 } else { 1.0 };
@@ -211,24 +212,22 @@ pub fn texture_instances(commands: &[DrawCommand], atlas: &Atlas) -> TextureBatc
             DrawCommand::Shape(_) | DrawCommand::Rect(_) => {}
         }
     }
-    TextureBatches { glyphs, images }
+    out.images.retain(|batch| !batch.instances.is_empty());
 }
 
-pub fn decoration_instances(commands: &[DrawCommand]) -> Vec<ShapeInstance> {
-    let mut shapes = Vec::new();
+pub fn decoration_instances(commands: &[DrawCommand], out: &mut Vec<ShapeInstance>) {
     for command in commands {
         let DrawCommand::Rect(decoration) = command else {
             continue;
         };
         push_decoration(
-            &mut shapes,
+            out,
             decoration.rect,
             decoration.color,
             decoration.opacity,
             decoration.clip,
         );
     }
-    shapes
 }
 
 fn push_decoration(

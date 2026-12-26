@@ -1,89 +1,276 @@
+use std::collections::{HashMap, HashSet};
+use std::marker::PhantomData;
+use std::ops::Range;
 use std::rc::Rc;
 
-use brul_gpu::{CLIP_INSTANCE_SIZE, ClipInstance, INSTANCE_SIZE, TEXTURE_INSTANCE_SIZE};
-use brul_gui::{Dirty, Scene, TextEngine, Texture};
-use bytemuck::cast_slice;
+use brul_gpu::{
+    CLIP_INSTANCE_SIZE, ClipInstance, INSTANCE_SIZE, ShapeInstance, TEXTURE_INSTANCE_SIZE,
+    TextureBatches, TextureInstance,
+};
+use brul_gui::{ClipRange, Dirty, DrawCommand, Scene, TextEngine, Texture, WidgetId};
+use bytemuck::{Pod, Zeroable, cast_slice};
 
-fn same_texture(left: &Option<Rc<Texture>>, right: &Option<Rc<Texture>>) -> bool {
-    match (left, right) {
-        (None, None) => true,
-        (Some(left), Some(right)) => Rc::ptr_eq(left, right),
-        _ => false,
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Buffer {
+    Clip,
+    Instance,
+    Quad,
+    ShapeIndex,
+    QuadIndex,
 }
 
-pub(crate) const CLIP: usize = 0;
-pub(crate) const SHAPE: usize = 1;
-pub(crate) const DECOR: usize = 2;
-pub(crate) const GLYPH: usize = 3;
-pub(crate) const IMAGE: usize = 4;
-const SIZES: [usize; 5] = [
-    CLIP_INSTANCE_SIZE as usize,
-    INSTANCE_SIZE as usize,
-    INSTANCE_SIZE as usize,
-    TEXTURE_INSTANCE_SIZE as usize,
-    TEXTURE_INSTANCE_SIZE as usize,
-];
+impl Buffer {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Clip,
+        Self::Instance,
+        Self::Quad,
+        Self::ShapeIndex,
+        Self::QuadIndex,
+    ];
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct Slot {
-    start: usize,
-    len: usize,
-}
-
-#[derive(Clone, Copy, Default)]
-struct ItemSlots {
-    parts: [Slot; 4],
-}
-
-impl ItemSlots {
-    fn part(&self, buffer: usize) -> Slot {
-        self.parts[buffer - SHAPE]
-    }
-
-    fn set_part(&mut self, buffer: usize, slot: Slot) {
-        self.parts[buffer - SHAPE] = slot;
+    fn size(self) -> usize {
+        match self {
+            Self::Clip => CLIP_INSTANCE_SIZE as usize,
+            Self::Instance => INSTANCE_SIZE as usize,
+            Self::Quad => TEXTURE_INSTANCE_SIZE as usize,
+            Self::ShapeIndex | Self::QuadIndex => size_of::<u32>(),
+        }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Upload {
-    pub buffer: usize,
+    pub buffer: Buffer,
     pub offset: usize,
     pub len: usize,
 }
 
-struct ItemBytes {
-    item: usize,
-    parts: [Vec<u8>; 5],
-    texture: Option<Rc<Texture>>,
+#[derive(Clone, Copy)]
+enum BlockState {
+    Free { next: Option<u32> },
+    Used { len: u32 },
 }
 
-impl ItemBytes {
-    fn new(item: usize) -> Self {
+#[derive(Clone, Copy)]
+struct Block {
+    start: u32,
+    cap: u32,
+    state: BlockState,
+}
+
+struct InstanceArena<T: Pod + Zeroable> {
+    instances: Vec<T>,
+    blocks: Vec<Block>,
+    free: Option<u32>,
+    _marker: PhantomData<T>,
+}
+
+impl<T: Pod + Zeroable> Default for InstanceArena<T> {
+    fn default() -> Self {
         Self {
-            item,
-            parts: std::array::from_fn(|_| Vec::new()),
-            texture: None,
+            instances: Vec::new(),
+            blocks: Vec::new(),
+            free: None,
+            _marker: PhantomData,
         }
     }
 }
 
+impl<T: Pod + Zeroable> InstanceArena<T> {
+    fn active(&self, block: u32) -> Range<u32> {
+        let block = self.blocks[block as usize];
+        let BlockState::Used { len } = block.state else {
+            return 0..0;
+        };
+        block.start..block.start + len
+    }
+
+    fn range(&self, block: Option<u32>) -> Range<u32> {
+        block.map_or(0..0, |block| self.active(block))
+    }
+
+    fn get(&self, range: Range<u32>) -> &[T] {
+        &self.instances[range.start as usize..range.end as usize]
+    }
+
+    fn write(&mut self, range: Range<u32>, values: &[T]) {
+        self.instances[range.start as usize..range.end as usize].copy_from_slice(values);
+    }
+
+    fn bytes(&self) -> &[u8] {
+        cast_slice(&self.instances)
+    }
+
+    fn len(&self) -> usize {
+        self.instances.len()
+    }
+
+    fn release(&mut self, block: &mut Option<u32>) {
+        if let Some(index) = block.take() {
+            self.blocks[index as usize].state = BlockState::Free { next: self.free };
+            self.free = Some(index);
+        }
+    }
+
+    fn reserve(&mut self, needed: u32) -> u32 {
+        if let Some(index) = self.take_free(needed) {
+            self.blocks[index as usize].state = BlockState::Used { len: 0 };
+            return index;
+        }
+        let start = self.instances.len() as u32;
+        self.instances
+            .resize(start as usize + needed as usize, T::zeroed());
+        let index = self.blocks.len() as u32;
+        self.blocks.push(Block {
+            start,
+            cap: needed,
+            state: BlockState::Used { len: 0 },
+        });
+        index
+    }
+
+    fn take_free(&mut self, needed: u32) -> Option<u32> {
+        let mut previous = None;
+        let mut cursor = self.free;
+        while let Some(index) = cursor {
+            let Block { cap, state, .. } = self.blocks[index as usize];
+            let BlockState::Free { next } = state else {
+                break;
+            };
+            if cap >= needed {
+                match previous {
+                    Some(prev) => {
+                        let BlockState::Free { next } = self.blocks[prev as usize].state else {
+                            break;
+                        };
+                        self.blocks[prev as usize].state = BlockState::Free { next };
+                    }
+                    None => self.free = next,
+                }
+                return Some(index);
+            }
+            previous = Some(index);
+            cursor = next;
+        }
+        None
+    }
+
+    fn allocate(&mut self, block: &mut Option<u32>, needed: u32) -> Range<u32> {
+        let mut hint = needed;
+        if let Some(index) = *block {
+            let current = self.blocks[index as usize];
+            if needed <= current.cap {
+                self.blocks[index as usize].state = BlockState::Used { len: needed };
+                return current.start..current.start + needed;
+            }
+            hint = needed.max(current.cap.saturating_mul(2));
+            self.release(block);
+        }
+        let index = self.reserve(hint);
+        *block = Some(index);
+        self.blocks[index as usize].state = BlockState::Used { len: needed };
+        let start = self.blocks[index as usize].start;
+        start..start + needed
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct NodeKey {
+    id: WidgetId,
+    segment: u32,
+}
+
+#[derive(Clone)]
+pub(crate) struct ImageRange {
+    pub(crate) start: u32,
+    pub(crate) count: u32,
+    pub(crate) texture: Rc<Texture>,
+}
+
+#[derive(Clone)]
+struct ImageSegment {
+    range: Range<u32>,
+    texture: Rc<Texture>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DrawCounts {
+    pub(crate) shapes: usize,
+    pub(crate) glyphs: usize,
+}
+
+#[derive(Clone)]
+struct CommandGroup {
+    item: usize,
+    commands: Range<usize>,
+}
+
+#[derive(Default)]
+struct NodeSlot {
+    shape: Option<u32>,
+    quad: Option<u32>,
+    glyphs: u32,
+    images: Vec<ImageSegment>,
+}
+
 #[derive(Default)]
 pub(crate) struct FrameCache {
-    buffers: [Vec<u8>; 5],
-    slots: Vec<ItemSlots>,
-    textures: Vec<Option<Rc<Texture>>>,
-    image_ranges: Vec<(u32, u32, Rc<Texture>)>,
+    clip: Vec<u8>,
+    shape: InstanceArena<ShapeInstance>,
+    quad: InstanceArena<TextureInstance>,
+    nodes: HashMap<NodeKey, NodeSlot>,
+    shape_index: Vec<u32>,
+    quad_index: Vec<u32>,
+    prev_shape_index: Vec<u32>,
+    prev_quad_index: Vec<u32>,
+    image_ranges: Vec<ImageRange>,
+    uploads: Vec<Upload>,
+    commands: Vec<DrawCommand>,
+    groups: Vec<CommandGroup>,
+    clip_ranges: Vec<ClipRange>,
+    scratch_shapes: Vec<ShapeInstance>,
+    scratch_textures: TextureBatches,
+    scratch_clips: Vec<ClipInstance>,
+    keys: Vec<NodeKey>,
+    active_keys: HashSet<NodeKey>,
+    segment_counts: HashMap<WidgetId, u32>,
+    glyph_count: usize,
 }
 
 impl FrameCache {
-    pub(crate) fn buffer(&self, index: usize) -> &[u8] {
-        &self.buffers[index]
+    pub(crate) fn buffer(&self, index: Buffer) -> &[u8] {
+        match index {
+            Buffer::Clip => &self.clip,
+            Buffer::Instance => self.shape.bytes(),
+            Buffer::Quad => self.quad.bytes(),
+            Buffer::ShapeIndex => cast_slice(&self.shape_index),
+            Buffer::QuadIndex => cast_slice(&self.quad_index),
+        }
     }
 
-    pub(crate) fn images(&self) -> &[(u32, u32, Rc<Texture>)] {
+    pub(crate) fn length(&self, index: Buffer) -> usize {
+        match index {
+            Buffer::Clip => self.clip.len(),
+            Buffer::Instance => self.shape.len() * INSTANCE_SIZE as usize,
+            Buffer::Quad => self.quad.len() * TEXTURE_INSTANCE_SIZE as usize,
+            Buffer::ShapeIndex => self.shape_index.len() * Buffer::ShapeIndex.size(),
+            Buffer::QuadIndex => self.quad_index.len() * Buffer::QuadIndex.size(),
+        }
+    }
+
+    pub(crate) fn uploads(&self) -> &[Upload] {
+        &self.uploads
+    }
+
+    pub(crate) fn images(&self) -> &[ImageRange] {
         &self.image_ranges
+    }
+
+    pub(crate) fn counts(&self) -> DrawCounts {
+        DrawCounts {
+            shapes: self.shape_index.len(),
+            glyphs: self.glyph_count,
+        }
     }
 
     pub(crate) fn update(
@@ -92,185 +279,278 @@ impl FrameCache {
         engine: &mut TextEngine,
         dirty: &Dirty,
         scale: f32,
-    ) -> Vec<Upload> {
-        if dirty.is_full() || self.slots.len() != scene.items.len() {
-            return self.rebuild(scene, engine, scale);
-        }
-        let mut commands = Vec::new();
-        brul_gui::draw_commands(scene, dirty, engine, scale, &mut commands);
-        let mut groups = Vec::new();
-        let mut at = 0;
-        while at < commands.len() {
-            let item = commands[at].item();
-            let end = commands[at..]
-                .iter()
-                .position(|command| command.item() != item)
-                .map_or(commands.len(), |offset| at + offset);
-            groups.push((item, &commands[at..end]));
-            at = end;
-        }
-        if groups.is_empty() {
-            return Vec::new();
-        }
-        let mut fresh = Vec::with_capacity(groups.len());
-        for &(at, group) in &groups {
-            let mut bytes = ItemBytes::new(at);
-            let shapes = brul_gpu::shape_instances(group);
-            let decor = brul_gpu::decoration_instances(group);
-            let textures = brul_gpu::texture_instances(group, engine.atlas());
-            bytes.parts[SHAPE] = cast_slice(&shapes).to_vec();
-            bytes.parts[DECOR] = cast_slice(&decor).to_vec();
-            bytes.parts[GLYPH] = cast_slice(&textures.glyphs).to_vec();
-            for batch in textures.images {
-                bytes.parts[IMAGE].extend_from_slice(cast_slice(&batch.instances));
-                bytes.texture = Some(batch.texture);
-            }
-            if (SHAPE..=IMAGE)
-                .any(|buffer| bytes.parts[buffer].len() != self.slots[at].part(buffer).len)
-                || !same_texture(&bytes.texture, &self.textures[at])
-            {
-                return self.rebuild(scene, engine, scale);
-            }
-            fresh.push(bytes);
-        }
-        let mut ranges: [Option<(usize, usize)>; 5] = [None; 5];
-        let mut clips: Vec<_> = groups
-            .iter()
-            .flat_map(|(_, group)| group.iter().map(|command| command.clip()))
-            .collect();
-        clips.sort_by_key(|clip| (clip.offset, clip.count));
-        clips.dedup();
-        let mut scratch_clip = Vec::new();
-        for clip in clips {
-            let start = clip.offset as usize * SIZES[CLIP];
-            let end = start + clip.count as usize * SIZES[CLIP];
-            if !ranges[CLIP].is_some_and(|(from, to)| from <= start && end <= to) {
-                scratch_clip.clear();
-                let instances = brul_gpu::clip_instances(scene.clip_rects(clip));
-                scratch_clip.extend_from_slice(cast_slice(&instances));
-                self.buffers[CLIP][start..end].copy_from_slice(&scratch_clip);
-            }
-            ranges[CLIP] = Some(match ranges[CLIP] {
-                Some((from, to)) => (from.min(start), to.max(end)),
-                None => (start, end),
-            });
-        }
-        let mut images_dirty = false;
-        for bytes in &fresh {
-            let at = bytes.item;
-            for buffer in SHAPE..=IMAGE {
-                let slot = self.slots[at].part(buffer);
-                if slot.len > 0 {
-                    self.buffers[buffer][slot.start..slot.start + slot.len]
-                        .copy_from_slice(&bytes.parts[buffer]);
-                    ranges[buffer] = Some(match ranges[buffer] {
-                        Some((start, end)) => {
-                            (start.min(slot.start), end.max(slot.start + slot.len))
-                        }
-                        None => (slot.start, slot.start + slot.len),
-                    });
-                }
-            }
-            if !same_texture(&bytes.texture, &self.textures[at]) {
-                self.textures[at] = bytes.texture.clone();
-                images_dirty = true;
+    ) -> &[Upload] {
+        self.uploads.clear();
+        self.compute_keys(scene);
+        self.reconcile();
+        self.ensure_clip_capacity(scene);
+        self.commands.clear();
+        brul_gui::draw_commands(scene, dirty, engine, scale, &mut self.commands);
+        self.group_commands();
+        let groups = std::mem::take(&mut self.groups);
+        {
+            let mut patch = Patch {
+                nodes: &mut self.nodes,
+                shape: &mut self.shape,
+                quad: &mut self.quad,
+                uploads: &mut self.uploads,
+                keys: &self.keys,
+                shapes: &mut self.scratch_shapes,
+                textures: &mut self.scratch_textures,
+            };
+            for group in &groups {
+                patch.patch_node(engine, group.item, &self.commands[group.commands.clone()]);
             }
         }
-        if images_dirty {
-            self.refresh_image_ranges();
-        }
-        Self::uploads(&ranges)
+        self.groups = groups;
+        self.patch_clips(scene);
+        self.rebuild_indices(scene);
+        &self.uploads
     }
 
-    fn rebuild(&mut self, scene: &Scene, engine: &mut TextEngine, scale: f32) -> Vec<Upload> {
-        let mut commands = Vec::new();
-        brul_gui::draw_commands(scene, &Dirty::all(), engine, scale, &mut commands);
-        self.buffers = std::array::from_fn(|_| Vec::new());
-        self.slots.clear();
-        self.slots.resize(scene.items.len(), ItemSlots::default());
-        self.textures.clear();
-        self.textures.resize(scene.items.len(), None);
-
-        self.buffers[CLIP] = self.clip_bytes(scene);
-        let mut at = 0;
-        while at < commands.len() {
-            let item = commands[at].item();
-            let end = commands[at..]
-                .iter()
-                .position(|command| command.item() != item)
-                .map_or(commands.len(), |offset| at + offset);
-            let group = &commands[at..end];
-            at = end;
-            let shapes = brul_gpu::shape_instances(group);
-            let decor = brul_gpu::decoration_instances(group);
-            let textures = brul_gpu::texture_instances(group, engine.atlas());
-            self.append(SHAPE, cast_slice(&shapes), item);
-            self.append(DECOR, cast_slice(&decor), item);
-            self.append(GLYPH, cast_slice(&textures.glyphs), item);
-            for batch in textures.images {
-                self.append(IMAGE, cast_slice(&batch.instances), item);
-                self.textures[item] = Some(batch.texture);
-            }
-        }
-        self.refresh_image_ranges();
-        Self::uploads(&[
-            Some((0, self.buffers[CLIP].len())),
-            Some((0, self.buffers[SHAPE].len())),
-            Some((0, self.buffers[DECOR].len())),
-            Some((0, self.buffers[GLYPH].len())),
-            Some((0, self.buffers[IMAGE].len())),
-        ])
-    }
-
-    fn clip_bytes(&self, scene: &Scene) -> Vec<u8> {
-        let instances: Vec<ClipInstance> = brul_gpu::clip_instances(scene.all_clip_rects());
-        cast_slice(&instances).to_vec()
-    }
-
-    fn append(&mut self, buffer: usize, bytes: &[u8], item: usize) {
-        let start = self.buffers[buffer].len();
-        self.buffers[buffer].extend_from_slice(bytes);
-        self.slots[item].set_part(
-            buffer,
-            Slot {
-                start,
-                len: bytes.len(),
+    fn compute_keys(&mut self, scene: &Scene) {
+        self.keys.clear();
+        self.keys.resize(
+            scene.items.len(),
+            NodeKey {
+                id: WidgetId::new(0),
+                segment: 0,
             },
         );
+        self.active_keys.clear();
+        self.segment_counts.clear();
+        for (at, item) in scene.items.iter().enumerate() {
+            let key = if item.is_segment() {
+                let ordinal = self.segment_counts.entry(item.owner).or_default();
+                let key = NodeKey {
+                    id: item.owner,
+                    segment: *ordinal + 1,
+                };
+                *ordinal += 1;
+                key
+            } else {
+                NodeKey {
+                    id: item.id,
+                    segment: 0,
+                }
+            };
+            self.keys[at] = key;
+            self.active_keys.insert(key);
+        }
     }
 
-    fn refresh_image_ranges(&mut self) {
-        self.image_ranges = self
-            .slots
-            .iter()
-            .zip(&self.textures)
-            .filter_map(|(slots, texture)| {
-                let slot = slots.part(IMAGE);
-                (slot.len > 0).then(|| {
-                    (
-                        (slot.start / SIZES[IMAGE]) as u32,
-                        (slot.len / SIZES[IMAGE]) as u32,
-                        Rc::clone(texture.as_ref().expect("image texture")),
-                    )
-                })
-            })
-            .collect();
+    fn reconcile(&mut self) {
+        let shape = &mut self.shape;
+        let quad = &mut self.quad;
+        let active = &self.active_keys;
+        self.nodes.retain(|key, slot| {
+            if active.contains(key) {
+                true
+            } else {
+                shape.release(&mut slot.shape);
+                quad.release(&mut slot.quad);
+                false
+            }
+        });
     }
 
-    fn uploads(ranges: &[Option<(usize, usize)>; 5]) -> Vec<Upload> {
-        ranges
-            .iter()
-            .enumerate()
-            .filter_map(|(buffer, range)| {
-                range
-                    .filter(|(offset, end)| end > offset)
-                    .map(|(offset, end)| Upload {
-                        buffer,
-                        offset,
-                        len: end - offset,
-                    })
-            })
-            .collect()
+    fn ensure_clip_capacity(&mut self, scene: &Scene) {
+        let len = scene.all_clip_rects().len() * CLIP_INSTANCE_SIZE as usize;
+        if len > self.clip.len() {
+            self.clip.resize(len, 0);
+            self.uploads.push(Upload {
+                buffer: Buffer::Clip,
+                offset: 0,
+                len,
+            });
+        }
+    }
+
+    fn group_commands(&mut self) {
+        self.groups.clear();
+        self.clip_ranges.clear();
+        let mut at = 0;
+        while at < self.commands.len() {
+            let item = self.commands[at].item();
+            let end = self.commands[at..]
+                .iter()
+                .position(|command| command.item() != item)
+                .map_or(self.commands.len(), |offset| at + offset);
+            self.groups.push(CommandGroup {
+                item,
+                commands: at..end,
+            });
+            self.clip_ranges.extend(
+                self.commands[at..end]
+                    .iter()
+                    .map(|command| command.clip())
+                    .filter(|clip| clip.count > 0),
+            );
+            at = end;
+        }
+    }
+}
+
+struct Patch<'a> {
+    nodes: &'a mut HashMap<NodeKey, NodeSlot>,
+    shape: &'a mut InstanceArena<ShapeInstance>,
+    quad: &'a mut InstanceArena<TextureInstance>,
+    uploads: &'a mut Vec<Upload>,
+    keys: &'a [NodeKey],
+    shapes: &'a mut Vec<ShapeInstance>,
+    textures: &'a mut TextureBatches,
+}
+
+impl Patch<'_> {
+    fn patch_node(&mut self, engine: &mut TextEngine, at: usize, commands: &[DrawCommand]) {
+        let key = self.keys[at];
+        let slot = self.nodes.entry(key).or_default();
+        brul_gpu::shape_instances(commands, self.shapes);
+        brul_gpu::decoration_instances(commands, self.shapes);
+        let shape_range = self
+            .shape
+            .allocate(&mut slot.shape, self.shapes.len() as u32);
+        if self.shape.get(shape_range.clone()) != self.shapes.as_slice() {
+            self.shape.write(shape_range.clone(), self.shapes);
+            push_range(self.uploads, Buffer::Instance, shape_range);
+        }
+        brul_gpu::texture_instances(commands, engine.atlas(), self.textures);
+        Self::patch_quad(slot, self.quad, self.uploads, self.textures);
+    }
+
+    fn patch_quad(
+        slot: &mut NodeSlot,
+        quad: &mut InstanceArena<TextureInstance>,
+        uploads: &mut Vec<Upload>,
+        textures: &TextureBatches,
+    ) {
+        let len = textures.glyphs.len()
+            + textures
+                .images
+                .iter()
+                .map(|batch| batch.instances.len())
+                .sum::<usize>();
+        let range = quad.allocate(&mut slot.quad, len as u32);
+        let mut at = range.start;
+        let glyph_end = at + textures.glyphs.len() as u32;
+        slot.glyphs = textures.glyphs.len() as u32;
+        if quad.get(at..glyph_end) != textures.glyphs.as_slice() {
+            quad.write(at..glyph_end, &textures.glyphs);
+            push_range(uploads, Buffer::Quad, at..glyph_end);
+        }
+        at = glyph_end;
+        slot.images.clear();
+        for batch in &textures.images {
+            let end = at + batch.instances.len() as u32;
+            if quad.get(at..end) != batch.instances.as_slice() {
+                quad.write(at..end, &batch.instances);
+                push_range(uploads, Buffer::Quad, at..end);
+            }
+            slot.images.push(ImageSegment {
+                range: at..end,
+                texture: Rc::clone(&batch.texture),
+            });
+            at = end;
+        }
+    }
+}
+
+fn push_range(uploads: &mut Vec<Upload>, buffer: Buffer, range: Range<u32>) {
+    let offset = range.start as usize * buffer.size();
+    let len = (range.end - range.start) as usize * buffer.size();
+    if len > 0 {
+        uploads.push(Upload {
+            buffer,
+            offset,
+            len,
+        });
+    }
+}
+
+impl FrameCache {
+    fn patch_clips(&mut self, scene: &Scene) {
+        self.clip_ranges
+            .sort_by_key(|clip| (clip.offset, clip.count));
+        self.clip_ranges.dedup();
+        let mut covered = 0..0;
+        for clip in &self.clip_ranges {
+            let start = clip.offset as usize * CLIP_INSTANCE_SIZE as usize;
+            let end = start + clip.count as usize * CLIP_INSTANCE_SIZE as usize;
+            if end > self.clip.len() || (start >= covered.start && end <= covered.end) {
+                continue;
+            }
+            brul_gpu::clip_instances(scene.clip_rects(*clip), &mut self.scratch_clips);
+            let bytes = cast_slice(&self.scratch_clips);
+            if self.clip[start..end] != *bytes {
+                self.clip[start..end].copy_from_slice(bytes);
+                self.uploads.push(Upload {
+                    buffer: Buffer::Clip,
+                    offset: start,
+                    len: end - start,
+                });
+            }
+            covered = if covered.start <= end && start <= covered.end {
+                covered.start.min(start)..covered.end.max(end)
+            } else {
+                start..end
+            };
+        }
+    }
+
+    fn rebuild_indices(&mut self, scene: &Scene) {
+        std::mem::swap(&mut self.shape_index, &mut self.prev_shape_index);
+        std::mem::swap(&mut self.quad_index, &mut self.prev_quad_index);
+        self.shape_index.clear();
+        self.quad_index.clear();
+        self.image_ranges.clear();
+        for (at, _) in scene.items.iter().enumerate() {
+            let Some(slot) = self.nodes.get(&self.keys[at]) else {
+                continue;
+            };
+            self.shape_index.extend(self.shape.range(slot.shape));
+            let base = self.quad.range(slot.quad).start;
+            self.quad_index.extend(base..base + slot.glyphs);
+        }
+        self.glyph_count = self.quad_index.len();
+        for (at, _) in scene.items.iter().enumerate() {
+            let Some(slot) = self.nodes.get(&self.keys[at]) else {
+                continue;
+            };
+            for segment in &slot.images {
+                let start = self.quad_index.len() as u32;
+                self.quad_index.extend(segment.range.clone());
+                self.image_ranges.push(ImageRange {
+                    start,
+                    count: segment.range.end - segment.range.start,
+                    texture: Rc::clone(&segment.texture),
+                });
+            }
+        }
+        emit_index_upload(
+            Buffer::ShapeIndex,
+            &self.prev_shape_index,
+            &self.shape_index,
+            &mut self.uploads,
+        );
+        emit_index_upload(
+            Buffer::QuadIndex,
+            &self.prev_quad_index,
+            &self.quad_index,
+            &mut self.uploads,
+        );
+    }
+}
+
+fn emit_index_upload(buffer: Buffer, old: &[u32], new: &[u32], uploads: &mut Vec<Upload>) {
+    let common = old.len().min(new.len());
+    let first = (0..common).find(|&at| old[at] != new[at]).unwrap_or(common);
+    let len = new.len().saturating_sub(first);
+    if len > 0 {
+        uploads.push(Upload {
+            buffer,
+            offset: first * buffer.size(),
+            len: len * buffer.size(),
+        });
     }
 }
 
@@ -303,24 +583,60 @@ mod tests {
         }
     }
 
-    fn rebuilt(scene: &Scene, engine: &mut TextEngine, scale: f32) -> (FrameCache, Vec<Upload>) {
+    fn rebuilt(scene: &Scene, engine: &mut TextEngine, scale: f32) -> FrameCache {
         let mut cache = FrameCache::default();
-        let uploads = cache.update(scene, engine, &Dirty::all(), scale);
-        (cache, uploads)
+        cache.update(scene, engine, &Dirty::all(), scale);
+        cache
     }
 
-    fn assert_same_buffers(left: &FrameCache, right: &FrameCache) {
-        for index in 0..5 {
-            assert_eq!(left.buffer(index), right.buffer(index), "buffer {index}");
-        }
+    fn rendered(cache: &FrameCache) -> (Vec<ShapeInstance>, Vec<TextureInstance>, Vec<u8>) {
+        let shapes = cache
+            .shape_index
+            .iter()
+            .map(|&at| cache.shape.get(at..at + 1)[0])
+            .collect();
+        let quads = cache
+            .quad_index
+            .iter()
+            .map(|&at| cache.quad.get(at..at + 1)[0])
+            .collect();
+        (shapes, quads, cache.clip.clone())
+    }
+
+    fn assert_same_rendered(left: &FrameCache, right: &FrameCache) {
+        assert_eq!(rendered(left), rendered(right));
         let images = |cache: &FrameCache| {
             cache
                 .images()
                 .iter()
-                .map(|(start, count, texture)| (*start, *count, Rc::as_ptr(texture)))
+                .map(|image| (image.start, image.count, Rc::as_ptr(&image.texture)))
                 .collect::<Vec<_>>()
         };
         assert_eq!(images(left), images(right));
+    }
+
+    fn slot_range(cache: &FrameCache, id: WidgetId, buffer: Buffer) -> Range<u32> {
+        let slot = cache
+            .nodes
+            .get(&NodeKey { id, segment: 0 })
+            .expect("node slot");
+        match buffer {
+            Buffer::Instance => cache.shape.range(slot.shape),
+            Buffer::Quad => cache.quad.range(slot.quad),
+            Buffer::Clip | Buffer::ShapeIndex | Buffer::QuadIndex => unreachable!(),
+        }
+    }
+
+    fn segment_ranges(cache: &FrameCache, owner: WidgetId) -> Vec<Range<u32>> {
+        let mut ranges: Vec<_> = cache
+            .nodes
+            .iter()
+            .filter(|(key, _)| key.id == owner && key.segment > 0)
+            .map(|(_, slot)| cache.shape.range(slot.shape))
+            .filter(|range| !range.is_empty())
+            .collect();
+        ranges.sort_by_key(|range| range.start);
+        ranges
     }
 
     fn scroll_tree() -> (WidgetTree, TextEngine, WidgetId, [WidgetId; 3]) {
@@ -360,7 +676,7 @@ mod tests {
     fn scroll_and_text_preserve_both_geometry_and_visual_deltas() {
         let (mut tree, mut engine, list_id, ids) = scroll_tree();
         let initial = tree.snapshot().expect("snapshot").clone();
-        let (mut cache, _) = rebuilt(&initial, &mut engine, 1.0);
+        let mut cache = rebuilt(&initial, &mut engine, 1.0);
         tree.take_dirty();
 
         assert!(tree.scroll_by(list_id, 10));
@@ -373,10 +689,9 @@ mod tests {
             "both passes must stay in the delta: {dirty:?}"
         );
 
-        let uploads = cache.update(&scene, &mut engine, &dirty, 1.0);
-        assert!(uploads.len() <= 3, "uploads must coalesce: {uploads:?}");
-        let (full, _) = rebuilt(&scene, &mut engine, 1.0);
-        assert_same_buffers(&cache, &full);
+        cache.update(&scene, &mut engine, &dirty, 1.0);
+        let full = rebuilt(&scene, &mut engine, 1.0);
+        assert_same_rendered(&cache, &full);
     }
 
     #[test]
@@ -426,8 +741,18 @@ mod tests {
         )
         .expect("layout");
         let initial = tree.snapshot().expect("snapshot").clone();
-        let (mut cache, _) = rebuilt(&initial, &mut engine, 1.0);
+        let mut cache = rebuilt(&initial, &mut engine, 1.0);
         tree.take_dirty();
+        let before = segment_ranges(&cache, WidgetId::new(99));
+        assert!(!before.is_empty(), "grid segments must have ranges");
+        let initial_bytes: Vec<_> = before
+            .iter()
+            .map(|range| {
+                cache.buffer(Buffer::Instance)[range.start as usize * INSTANCE_SIZE as usize
+                    ..range.end as usize * INSTANCE_SIZE as usize]
+                    .to_vec()
+            })
+            .collect();
 
         assert!(tree.set_hovered(WidgetId::new(99), true));
         tree.reshape_text(&mut engine);
@@ -436,16 +761,18 @@ mod tests {
         assert!(dirty.geometry.is_empty(), "hover is visual-only: {dirty:?}");
 
         cache.update(&scene, &mut engine, &dirty, 1.0);
-        assert_ne!(
-            cache.buffer(SHAPE),
-            initial_cache_shape(&initial, &mut engine)
-        );
-        let (full, _) = rebuilt(&scene, &mut engine, 1.0);
-        assert_same_buffers(&cache, &full);
-    }
-
-    fn initial_cache_shape(scene: &Scene, engine: &mut TextEngine) -> Vec<u8> {
-        rebuilt(scene, engine, 1.0).0.buffer(SHAPE).to_vec()
+        assert_eq!(segment_ranges(&cache, WidgetId::new(99)), before);
+        let after: Vec<_> = before
+            .iter()
+            .map(|range| {
+                cache.buffer(Buffer::Instance)[range.start as usize * INSTANCE_SIZE as usize
+                    ..range.end as usize * INSTANCE_SIZE as usize]
+                    .to_vec()
+            })
+            .collect();
+        assert_ne!(after, initial_bytes, "hover must change grid line color");
+        let full = rebuilt(&scene, &mut engine, 1.0);
+        assert_same_rendered(&cache, &full);
     }
 
     #[test]
@@ -504,15 +831,15 @@ mod tests {
             "canvas clip is node-local"
         );
 
-        let (mut cache, _) = rebuilt(&initial, &mut engine, 1.0);
+        let mut cache = rebuilt(&initial, &mut engine, 1.0);
         tree.take_dirty();
         assert!(tree.set_text(sibling_id, "changed".into()));
         tree.reshape_text(&mut engine);
         let scene = tree.snapshot().expect("snapshot").clone();
         let dirty = tree.take_dirty();
         cache.update(&scene, &mut engine, &dirty, 1.0);
-        let (full, _) = rebuilt(&scene, &mut engine, 1.0);
-        assert_same_buffers(&cache, &full);
+        let full = rebuilt(&scene, &mut engine, 1.0);
+        assert_same_rendered(&cache, &full);
     }
 
     #[test]
@@ -549,7 +876,7 @@ mod tests {
             tree.set_painter(id, Rc::new(ClipProbe));
         }
         let initial = tree.snapshot().expect("snapshot").clone();
-        let (mut cache, _) = rebuilt(&initial, &mut engine, 1.0);
+        let mut cache = rebuilt(&initial, &mut engine, 1.0);
         tree.take_dirty();
 
         assert!(tree.set_offset(row_ids[0], 0, -10));
@@ -557,7 +884,229 @@ mod tests {
         let scene = tree.snapshot().expect("snapshot").clone();
         let dirty = tree.take_dirty();
         cache.update(&scene, &mut engine, &dirty, 1.0);
-        let (full, _) = rebuilt(&scene, &mut engine, 1.0);
-        assert_same_buffers(&cache, &full);
+        let full = rebuilt(&scene, &mut engine, 1.0);
+        assert_same_rendered(&cache, &full);
+    }
+
+    #[test]
+    fn one_dirty_node_uploads_only_its_own_ranges() {
+        let ids = [WidgetId::new(11), WidgetId::new(12), WidgetId::new(13)];
+        let row = |id| {
+            Widget::text("a")
+                .with_id(id)
+                .with_layout(fixed(30, 20))
+                .with_styles(
+                    StyleSet::new(WidgetStyle {
+                        background: brul_gui::Paint::Color(Color::rgb(10, 20, 30)),
+                        ..WidgetStyle::default()
+                    })
+                    .with(
+                        StyleState::Hovered,
+                        WidgetStylePatch {
+                            background: Some(brul_gui::Paint::Color(Color::rgb(200, 100, 50))),
+                            ..WidgetStylePatch::default()
+                        },
+                    ),
+                )
+        };
+        let root = Widget::column(vec![row(ids[0]), row(ids[1]), row(ids[2])])
+            .with_id(WidgetId::new(10))
+            .with_layout(fixed(30, 60));
+        let mut tree = WidgetTree::new(root);
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 30,
+                height: 60,
+            },
+            1.0,
+        )
+        .expect("layout");
+        let initial = tree.snapshot().expect("snapshot").clone();
+        let mut cache = rebuilt(&initial, &mut engine, 1.0);
+        let neighbors = [
+            slot_range(&cache, ids[0], Buffer::Instance),
+            slot_range(&cache, ids[2], Buffer::Instance),
+        ];
+        let before = cache.buffer(Buffer::Instance).to_vec();
+        tree.take_dirty();
+
+        assert!(tree.set_hovered(ids[1], true));
+        tree.reshape_text(&mut engine);
+        let scene = tree.snapshot().expect("snapshot").clone();
+        let dirty = tree.take_dirty();
+        let uploads = cache.update(&scene, &mut engine, &dirty, 1.0).to_vec();
+
+        let middle = slot_range(&cache, ids[1], Buffer::Instance);
+        assert!(!uploads.is_empty());
+        assert!(
+            uploads
+                .iter()
+                .filter(|upload| upload.buffer == Buffer::Instance)
+                .all(|upload| {
+                    upload.offset >= middle.start as usize * INSTANCE_SIZE as usize
+                        && upload.offset + upload.len
+                            <= middle.end as usize * INSTANCE_SIZE as usize
+                }),
+            "uploads must stay inside the dirty node: {uploads:?}"
+        );
+        for range in neighbors {
+            let start = range.start as usize * INSTANCE_SIZE as usize;
+            let end = range.end as usize * INSTANCE_SIZE as usize;
+            assert_eq!(
+                &cache.buffer(Buffer::Instance)[start..end],
+                &before[start..end]
+            );
+        }
+        assert_same_rendered(&cache, &rebuilt(&scene, &mut engine, 1.0));
+    }
+
+    #[test]
+    fn growth_relocates_only_the_grown_node() {
+        let ids = [WidgetId::new(11), WidgetId::new(12), WidgetId::new(13)];
+        let rows: Vec<Widget> = ids
+            .iter()
+            .map(|&id| Widget::text("a").with_id(id).with_layout(fixed(40, 20)))
+            .collect();
+        let root = Widget::column(rows)
+            .with_id(WidgetId::new(10))
+            .with_layout(fixed(40, 60));
+        let mut tree = WidgetTree::new(root);
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 40,
+                height: 60,
+            },
+            1.0,
+        )
+        .expect("layout");
+        let initial = tree.snapshot().expect("snapshot").clone();
+        let mut cache = rebuilt(&initial, &mut engine, 1.0);
+        let neighbors = [
+            (ids[0], slot_range(&cache, ids[0], Buffer::Quad)),
+            (ids[2], slot_range(&cache, ids[2], Buffer::Quad)),
+        ];
+        tree.take_dirty();
+
+        assert!(tree.set_text(ids[1], "a much longer line of many glyphs".into()));
+        tree.reshape_text(&mut engine);
+        let scene = tree.snapshot().expect("snapshot").clone();
+        let dirty = tree.take_dirty();
+        cache.update(&scene, &mut engine, &dirty, 1.0);
+
+        for (id, before) in neighbors {
+            assert_eq!(
+                slot_range(&cache, id, Buffer::Quad),
+                before,
+                "neighbor shifted: {id:?}"
+            );
+        }
+        assert_same_rendered(&cache, &rebuilt(&scene, &mut engine, 1.0));
+    }
+
+    #[test]
+    fn removing_a_node_keeps_surviving_node_ranges() {
+        let ids = [WidgetId::new(11), WidgetId::new(12), WidgetId::new(13)];
+        let rows: Vec<Widget> = ids
+            .iter()
+            .map(|&id| Widget::text("a").with_id(id).with_layout(fixed(40, 20)))
+            .collect();
+        let root = Widget::column(rows)
+            .with_id(WidgetId::new(10))
+            .with_layout(fixed(40, 60));
+        let mut tree = WidgetTree::new(root);
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 40,
+                height: 60,
+            },
+            1.0,
+        )
+        .expect("layout");
+        let initial = tree.snapshot().expect("snapshot").clone();
+        let mut cache = rebuilt(&initial, &mut engine, 1.0);
+        let survivors = [
+            (ids[0], slot_range(&cache, ids[0], Buffer::Quad)),
+            (ids[2], slot_range(&cache, ids[2], Buffer::Quad)),
+        ];
+
+        assert!(tree.replace_children(
+            WidgetId::new(10),
+            0,
+            3,
+            vec![
+                Widget::text("a").with_id(ids[0]).with_layout(fixed(40, 20)),
+                Widget::text("a").with_id(ids[2]).with_layout(fixed(40, 20)),
+            ],
+        ));
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 40,
+                height: 60,
+            },
+            1.0,
+        )
+        .expect("layout");
+        let scene = tree.snapshot().expect("snapshot").clone();
+        cache.update(&scene, &mut engine, &Dirty::all(), 1.0);
+
+        for (id, before) in survivors {
+            assert_eq!(
+                slot_range(&cache, id, Buffer::Quad),
+                before,
+                "survivor shifted: {id:?}"
+            );
+        }
+        assert_same_rendered(&cache, &rebuilt(&scene, &mut engine, 1.0));
+    }
+
+    #[test]
+    fn image_batches_draw_after_every_glyph() {
+        let texture = Rc::new(Texture::from_rgba(1, 1, &[255, 0, 0, 255]).expect("texture"));
+        let root = Widget::column(vec![
+            Widget::text("first")
+                .with_id(WidgetId::new(11))
+                .with_layout(fixed(40, 20)),
+            Widget::image(Rc::clone(&texture))
+                .with_id(WidgetId::new(12))
+                .with_layout(fixed(40, 20)),
+            Widget::text("second")
+                .with_id(WidgetId::new(13))
+                .with_layout(fixed(40, 20)),
+        ])
+        .with_id(WidgetId::new(10))
+        .with_layout(fixed(40, 60));
+        let mut tree = WidgetTree::new(root);
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 40,
+                height: 60,
+            },
+            1.0,
+        )
+        .expect("layout");
+        let scene = tree.snapshot().expect("snapshot").clone();
+        let cache = rebuilt(&scene, &mut engine, 1.0);
+
+        let counts = cache.counts();
+        assert!(counts.glyphs > 0);
+        assert_eq!(cache.images().len(), 1);
+        let image = &cache.images()[0];
+        assert_eq!(image.start as usize, counts.glyphs);
+        assert_eq!(image.count, 1);
+        let instances = rendered(&cache).1;
+        assert_eq!(instances.len(), counts.glyphs + 1);
+        assert_eq!(
+            instances[image.start as usize].bounds,
+            [0.0, 20.0, 40.0, 20.0]
+        );
     }
 }

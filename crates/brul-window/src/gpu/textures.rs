@@ -33,6 +33,7 @@ pub(super) struct Resources<'a> {
     pub(super) viewport: &'a wgpu::Buffer,
     pub(super) clips: &'a wgpu::Buffer,
     pub(super) instances: &'a wgpu::Buffer,
+    pub(super) quad_index: &'a wgpu::Buffer,
 }
 
 impl Textures {
@@ -99,12 +100,9 @@ impl Textures {
         }
         if cache.bind_group.is_none() {
             cache.bind_group = Some(quad_bind_group(
-                res.device,
                 &self.layout,
-                res.viewport,
-                res.clips,
-                res.instances,
                 &self.sampler,
+                res,
                 &cache.texture,
             ));
         }
@@ -141,17 +139,69 @@ impl Textures {
         cache.last_frame = frame;
         if cache.bind_group.is_none() {
             cache.bind_group = Some(quad_bind_group(
-                res.device,
                 &self.layout,
-                res.viewport,
-                res.clips,
-                res.instances,
                 &self.sampler,
+                res,
                 &cache.texture,
             ));
         }
         cache.bind_group.as_ref().expect("image bind group")
     }
+}
+
+fn quad_bind_group(
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    res: &Resources<'_>,
+    texture: &wgpu::Texture,
+) -> wgpu::BindGroup {
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    res.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("brul-quad-bind-group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: res.viewport,
+                    offset: 0,
+                    size: None,
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: res.clips,
+                    offset: 0,
+                    size: None,
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: res.instances,
+                    offset: 0,
+                    size: None,
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: res.quad_index,
+                    offset: 0,
+                    size: None,
+                }),
+            },
+        ],
+    })
 }
 
 fn upload_pixels(frame: &TextureFrame, width: u32, height: u32) -> Vec<u8> {
@@ -220,56 +270,6 @@ fn upload_texture(
             depth_or_array_layers: 1,
         },
     );
-}
-
-fn quad_bind_group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    viewport: &wgpu::Buffer,
-    clips: &wgpu::Buffer,
-    instances: &wgpu::Buffer,
-    sampler: &wgpu::Sampler,
-    texture: &wgpu::Texture,
-) -> wgpu::BindGroup {
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("brul-quad-bind-group"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: viewport,
-                    offset: 0,
-                    size: None,
-                }),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: clips,
-                    offset: 0,
-                    size: None,
-                }),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: instances,
-                    offset: 0,
-                    size: None,
-                }),
-            },
-            wgpu::BindGroupEntry {
-                binding: 5,
-                resource: wgpu::BindingResource::TextureView(&view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 6,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-        ],
-    })
 }
 
 #[cfg(test)]

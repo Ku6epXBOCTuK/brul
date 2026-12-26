@@ -1,4 +1,4 @@
-use brul_gpu::{ClipRange, decoration_instances, shape_instances};
+use brul_gpu::{ClipRange, ShapeInstance, decoration_instances, shape_instances};
 use brul_gui::{
     BorderWidths, Color, Dimension, Dirty, DrawCommand, Gradient, LayoutStyle, Paint, Shadow, Size,
     StyleSet, TextEngine, Widget, WidgetStyle, WidgetTree, draw_commands,
@@ -61,14 +61,26 @@ fn draw(snapshot: &brul_gui::Scene, dirty: &Dirty) -> Vec<DrawCommand> {
     commands
 }
 
+fn shapes(commands: &[DrawCommand]) -> Vec<ShapeInstance> {
+    let mut out = Vec::new();
+    shape_instances(commands, &mut out);
+    out
+}
+
+fn decor(commands: &[DrawCommand]) -> Vec<ShapeInstance> {
+    let mut out = Vec::new();
+    decoration_instances(commands, &mut out);
+    out
+}
+
 #[test]
 fn a_dirty_filter_builds_only_changed_shapes() {
     let snapshot = two_node_snapshot();
-    let full = shape_instances(&draw(&snapshot, &Dirty::all()));
+    let full = shapes(&draw(&snapshot, &Dirty::all()));
     assert_eq!(full.len(), 2);
     let dirty = Dirty::from_ids(vec![snapshot.items.last().expect("node").id]);
 
-    let shapes = shape_instances(&draw(&snapshot, &dirty));
+    let shapes = shapes(&draw(&snapshot, &dirty));
 
     assert_eq!(shapes, vec![*full.last().expect("shape")]);
 }
@@ -97,7 +109,7 @@ fn a_solid_node_becomes_one_shape_with_border_coverage() {
         2,
     );
 
-    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()));
+    let shapes = shapes(&draw(&snapshot, &Dirty::all()));
     assert_eq!(shapes.len(), 1);
     assert_eq!(shapes[0].bounds, [0.0, 0.0, 20.0, 20.0]);
     assert_eq!(shapes[0].params, [4.0, 0.0, 0.0, 0.5]);
@@ -127,7 +139,7 @@ fn a_shadow_adds_a_separate_padded_instance() {
         0,
     );
 
-    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()));
+    let shapes = shapes(&draw(&snapshot, &Dirty::all()));
     assert_eq!(shapes.len(), 2);
     assert_eq!(shapes[0].extra, [0.0, 2.0, 3.0, 2.0]);
     assert_eq!(shapes[0].padding[0], 7.0);
@@ -149,7 +161,7 @@ fn absolute_clip_ranges_reach_the_shapes() {
         count: 2,
     };
 
-    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()));
+    let shapes = shapes(&draw(&snapshot, &Dirty::all()));
 
     assert_eq!(shapes.len(), 1);
     assert_eq!(shapes[0].padding, [1.0, 3.0, 2.0, 0.0]);
@@ -171,8 +183,8 @@ fn instances_are_a_projection_of_the_draw_commands() {
     let mut engine = TextEngine::new();
     let mut commands = Vec::new();
     draw_commands(&snapshot, &Dirty::all(), &mut engine, 1.0, &mut commands);
-    let shapes = shape_instances(&commands);
-    let decor = decoration_instances(&commands);
+    let shapes = shapes(&commands);
+    let decor = decor(&commands);
 
     let command_shapes: Vec<_> = commands
         .iter()
@@ -222,7 +234,7 @@ fn a_gradient_sets_the_angle_and_end_colors() {
         0,
     );
 
-    let shapes = shape_instances(&draw(&snapshot, &Dirty::all()));
+    let shapes = shapes(&draw(&snapshot, &Dirty::all()));
     assert_eq!(shapes.len(), 1);
     assert_eq!(shapes[0].extra[0], 90.0);
     assert_eq!(shapes[0].from[0], 10.0 / 255.0);

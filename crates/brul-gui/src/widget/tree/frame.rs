@@ -62,6 +62,7 @@ pub(super) fn build_scene(
     build_widget(&mut ctx, root, ClipRange::default(), None, false);
     let regular = ctx.regular;
     assemble_lines(&mut ctx, root, regular, buckets);
+    compile_clips(&mut scene);
     scene
 }
 
@@ -79,16 +80,13 @@ fn push_clip_node(
             offset: 0,
             count: 0,
         });
+    let count = parent_range.count + 1;
     let offset = ctx.scene.clips.len() as u32;
-    for at in parent_range.offset..parent_range.offset + parent_range.count {
-        let inherited = ctx.scene.clips[at as usize];
-        ctx.scene.clips.push(inherited);
-    }
-    ctx.scene.clips.push(rect);
-    let range = ClipRange {
-        offset,
-        count: parent_range.count + 1,
-    };
+    ctx.scene.clips.resize(
+        offset as usize + count as usize,
+        ClipRect::new(0, 0, 0, 0, 0),
+    );
+    let range = ClipRange { offset, count };
     ctx.scene.clip_nodes.push(ClipNode {
         parent,
         rect,
@@ -489,24 +487,19 @@ pub(super) fn patch_visual(
 }
 
 fn compile_clips(scene: &mut Scene) {
-    let mut clips = Vec::with_capacity(scene.clips.len());
     for index in 0..scene.clip_nodes.len() {
-        let parent = scene.clip_nodes[index]
-            .parent
-            .map(|parent| scene.clip_nodes[parent].range);
-        let offset = clips.len() as u32;
-        let count = if let Some(range) = parent {
-            clips.extend_from_slice(
-                &scene.clips[range.offset as usize..(range.offset + range.count) as usize],
+        let node = scene.clip_nodes[index];
+        let range = node.range;
+        if let Some(parent) = node.parent {
+            let parent_range = scene.clip_nodes[parent].range;
+            let start = parent_range.offset as usize;
+            scene.clips.copy_within(
+                start..start + parent_range.count as usize,
+                range.offset as usize,
             );
-            range.count + 1
-        } else {
-            1
-        };
-        clips.push(scene.clip_nodes[index].rect);
-        scene.clip_nodes[index].range = ClipRange { offset, count };
+        }
+        scene.clips[(range.offset + range.count - 1) as usize] = node.rect;
     }
-    scene.clips = clips;
 }
 
 fn refresh_lines(

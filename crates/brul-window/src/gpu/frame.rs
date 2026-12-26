@@ -1,11 +1,9 @@
-use std::rc::Rc;
-
 use brul_gpu::GpuColor;
 use brul_gpu::effect::EffectPhase;
-use brul_gui::{Atlas, Dirty, Scene, TextEngine, Texture};
+use brul_gui::{Atlas, Dirty, Scene, TextEngine};
 
 use crate::frame::{FrameStages, Mark, Stage};
-use crate::gpu_frame::{CLIP, DECOR, GLYPH, IMAGE, SHAPE, Upload};
+use crate::gpu_frame::{Buffer, DrawCounts, ImageRange};
 use crate::surface::FrameContext;
 
 use super::effects::EffectRange;
@@ -101,105 +99,46 @@ impl Gpu {
     ) -> bool {
         let (width, height) = surface.size();
         let atlas;
-        let shape_count;
-        let decor_count;
-        let glyph_count;
-        let image_ranges;
+        let counts: DrawCounts;
+        let image_ranges: Vec<ImageRange>;
         {
             let _mark = Mark::new(stages.as_deref_mut(), Stage::GpuBuffers);
-            let uploads = self.frame.update(snapshot, engine, dirty, context.scale);
+            self.frame.update(snapshot, engine, dirty, context.scale);
             atlas = engine.atlas();
-            let clip_len = self.frame.buffer(CLIP).len();
-            let shape_len = self.frame.buffer(SHAPE).len();
-            let decor_len = self.frame.buffer(DECOR).len();
-            let glyph_len = self.frame.buffer(GLYPH).len();
-            let image_len = self.frame.buffer(IMAGE).len();
-            let instance_len = shape_len + decor_len;
-            let quad_len = glyph_len + image_len;
-            let clip_grown = ensure_buffer(
-                &self.device,
-                &mut self.clip_buffer,
-                &mut self.clip_capacity,
-                clip_len,
-                "brul-clips",
-            );
-            let instance_grown = ensure_buffer(
-                &self.device,
-                &mut self.instance_buffer,
-                &mut self.instance_capacity,
-                instance_len,
-                "brul-shape-instances",
-            );
-            let quad_grown = ensure_buffer(
-                &self.device,
-                &mut self.quad_buffer,
-                &mut self.quad_capacity,
-                quad_len,
-                "brul-quad-instances",
-            );
-            if clip_grown || quad_grown {
+            let mut grown = [false; Buffer::ALL.len()];
+            for buffer in Buffer::ALL {
+                grown[buffer as usize] = self.ensure_frame_buffer(buffer);
+            }
+            if grown[Buffer::Clip as usize]
+                || grown[Buffer::Instance as usize]
+                || grown[Buffer::Quad as usize]
+                || grown[Buffer::QuadIndex as usize]
+            {
                 self.textures.invalidate();
             }
-            if clip_grown {
-                self.queue
-                    .write_buffer(&self.clip_buffer, 0, self.frame.buffer(CLIP));
-            }
-            if instance_grown {
-                write_split(
-                    &self.queue,
-                    &self.instance_buffer,
-                    self.frame.buffer(SHAPE),
-                    self.frame.buffer(DECOR),
-                    0,
-                    instance_len,
-                );
-            }
-            if quad_grown {
-                write_split(
-                    &self.queue,
-                    &self.quad_buffer,
-                    self.frame.buffer(GLYPH),
-                    self.frame.buffer(IMAGE),
-                    0,
-                    quad_len,
-                );
-            }
-            let grown = [clip_grown, instance_grown, quad_grown];
-            let mut ranges: [Option<(usize, usize)>; 3] = [None; 3];
-            for upload in &uploads {
-                let (physical, offset, end) = physical_range(upload, shape_len, glyph_len);
-                if !grown[physical] {
-                    merge_range(&mut ranges[physical], offset, end);
+            for buffer in Buffer::ALL {
+                if grown[buffer as usize] {
+                    let len = self.frame.length(buffer);
+                    if len > 0 {
+                        self.write_frame_buffer(buffer, 0, &self.frame.buffer(buffer)[..len]);
+                    }
                 }
             }
-            if let Some((offset, end)) = ranges[0] {
-                self.queue.write_buffer(
-                    &self.clip_buffer,
-                    offset as u64,
-                    &self.frame.buffer(CLIP)[offset..end],
-                );
+            for upload in self.frame.uploads() {
+                if !grown[upload.buffer as usize] {
+                    self.write_frame_buffer(
+                        upload.buffer,
+                        upload.offset,
+                        &self.frame.buffer(upload.buffer)
+                            [upload.offset..upload.offset + upload.len],
+                    );
+                }
             }
-            if let Some((offset, end)) = ranges[1] {
-                write_split(
-                    &self.queue,
-                    &self.instance_buffer,
-                    self.frame.buffer(SHAPE),
-                    self.frame.buffer(DECOR),
-                    offset,
-                    end,
-                );
-            }
-            if let Some((offset, end)) = ranges[2] {
-                write_split(
-                    &self.queue,
-                    &self.quad_buffer,
-                    self.frame.buffer(GLYPH),
-                    self.frame.buffer(IMAGE),
-                    offset,
-                    end,
-                );
-            }
-            if self.shape_bind_group.is_none() || clip_grown || instance_grown {
+            if self.shape_bind_group.is_none()
+                || grown[Buffer::Clip as usize]
+                || grown[Buffer::Instance as usize]
+                || grown[Buffer::ShapeIndex as usize]
+            {
                 self.shape_bind_group =
                     Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("brul-shape-bind-group"),
@@ -225,6 +164,14 @@ impl Gpu {
                                 binding: 2,
                                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                                     buffer: &self.clip_buffer,
+                                    offset: 0,
+                                    size: None,
+                                }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: &self.shape_index_buffer,
                                     offset: 0,
                                     size: None,
                                 }),
@@ -316,17 +263,8 @@ impl Gpu {
                     }
                 });
             }
-            shape_count = shape_len / brul_gpu::INSTANCE_SIZE as usize;
-            decor_count = decor_len / brul_gpu::INSTANCE_SIZE as usize;
-            glyph_count = glyph_len / brul_gpu::TEXTURE_INSTANCE_SIZE as usize;
-            image_ranges = self
-                .frame
-                .images()
-                .iter()
-                .map(|(start, count, texture)| {
-                    (*start + glyph_count as u32, *count, Rc::clone(texture))
-                })
-                .collect();
+            counts = self.frame.counts();
+            image_ranges = self.frame.images().to_vec();
         }
         let _mark = Mark::new(stages, Stage::Submit);
         let effect_ranges = self.effect_ranges.clone();
@@ -334,7 +272,7 @@ impl Gpu {
             surface,
             (width.max(1), height.max(1)),
             atlas,
-            (shape_count, decor_count, glyph_count),
+            counts,
             image_ranges,
             &effect_ranges,
         )
@@ -343,34 +281,29 @@ impl Gpu {
     fn draw_widgets<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
-        (shape_count, decor_count, glyph_count): (usize, usize, usize),
+        counts: DrawCounts,
         shape_bind_group: &'a wgpu::BindGroup,
         glyph_bind_group: Option<&'a wgpu::BindGroup>,
-        image_ranges: &'a [(u32, u32, Rc<Texture>)],
+        image_ranges: &'a [ImageRange],
         image_bind_groups: &'a [wgpu::BindGroup],
     ) {
-        if shape_count > 0 {
+        if counts.shapes > 0 {
             pass.set_pipeline(&self.shape_pipeline);
             pass.set_bind_group(0, shape_bind_group, &[]);
-            pass.draw(0..6, 0..shape_count as u32);
+            pass.draw(0..6, 0..counts.shapes as u32);
         }
-        if decor_count > 0 {
-            pass.set_pipeline(&self.shape_pipeline);
-            pass.set_bind_group(0, shape_bind_group, &[]);
-            pass.draw(0..6, shape_count as u32..(shape_count + decor_count) as u32);
-        }
-        if glyph_count > 0 || image_ranges.iter().any(|(_, count, _)| *count > 0) {
+        if counts.glyphs > 0 || image_ranges.iter().any(|image| image.count > 0) {
             pass.set_pipeline(&self.quad_pipeline);
             if let Some(group) = glyph_bind_group {
                 pass.set_bind_group(0, group, &[]);
-                pass.draw(0..6, 0..glyph_count as u32);
+                pass.draw(0..6, 0..counts.glyphs as u32);
             }
-            for ((start, count, _), group) in image_ranges.iter().zip(image_bind_groups) {
-                if *count == 0 {
+            for (image, group) in image_ranges.iter().zip(image_bind_groups) {
+                if image.count == 0 {
                     continue;
                 }
                 pass.set_bind_group(0, group, &[]);
-                pass.draw(0..6, *start..*start + *count);
+                pass.draw(0..6, image.start..image.start + image.count);
             }
         }
     }
@@ -406,41 +339,24 @@ impl Gpu {
         surface: &dyn crate::surface::Surface,
         (width, height): (u32, u32),
         atlas: &Atlas,
-        (shape_count, decor_count, glyph_count): (usize, usize, usize),
-        image_ranges: Vec<(u32, u32, Rc<Texture>)>,
+        counts: DrawCounts,
+        image_ranges: Vec<ImageRange>,
         effect_ranges: &[EffectRange],
     ) -> bool {
         self.textures.tick();
-        let glyph_bind_group = (glyph_count > 0).then(|| {
-            self.textures
-                .atlas(
-                    atlas,
-                    &Resources {
-                        device: &self.device,
-                        queue: &self.queue,
-                        viewport: &self.viewport_buffer,
-                        clips: &self.clip_buffer,
-                        instances: &self.quad_buffer,
-                    },
-                )
-                .clone()
-        });
+        let res = Resources {
+            device: &self.device,
+            queue: &self.queue,
+            viewport: &self.viewport_buffer,
+            clips: &self.clip_buffer,
+            instances: &self.quad_buffer,
+            quad_index: &self.quad_index_buffer,
+        };
+        let glyph_bind_group =
+            (counts.glyphs > 0).then(|| self.textures.atlas(atlas, &res).clone());
         let mut image_bind_groups = Vec::with_capacity(image_ranges.len());
-        for (_, _, texture) in &image_ranges {
-            image_bind_groups.push(
-                self.textures
-                    .image(
-                        texture,
-                        &Resources {
-                            device: &self.device,
-                            queue: &self.queue,
-                            viewport: &self.viewport_buffer,
-                            clips: &self.clip_buffer,
-                            instances: &self.quad_buffer,
-                        },
-                    )
-                    .clone(),
-            );
+        for image in &image_ranges {
+            image_bind_groups.push(self.textures.image(&image.texture, &res).clone());
         }
 
         let shape_bind_group = self.shape_bind_group.as_ref().expect("shape bind group");
@@ -532,7 +448,7 @@ impl Gpu {
             });
             self.draw_widgets(
                 &mut pass,
-                (shape_count, decor_count, glyph_count),
+                counts,
                 shape_bind_group,
                 glyph_bind_group.as_ref(),
                 &image_ranges,
@@ -641,6 +557,50 @@ impl Gpu {
         target_frame.present(surface, &self.queue);
         true
     }
+
+    fn ensure_frame_buffer(&mut self, buffer: Buffer) -> bool {
+        let (target, capacity, label) = match buffer {
+            Buffer::Clip => (&mut self.clip_buffer, &mut self.clip_capacity, "brul-clips"),
+            Buffer::Instance => (
+                &mut self.instance_buffer,
+                &mut self.instance_capacity,
+                "brul-shape-instances",
+            ),
+            Buffer::Quad => (
+                &mut self.quad_buffer,
+                &mut self.quad_capacity,
+                "brul-quad-instances",
+            ),
+            Buffer::ShapeIndex => (
+                &mut self.shape_index_buffer,
+                &mut self.shape_index_capacity,
+                "brul-shape-index",
+            ),
+            Buffer::QuadIndex => (
+                &mut self.quad_index_buffer,
+                &mut self.quad_index_capacity,
+                "brul-quad-index",
+            ),
+        };
+        ensure_buffer(
+            &self.device,
+            target,
+            capacity,
+            self.frame.length(buffer),
+            label,
+        )
+    }
+
+    fn write_frame_buffer(&self, buffer: Buffer, offset: usize, bytes: &[u8]) {
+        let target = match buffer {
+            Buffer::Clip => &self.clip_buffer,
+            Buffer::Instance => &self.instance_buffer,
+            Buffer::Quad => &self.quad_buffer,
+            Buffer::ShapeIndex => &self.shape_index_buffer,
+            Buffer::QuadIndex => &self.quad_index_buffer,
+        };
+        self.queue.write_buffer(target, offset as u64, bytes);
+    }
 }
 
 enum FrameTarget<'a> {
@@ -682,52 +642,6 @@ fn ensure_buffer(
     });
     *capacity = len;
     true
-}
-
-fn physical_range(upload: &Upload, shape_len: usize, glyph_len: usize) -> (usize, usize, usize) {
-    let base = match upload.buffer {
-        DECOR => shape_len,
-        IMAGE => glyph_len,
-        _ => 0,
-    };
-    let physical = match upload.buffer {
-        CLIP => 0,
-        SHAPE | DECOR => 1,
-        _ => 2,
-    };
-    (
-        physical,
-        base + upload.offset,
-        base + upload.offset + upload.len,
-    )
-}
-
-fn merge_range(range: &mut Option<(usize, usize)>, offset: usize, end: usize) {
-    *range = Some(match *range {
-        Some((start, previous_end)) => (start.min(offset), previous_end.max(end)),
-        None => (offset, end),
-    });
-}
-
-fn write_split(
-    queue: &wgpu::Queue,
-    buffer: &wgpu::Buffer,
-    left: &[u8],
-    right: &[u8],
-    offset: usize,
-    end: usize,
-) {
-    if end <= left.len() {
-        queue.write_buffer(buffer, offset as u64, &left[offset..end]);
-    } else if offset >= left.len() {
-        let split = left.len();
-        queue.write_buffer(buffer, offset as u64, &right[offset - split..end - split]);
-    } else {
-        let split = left.len();
-        let mut bytes = left[offset..].to_vec();
-        bytes.extend_from_slice(&right[..end - split]);
-        queue.write_buffer(buffer, offset as u64, &bytes);
-    }
 }
 
 #[cfg(test)]

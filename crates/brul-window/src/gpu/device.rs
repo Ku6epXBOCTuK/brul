@@ -245,6 +245,16 @@ impl Gpu {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let shape_pipeline_layout =
@@ -331,6 +341,16 @@ impl Gpu {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let quad_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -384,6 +404,18 @@ impl Gpu {
         let quad_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("brul-quad-instances"),
             size: brul_gpu::TEXTURE_INSTANCE_SIZE,
+            usage: brul_gpu::instance_usage(),
+            mapped_at_creation: false,
+        });
+        let shape_index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("brul-shape-index"),
+            size: size_of::<u32>() as u64,
+            usage: brul_gpu::instance_usage(),
+            mapped_at_creation: false,
+        });
+        let quad_index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("brul-quad-index"),
+            size: size_of::<u32>() as u64,
             usage: brul_gpu::instance_usage(),
             mapped_at_creation: false,
         });
@@ -478,9 +510,13 @@ impl Gpu {
             instance_capacity: 0,
             clip_buffer,
             clip_capacity: brul_gpu::CLIP_INSTANCE_SIZE as usize,
+            shape_index_buffer,
+            shape_index_capacity: size_of::<u32>(),
             quad_pipeline,
             quad_buffer,
             quad_capacity: brul_gpu::TEXTURE_INSTANCE_SIZE as usize,
+            quad_index_buffer,
+            quad_index_capacity: size_of::<u32>(),
             textures: Textures::new(quad_layout, nearest_sampler.clone()),
             frame: FrameCache::default(),
             effects_enabled,
