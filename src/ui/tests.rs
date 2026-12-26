@@ -19,7 +19,7 @@ use crate::{
 const NAMES: &[&str] = &[
     "shown", "label", "colour", "title", "on", "off", "x", "y", "ran", "seen", "code", "accent",
     "missing", "icon", "value", "script", "cleaned", "attach", "window", "first", "second",
-    "handled",
+    "handled", "count",
 ];
 
 fn unknown_theme() -> ViewError {

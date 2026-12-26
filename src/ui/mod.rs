@@ -62,6 +62,14 @@ impl DispatchPath {
             handlers,
         }
     }
+
+    fn widget_capabilities(tree: &WidgetTree, id: WidgetId) -> Vec<EventTarget> {
+        tree.path_to_id(id)
+            .into_iter()
+            .rev()
+            .map(EventTarget::Widget)
+            .collect()
+    }
 }
 
 pub(crate) struct AssemblyParts {

@@ -460,3 +460,93 @@ pub(super) fn window_semantic_key(ctx: &CapabilityContext, _event: &UiEvent) -> 
         .expect("seen");
     Ok(Dispatch::CONTINUE)
 }
+
+#[test]
+pub(super) fn window_raw_capability_runs_once_per_physical_input() {
+    fn fixed(width: u32, height: u32) -> brul_gui::LayoutStyle {
+        brul_gui::LayoutStyle {
+            width: brul_gui::Dimension::Px(width),
+            height: brul_gui::Dimension::Px(height),
+            ..brul_gui::LayoutStyle::default()
+        }
+    }
+    let reactive = brul::Reactive::new();
+    let graph = reactive.handle();
+    let grandchild = Widget::text("leaf").with_layout(fixed(20, 20));
+    let child = Widget::column(vec![grandchild]).with_layout(fixed(40, 40));
+    let root = Widget::column(vec![child]).with_layout(fixed(80, 80));
+    let component = component_with(graph.clone(), &["count"]);
+    fn count_window(ctx: &CapabilityContext, event: &RawUiEvent) -> HookResult {
+        assert_eq!(event.target, EventTarget::Window);
+        let current = ctx
+            .component()
+            .borrow()
+            .read("count")
+            .unwrap_or(Value::Number(0.0));
+        let Value::Number(total) = current else {
+            panic!("count");
+        };
+        ctx.component()
+            .borrow_mut()
+            .assign("count", Value::Number(total + 1.0))
+            .expect("assign");
+        Ok(Dispatch::CONTINUE)
+    }
+    let hooks = Hooks {
+        target: EventTarget::Window,
+        state: StateId::source("test", "window-raw-counter"),
+        component: Rc::clone(&component),
+        params: Vec::new(),
+        apply: probe_apply,
+        event: ignore_ui_event,
+        raw_event: count_window,
+        cleanup: |_| {},
+        events: EventSet::empty(),
+        raw_events: RawEventSet::from([brul_gui::RawKind::Press, brul_gui::RawKind::Release]),
+    };
+    let mut ui: Ui = Ui::assemble_with(
+        Rc::clone(&component),
+        Built {
+            widget: root,
+            bindings: Vec::new(),
+            handlers: Vec::new(),
+            props: Vec::new(),
+        },
+        ThemeIndex::new(0),
+        AssemblyParts {
+            queue: EventQueue::default(),
+            structures: Vec::new(),
+            capabilities: vec![hooks],
+            nested: Vec::new(),
+            states: Rc::new(RefCell::new(crate::States::default())),
+            event_sink: None,
+            clipboard: None,
+        },
+        Rc::new(RefCell::new(Vec::new())),
+        false,
+    );
+    ui.tree
+        .borrow_mut()
+        .layout(
+            &mut TextEngine::new(),
+            Size {
+                width: 80,
+                height: 80,
+            },
+            1.0,
+        )
+        .expect("layout");
+
+    component
+        .borrow_mut()
+        .assign("count", Value::Number(0.0))
+        .expect("seed count");
+    let down = ui.tree.borrow_mut().pointer_raw_down(5, 5).expect("down");
+    assert!(down.len() > 1);
+    ui.dispatch(&down).expect("dispatch down");
+    assert_eq!(component.borrow().read("count"), Ok(Value::Number(1.0)));
+
+    let up = ui.tree.borrow_mut().pointer_raw_up(5, 5).expect("up");
+    ui.dispatch(&up).expect("dispatch up");
+    assert_eq!(component.borrow().read("count"), Ok(Value::Number(2.0)));
+}

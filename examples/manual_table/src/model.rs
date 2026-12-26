@@ -50,6 +50,7 @@ struct Row {
     value_number: Option<i64>,
     status: Arc<str>,
     status_key: Arc<str>,
+    view_pos: usize,
 }
 
 impl Row {
@@ -72,6 +73,7 @@ impl Row {
             value,
             status_key: Arc::from(status.to_lowercase()),
             status,
+            view_pos: 0,
         }
     }
 
@@ -89,8 +91,7 @@ impl Row {
 pub struct TableModel {
     rows: Vec<Row>,
     index: HashMap<RowId, usize>,
-    order: Vec<RowId>,
-    view_index: HashMap<RowId, usize>,
+    order: Vec<usize>,
     sort: Option<(Column, bool)>,
     next_id: u64,
     version: u64,
@@ -116,7 +117,6 @@ impl TableModel {
             rows,
             index: HashMap::new(),
             order: Vec::new(),
-            view_index: HashMap::new(),
             sort: None,
             next_id: count as u64 + 1,
             version: 0,
@@ -127,13 +127,12 @@ impl TableModel {
 
     fn rebuild(&mut self) {
         self.index.clear();
-        for (index, row) in self.rows.iter().enumerate() {
-            self.index.insert(row.id, index);
+        for (slot, row) in self.rows.iter().enumerate() {
+            self.index.insert(row.id, slot);
         }
-        self.order.clear();
+        self.order = (0..self.rows.len()).collect();
         if let Some((column, descending)) = self.sort {
-            let mut indices: Vec<usize> = (0..self.rows.len()).collect();
-            indices.sort_by(|&left, &right| {
+            self.order.sort_by(|&left, &right| {
                 let ordering = compare(&self.rows[left], &self.rows[right], column);
                 if descending {
                     ordering.reverse()
@@ -141,29 +140,18 @@ impl TableModel {
                     ordering
                 }
             });
-            self.order
-                .extend(indices.into_iter().map(|index| self.rows[index].id));
-        } else {
-            self.order.extend(self.rows.iter().map(|row| row.id));
         }
-        self.rebuild_view_index();
+        self.rebuild_view_positions(0);
     }
 
-    fn rebuild_view_index(&mut self) {
-        self.view_index.clear();
-        for (position, &id) in self.order.iter().enumerate() {
-            self.view_index.insert(id, position);
+    fn rebuild_view_positions(&mut self, from: usize) {
+        for position in from..self.order.len() {
+            self.rows[self.order[position]].view_pos = position;
         }
     }
 
-    fn update_view_index_from(&mut self, start: usize) {
-        for (position, &id) in self.order.iter().enumerate().skip(start) {
-            self.view_index.insert(id, position);
-        }
-    }
-
-    fn compare_at(&self, left: RowId, right: &Row, column: Column, descending: bool) -> Ordering {
-        let ordering = compare(&self.rows[self.index[&left]], right, column);
+    fn compare_at(&self, slot: usize, row: &Row, column: Column, descending: bool) -> Ordering {
+        let ordering = compare(&self.rows[slot], row, column);
         if descending {
             ordering.reverse()
         } else {
@@ -180,17 +168,17 @@ impl TableModel {
     }
 
     pub fn row_at_view(&self, index: usize) -> Option<RowId> {
-        self.order.get(index).copied()
+        self.order.get(index).map(|&slot| self.rows[slot].id)
     }
 
     pub fn view_index(&self, id: RowId) -> Option<usize> {
-        self.view_index.get(&id).copied()
+        self.index.get(&id).map(|&slot| self.rows[slot].view_pos)
     }
 
     pub fn cell(&self, id: RowId, column: Column) -> Option<Arc<str>> {
         self.index
             .get(&id)
-            .map(|&index| self.rows[index].cell(column))
+            .map(|&slot| self.rows[slot].cell(column))
     }
 
     pub fn sort_order(&self) -> Option<(Column, bool)> {
@@ -218,7 +206,6 @@ impl TableModel {
         let id = RowId(self.next_id);
         self.next_id += 1;
         let row = Row::new(id, format!("New row {}", id.0), "0", "todo");
-        let index = self.rows.len();
         let position = if let Some((column, descending)) = self.sort {
             self.order.partition_point(|&existing| {
                 self.compare_at(existing, &row, column, descending).is_le()
@@ -226,31 +213,31 @@ impl TableModel {
         } else {
             self.order.len()
         };
+        let slot = self.rows.len();
         self.rows.push(row);
-        self.index.insert(id, index);
-        self.order.insert(position, id);
-        self.view_index.insert(id, position);
-        self.update_view_index_from(position + 1);
+        self.index.insert(id, slot);
+        self.order.insert(position, slot);
+        self.rebuild_view_positions(position);
         self.changed();
         id
     }
 
     pub fn delete_row(&mut self, id: RowId) -> bool {
-        let Some(index) = self.index.get(&id).copied() else {
+        let Some(slot) = self.index.get(&id).copied() else {
             return false;
         };
+        let position = self.rows[slot].view_pos;
         let last = self.rows.len() - 1;
-        self.rows.swap_remove(index);
+        self.rows.swap_remove(slot);
         self.index.remove(&id);
-        if index != last {
-            let moved = self.rows[index].id;
-            self.index.insert(moved, index);
+        if slot != last {
+            let moved = self.rows[slot].id;
+            self.index.insert(moved, slot);
+            let moved_position = self.rows[slot].view_pos;
+            self.order[moved_position] = slot;
         }
-        if let Some(position) = self.view_index.get(&id).copied() {
-            self.order.remove(position);
-            self.view_index.remove(&id);
-            self.update_view_index_from(position);
-        }
+        self.order.remove(position);
+        self.rebuild_view_positions(position);
         self.changed();
         true
     }
@@ -259,10 +246,10 @@ impl TableModel {
         if !column.editable() {
             return false;
         }
-        let Some(&index) = self.index.get(&id) else {
+        let Some(&slot) = self.index.get(&id) else {
             return false;
         };
-        let current = &self.rows[index];
+        let current = &self.rows[slot];
         let same = match column {
             Column::Title => current.title.as_ref() == text,
             Column::Value => current.value.as_ref() == text,
@@ -272,7 +259,7 @@ impl TableModel {
         if same {
             return false;
         }
-        let row = &mut self.rows[index];
+        let row = &mut self.rows[slot];
         match column {
             Column::Title => {
                 row.title_key = Arc::from(text.to_lowercase());
@@ -291,21 +278,16 @@ impl TableModel {
         }
         if let Some((sorted, descending)) = self.sort
             && sorted == column
-            && let Some(position) = self.view_index.get(&id).copied()
         {
-            let updated = row.clone();
+            let position = self.rows[slot].view_pos;
+            let updated = self.rows[slot].clone();
             self.order.remove(position);
             let new_position = self.order.partition_point(|&existing| {
-                let ordering = compare(&self.rows[self.index[&existing]], &updated, column);
-                let ordering = if descending {
-                    ordering.reverse()
-                } else {
-                    ordering
-                };
-                ordering.is_le()
+                self.compare_at(existing, &updated, column, descending)
+                    .is_le()
             });
-            self.order.insert(new_position, id);
-            self.update_view_index_from(new_position);
+            self.order.insert(new_position, slot);
+            self.rebuild_view_positions(position.min(new_position));
         }
         self.changed();
         true
@@ -344,5 +326,43 @@ mod tests {
         model.sort_by(Column::Title);
         assert_eq!(model.row_at_view(0).unwrap().0, 3);
         assert_eq!(model.row_count(), 3);
+    }
+
+    fn assert_view_positions(model: &TableModel) {
+        let mut rows = Vec::new();
+        for position in 0..model.row_count() {
+            let id = model.row_at_view(position).expect("row");
+            assert_eq!(model.view_index(id), Some(position));
+            rows.push(id);
+        }
+        rows.sort();
+        rows.dedup();
+        assert_eq!(rows.len(), model.row_count());
+    }
+
+    #[test]
+    fn view_positions_stay_consistent_across_edits() {
+        let mut model = TableModel::generate(8);
+        assert_view_positions(&model);
+        model.sort_by(Column::Value);
+        assert_view_positions(&model);
+        let added = model.add_row();
+        assert_view_positions(&model);
+        assert!(model.set_cell(added, Column::Value, "9500".to_owned()));
+        assert_view_positions(&model);
+        assert!(model.delete_row(model.row_at_view(3).unwrap()));
+        assert_view_positions(&model);
+    }
+
+    #[test]
+    fn set_cell_updates_positions_when_a_row_moves_right() {
+        let mut model = TableModel::generate(3);
+        model.sort_by(Column::Value);
+        assert_eq!(model.view_index(super::RowId(1)), Some(0));
+        assert!(model.set_cell(super::RowId(1), Column::Value, "200".to_owned()));
+        assert_eq!(model.view_index(super::RowId(1)), Some(2));
+        assert_eq!(model.view_index(super::RowId(2)), Some(0));
+        assert_eq!(model.view_index(super::RowId(3)), Some(1));
+        assert_view_positions(&model);
     }
 }

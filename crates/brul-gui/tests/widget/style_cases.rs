@@ -149,7 +149,14 @@ fn hover_switches_style_snapshot() {
 
     assert_eq!(
         tree.pointer_raw_moved(10, 10).expect("move"),
-        vec![DispatchEvent::raw(id, RawEvent::pointer_enter())]
+        vec![
+            DispatchEvent::Raw(brul_gui::RawUiEvent::window(RawEvent::pointer_move(
+                10,
+                10,
+                KeyModifiers::default()
+            ))),
+            DispatchEvent::raw(id, RawEvent::pointer_enter())
+        ]
     );
     tree.set_hovered(id, true);
     {
@@ -161,7 +168,10 @@ fn hover_switches_style_snapshot() {
 
     assert_eq!(
         tree.pointer_raw_leave(),
-        vec![DispatchEvent::raw(id, RawEvent::pointer_leave())]
+        vec![
+            DispatchEvent::Raw(brul_gui::RawUiEvent::window(RawEvent::pointer_leave())),
+            DispatchEvent::raw(id, RawEvent::pointer_leave())
+        ]
     );
     tree.set_hovered(id, false);
     let snapshot = tree.snapshot().expect("snapshot");
@@ -478,7 +488,12 @@ fn scroll_refreshes_hover_to_the_widget_under_the_pointer() {
     assert!(refreshed.contains(&DispatchEvent::raw(first_id, RawEvent::pointer_leave())));
     assert!(refreshed.contains(&DispatchEvent::raw(second_id, RawEvent::pointer_enter())));
     assert!(tree.refresh_hover().is_empty());
-    assert!(tree.pointer_raw_moved(10, 10).expect("move").is_empty());
+    assert_eq!(
+        tree.pointer_raw_moved(10, 10).expect("move"),
+        vec![DispatchEvent::Raw(brul_gui::RawUiEvent::window(
+            RawEvent::pointer_move(10, 10, KeyModifiers::default())
+        ))]
+    );
 
     let left = tree.pointer_raw_leave();
     assert!(left.contains(&DispatchEvent::raw(second_id, RawEvent::pointer_leave())));

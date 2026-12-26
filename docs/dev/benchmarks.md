@@ -522,3 +522,31 @@ What changed:
   and GPU-complete time, owned by BRUL-904 and BRUL-906.
 - Sorting 100 000 rows still takes 54.8 ms against 13.56 ms in the reference.
   That path is BRUL-923.
+
+## 2026-12-26, one raw delivery per physical input (BRUL-923)
+
+Measured on the same machine, toolchain, viewport and command as the BRUL-922
+section:
+`cargo bench -p manual_table --bench frame -- "manual_table/cpu/100000/sort"`.
+`WidgetTree` emits one window-targeted raw event at the start of each physical
+input batch. `Ui` calls window raw capabilities once per batch and keeps widget
+raw delivery per hit-path node. `PointerPolicy` derives the pressed path and
+hover path from `build.hit` and `build.path_to`. `TableModel` stores slots in
+`order` and `view_pos` on each row, so sorting no longer rebuilds `index` or the
+`view_index` hash map.
+
+| Scenario     | BRUL CPU | Reference CPU |
+| ------------ | -------: | ------------: |
+| sort 100 000 | 13.88 ms |      13.56 ms |
+
+What changed:
+
+- The earlier 54.8 ms sort was four model rebuilds per click, not a slow sort or
+  a slow `view_index` rebuild. One `TableModel::rebuild` took about 13.5 ms
+  before this change; `view_index` was about 1.65 ms of that.
+- Window raw capabilities ran once for each of the four nodes in the hit path.
+  `TableApp` sorted on every press, and four toggles left the same sorted order,
+  so capture tests did not catch the duplicate work.
+- `order: Vec<usize>` and `view_pos` remove the `view_index` hash map and the
+  `index` rebuild on sort. Sorting uses `sort_by`, not `sort_unstable_by`:
+  string comparisons dominate, and the stable sort needs fewer of them.

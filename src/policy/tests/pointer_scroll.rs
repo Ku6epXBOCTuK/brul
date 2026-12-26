@@ -350,11 +350,10 @@ pub(super) fn a_click_in_a_disabled_subtree_does_not_click() {
     );
     let modifiers = KeyModifiers::default();
 
-    ui.dispatch_raw(&[
-        raw(root_id, RawEvent::press(5, 5, modifiers)),
-        raw(root_id, RawEvent::release(5, 5, modifiers)),
-    ])
-    .expect("dispatch");
+    ui.dispatch_raw(&[raw(root_id, RawEvent::press(5, 5, modifiers))])
+        .expect("dispatch press");
+    ui.dispatch_raw(&[raw(root_id, RawEvent::release(5, 5, modifiers))])
+        .expect("dispatch release");
 
     assert_eq!(seen(), ["click"]);
 }

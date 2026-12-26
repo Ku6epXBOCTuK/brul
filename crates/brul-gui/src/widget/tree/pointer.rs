@@ -51,10 +51,13 @@ impl WidgetTree {
         self.pointer = Some((x, y));
         self.hover_dirty = false;
         self.collect_active_path();
-        let mut events = self.hover_diff();
+        let modifiers = self.modifiers;
+        let mut events = vec![DispatchEvent::Raw(RawUiEvent::window(
+            RawEvent::pointer_move(x, y, modifiers),
+        ))];
+        events.extend(self.hover_diff());
 
         if !self.pressed.is_empty() {
-            let modifiers = self.modifiers;
             for &id in self.pressed.iter().rev() {
                 events.push(DispatchEvent::raw(
                     id,
@@ -77,7 +80,11 @@ impl WidgetTree {
             return Vec::new();
         }
         self.collect_active_path();
-        self.hover_diff()
+        let mut events = vec![DispatchEvent::Raw(RawUiEvent::window(
+            RawEvent::pointer_move(x, y, self.modifiers),
+        ))];
+        events.extend(self.hover_diff());
+        events
     }
 
     fn hover_diff(&mut self) -> Vec<DispatchEvent> {
@@ -106,7 +113,9 @@ impl WidgetTree {
         self.pressed.clear();
         let modifiers = self.modifiers;
 
-        let mut events = Vec::new();
+        let mut events = vec![DispatchEvent::Raw(RawUiEvent::window(RawEvent::press(
+            x, y, modifiers,
+        )))];
         let mut dragging = false;
         let mut blocked = false;
         for &id in path.iter().rev() {
@@ -138,8 +147,11 @@ impl WidgetTree {
         let pressed = std::mem::take(&mut self.pressed);
         let path = std::mem::take(&mut self.hit_scratch.active);
 
-        let mut events = Vec::new();
         let modifiers = self.modifiers;
+        let mut events = vec![DispatchEvent::Raw(RawUiEvent::window(RawEvent::release(
+            x, y, modifiers,
+        )))];
+        events.reserve(pressed.len());
         for &id in pressed.iter().rev() {
             events.push(DispatchEvent::raw(id, RawEvent::release(x, y, modifiers)));
         }
@@ -152,7 +164,10 @@ impl WidgetTree {
         self.hover_dirty = false;
         let hovered = std::mem::take(&mut self.hovered);
         let pressed = std::mem::take(&mut self.pressed);
-        let mut events = Vec::with_capacity(hovered.len() + pressed.len());
+        let mut events = vec![DispatchEvent::Raw(RawUiEvent::window(
+            RawEvent::pointer_leave(),
+        ))];
+        events.reserve(hovered.len() + pressed.len());
 
         for &id in hovered.iter().rev() {
             events.push(DispatchEvent::raw(id, RawEvent::pointer_leave()));

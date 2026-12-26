@@ -227,10 +227,12 @@ fn pointer_move_reaches_the_pressed_path_with_modifiers() {
 
     tree.pointer_raw_up(5, 5).expect("up");
     let moved = tree.pointer_raw_moved(7, 9).expect("move");
-    assert!(!moved.iter().any(|event| matches!(
-        event,
-        DispatchEvent::Raw(raw) if raw.event.kind() == brul_gui::RawKind::PointerMove
-    )));
+    assert_eq!(
+        moved,
+        vec![DispatchEvent::Raw(brul_gui::RawUiEvent::window(
+            RawEvent::pointer_move(7, 9, modifiers)
+        ))]
+    );
 }
 
 #[test]

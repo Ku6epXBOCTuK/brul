@@ -44,9 +44,16 @@ impl Ui {
     }
 
     pub fn dispatch(&mut self, events: &[DispatchEvent]) -> Result<Vec<WindowCommand>, RunError> {
+        let mut window_raw_done = false;
         for event in events {
             match event {
-                DispatchEvent::Raw(raw) => self.dispatch_raw_event(raw)?,
+                DispatchEvent::Raw(raw) => {
+                    if !window_raw_done {
+                        self.dispatch_window_raw(raw)?;
+                        window_raw_done = true;
+                    }
+                    self.dispatch_widget_raw(raw)?;
+                }
                 DispatchEvent::Semantic(semantic) => match &semantic.event {
                     Event::Timer { owner, function } => {
                         let component = self
@@ -71,15 +78,34 @@ impl Ui {
     }
 
     pub fn dispatch_raw(&mut self, events: &[RawUiEvent]) -> Result<Vec<WindowCommand>, RunError> {
+        let mut window_raw_done = false;
         for event in events {
-            self.dispatch_raw_event(event)?;
+            if !window_raw_done {
+                self.dispatch_window_raw(event)?;
+                window_raw_done = true;
+            }
+            self.dispatch_widget_raw(event)?;
             self.pump_events()?;
         }
         Ok(self.take_commands())
     }
 
-    fn dispatch_raw_event(&self, event: &RawUiEvent) -> Result<(), RunError> {
-        let path = DispatchPath::new(&self.tree.borrow(), event.target);
+    fn dispatch_window_raw(&self, event: &RawUiEvent) -> Result<(), RunError> {
+        let kind = event.event.kind().dispatch_kind();
+        self.dispatch_capabilities(
+            &[EventTarget::Window],
+            event,
+            |hooks| hooks.raw_events.contains(kind),
+            |hooks, context, event| (hooks.raw_event)(context, event),
+        )?;
+        Ok(())
+    }
+
+    fn dispatch_widget_raw(&self, event: &RawUiEvent) -> Result<(), RunError> {
+        let EventTarget::Widget(id) = event.target else {
+            return Ok(());
+        };
+        let path = DispatchPath::widget_capabilities(&self.tree.borrow(), id);
         let kind = event.event.kind().dispatch_kind();
         self.dispatch_capabilities(
             &path,
@@ -100,7 +126,12 @@ impl Ui {
                     call(&event.component, event.call.as_ref(), event.arguments)?;
                 }
                 runtime::Pending::Ui(event) => self.dispatch_event(&event)?,
-                runtime::Pending::Raw(event) => self.dispatch_raw_event(&event)?,
+                runtime::Pending::Raw(event) => {
+                    if event.target == EventTarget::Window {
+                        self.dispatch_window_raw(&event)?;
+                    }
+                    self.dispatch_widget_raw(&event)?;
+                }
             }
         }
         Err(RunError::EventDepth)
@@ -108,14 +139,14 @@ impl Ui {
 
     fn dispatch_capabilities<E>(
         &self,
-        path: &DispatchPath,
+        targets: &[EventTarget],
         event: &E,
         accepts: impl Fn(&Hooks) -> bool,
         invoke: impl Fn(&Hooks, &CapabilityContext, &E) -> HookResult,
     ) -> HookResult {
         let handled = Rc::new(Cell::new(false));
         let mut result = Dispatch::CONTINUE;
-        'targets: for target in &path.capabilities {
+        'targets: for target in targets {
             for owner in self.owners.capabilities(target) {
                 if !accepts(&owner.hooks) {
                     continue;
@@ -154,7 +185,7 @@ impl Ui {
         let path = DispatchPath::new(&self.tree.borrow(), event.target);
         let kind = event.event.kind().dispatch_kind();
         let dispatch = self.dispatch_capabilities(
-            &path,
+            &path.capabilities,
             event,
             |hooks| hooks.events.contains(kind),
             |hooks, context, event| (hooks.event)(context, event),

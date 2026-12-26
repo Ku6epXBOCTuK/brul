@@ -100,6 +100,23 @@ fn incremental_captures_match_full_frame_fixtures() {
     run::<Scene>(None).expect("headless fixture comparison");
 }
 
+#[test]
+fn one_header_click_sorts_once() {
+    let (mut runtime, tree, mut headless) = setup();
+    step(&mut runtime, &tree, &mut headless, Action::Hover(430, 236));
+    step(&mut runtime, &tree, &mut headless, Action::Press(430, 236));
+    step(
+        &mut runtime,
+        &tree,
+        &mut headless,
+        Action::Release(430, 236),
+    );
+    assert_eq!(
+        runtime.component().borrow().read("sort"),
+        Ok(Value::from("title-asc"))
+    );
+}
+
 fn scroll_offset(runtime: &Runtime) -> f64 {
     match runtime.component().borrow().read("scroll") {
         Ok(Value::Number(value)) => value,
