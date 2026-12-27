@@ -124,7 +124,7 @@ pub use texture::{
 pub use theme::{ThemeChannel, ThemeIndex, ThemeSwitch};
 pub use widget::{
     Anchor, BorderMode, BorderSegment, CaretArea, ChildSpec, Class, ClipRange, ClipboardData,
-    Dirty, DispatchEvent, DragRegion, EditBuffer, EditError, Event, EventKind, EventSet,
+    Dirty, DirtyIter, DispatchEvent, DragRegion, EditBuffer, EditError, Event, EventKind, EventSet,
     EventTarget, FunctionName, ImeApplyOutcome, ImeKind, KeyCode, KeyModifiers, KeyPress, Layers,
     LineBreakMode, NODE_SIZES, NamedKey, PhysicalKeyCode, PlatformViewId, PlatformViewSpec,
     Position, RawEvent, RawEventSet, RawKind, RawUiEvent, Scene, SceneItem, SnapshotContent,

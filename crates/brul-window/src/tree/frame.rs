@@ -122,7 +122,7 @@ where
         let capture_pending = !self.captures.is_empty();
         #[cfg(not(debug_assertions))]
         let capture_pending = false;
-        let policy = if capture_pending || crate::perf::measuring() {
+        let policy = if capture_pending {
             FramePolicy::Forced
         } else {
             FramePolicy::Incremental

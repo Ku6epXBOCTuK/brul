@@ -637,4 +637,5 @@ pub(super) struct Scratch {
     pub(super) changed: Vec<WidgetId>,
     pub(super) touched: Vec<Slot>,
     pub(super) buckets: Vec<Vec<crate::widget::SceneItem>>,
+    pub(super) dirty: crate::widget::Dirty,
 }

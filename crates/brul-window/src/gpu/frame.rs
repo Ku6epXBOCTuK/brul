@@ -196,41 +196,7 @@ impl Gpu {
                 self.viewport = viewport;
             }
             if self.effects_enabled {
-                let mut effects_changed = dirty.is_full();
-                if !effects_changed {
-                    for id in dirty {
-                        let active = snapshot.index.get(&id).is_some_and(|&i| {
-                            let node = &snapshot.items[i];
-                            node.effect.as_ref().is_some_and(|spec| {
-                                node.width > 0
-                                    && node.height > 0
-                                    && context.effects.get(spec.name).is_some()
-                            })
-                        });
-                        let was_present = self.effect_nodes.remove(&id);
-                        effects_changed |= active || was_present;
-                        if active {
-                            self.effect_nodes.insert(id);
-                        }
-                    }
-                }
-                if effects_changed {
-                    let (instances, ranges) = super::effects::instances(snapshot, context.effects);
-                    self.effect_nodes = snapshot
-                        .items
-                        .iter()
-                        .filter(|node| {
-                            node.effect.as_ref().is_some_and(|spec| {
-                                node.width > 0
-                                    && node.height > 0
-                                    && context.effects.get(spec.name).is_some()
-                            })
-                        })
-                        .map(|node| node.id)
-                        .collect();
-                    self.effect_instances = instances;
-                    self.effect_ranges = ranges;
-                }
+                self.effect_cache.update(snapshot, dirty, context.effects);
                 let effect_capacity = self.effect_capacity;
                 let mut writer = super::effects::EffectWriter::new(
                     &self.device,
@@ -243,12 +209,12 @@ impl Gpu {
                     &mut writer,
                     context.clock,
                     [width as f32, height as f32, 0.0, 0.0],
-                    &self.effect_instances,
+                    &self.effect_cache.instances,
                 );
                 if self.effect_capacity != effect_capacity {
                     self.scratch.effect_bind_groups = [None, None];
                 }
-                self.effect_ranges.retain(|range| {
+                self.effect_cache.ranges.retain(|range| {
                     let Some(def) = context.effects.get(range.name) else {
                         return false;
                     };
@@ -283,7 +249,7 @@ impl Gpu {
                 .extend_from_slice(self.frame.images());
         }
         let _mark = Mark::new(stages, Stage::Submit);
-        let effect_ranges = std::mem::take(&mut self.effect_ranges);
+        let effect_ranges = std::mem::take(&mut self.effect_cache.ranges);
         let presented = self.present_frame(
             surface,
             (width.max(1), height.max(1)),
@@ -291,7 +257,7 @@ impl Gpu {
             counts,
             &effect_ranges,
         );
-        self.effect_ranges = effect_ranges;
+        self.effect_cache.ranges = effect_ranges;
         presented
     }
 

@@ -4,9 +4,9 @@ mod effects;
 mod frame;
 mod textures;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use brul_gui::{Color, WidgetId};
+use brul_gui::Color;
 
 #[cfg(debug_assertions)]
 use crate::capture::PixelFormat;
@@ -60,9 +60,7 @@ pub(crate) struct Gpu {
     effect_sampler: wgpu::Sampler,
     effect_uniform_buffer: wgpu::Buffer,
     effect_uploads: EffectUploadCache,
-    effect_nodes: HashSet<WidgetId>,
-    effect_instances: Vec<brul_gpu::effect::EffectInstance>,
-    effect_ranges: Vec<effects::EffectRange>,
+    effect_cache: effects::EffectCache,
     effect_buffer: wgpu::Buffer,
     effect_capacity: usize,
     effect_backdrop: wgpu::Texture,

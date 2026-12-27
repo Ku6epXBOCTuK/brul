@@ -64,7 +64,7 @@ fn visual_scroll_keeps_layout_and_matches_a_fresh_frame() {
     let incremental = tree.snapshot().expect("snapshot").clone();
     let dirty = tree.take_dirty();
     assert!(
-        !dirty.geometry.is_empty() && dirty.visual.is_empty() && !dirty.rebuild,
+        dirty.geometry().next().is_some() && dirty.visual().next().is_none() && !dirty.is_full(),
         "expected a geometry-only frame, got {dirty:?}"
     );
 
@@ -85,8 +85,8 @@ fn focus_change_marks_only_the_focused_widget() {
     assert!(tree.set_focused(Some(ids[2])));
     let snapshot = tree.snapshot().expect("snapshot").clone();
     let dirty = tree.take_dirty();
-    assert_eq!(dirty.visual, vec![ids[2]]);
-    assert!(dirty.geometry.is_empty());
+    assert_eq!(dirty.visual().collect::<Vec<_>>(), vec![ids[2]]);
+    assert!(dirty.geometry().next().is_none());
 
     assert!(tree.set_focused(Some(ids[3])));
     let snapshot_after = tree.snapshot().expect("snapshot").clone();
@@ -145,7 +145,7 @@ fn replace_all_children_reuses_nodes_for_paint_changes() {
 
     let updated = Widget::column(vec![cell(ids[0], green), cell(ids[1], green)]).with_id(root_id);
     assert!(tree.replace_all_children(root_id, updated.into_children()));
-    assert_eq!(tree.take_dirty().visual, vec![ids[0]]);
+    assert_eq!(tree.take_dirty().visual().collect::<Vec<_>>(), vec![ids[0]]);
     let incremental = tree.snapshot().expect("snapshot").clone();
     assert_eq!(
         before.item(ids[1]).expect("unchanged").style,
@@ -218,7 +218,7 @@ fn grid_lines_follow_visual_scroll_without_relayout() {
     let incremental = tree.snapshot().expect("snapshot").clone();
     let dirty = tree.take_dirty();
     assert!(
-        !dirty.geometry.is_empty() && dirty.visual.is_empty() && !dirty.rebuild,
+        dirty.geometry().next().is_some() && dirty.visual().next().is_none() && !dirty.is_full(),
         "expected a geometry-only frame, got {dirty:?}"
     );
 

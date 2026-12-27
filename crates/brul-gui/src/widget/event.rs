@@ -121,86 +121,224 @@ impl RawUiEvent {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DirtyMode {
+    #[default]
+    Clean,
+    All,
+    Clock,
+    Patch,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DirtyIds(Vec<WidgetId>);
+
+impl DirtyIds {
+    pub fn contains(&self, id: WidgetId) -> bool {
+        self.0.binary_search(&id).is_ok()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn iter(&self) -> std::iter::Copied<std::slice::Iter<'_, WidgetId>> {
+        self.0.iter().copied()
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub fn insert(&mut self, id: WidgetId) -> bool {
+        match self.0.binary_search(&id) {
+            Ok(_) => false,
+            Err(at) => {
+                self.0.insert(at, id);
+                true
+            }
+        }
+    }
+
+    pub fn extend(&mut self, ids: impl IntoIterator<Item = WidgetId>) {
+        for id in ids {
+            self.insert(id);
+        }
+    }
+}
+
+impl FromIterator<WidgetId> for DirtyIds {
+    fn from_iter<T: IntoIterator<Item = WidgetId>>(iter: T) -> Self {
+        let mut ids = Self::default();
+        ids.extend(iter);
+        ids
+    }
+}
+
+impl<'a> IntoIterator for &'a DirtyIds {
+    type Item = WidgetId;
+    type IntoIter = std::iter::Copied<std::slice::Iter<'a, WidgetId>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+pub struct DirtyIter<'a> {
+    geometry: Option<std::iter::Copied<std::slice::Iter<'a, WidgetId>>>,
+    visual: Option<std::iter::Copied<std::slice::Iter<'a, WidgetId>>>,
+}
+
+impl Iterator for DirtyIter<'_> {
+    type Item = WidgetId;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(ids) = self.geometry.as_mut() {
+            if let Some(id) = ids.next() {
+                return Some(id);
+            }
+            self.geometry = None;
+        }
+        self.visual.as_mut()?.next()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dirty {
-    pub geometry: Vec<WidgetId>,
-    pub visual: Vec<WidgetId>,
-    pub clock: bool,
-    pub rebuild: bool,
+    mode: DirtyMode,
+    geometry: DirtyIds,
+    visual: DirtyIds,
 }
 
 impl Dirty {
     pub fn all() -> Self {
         Self {
-            rebuild: true,
+            mode: DirtyMode::All,
             ..Self::default()
         }
     }
 
     pub fn clock() -> Self {
         Self {
-            clock: true,
+            mode: DirtyMode::Clock,
             ..Self::default()
         }
     }
 
-    pub fn from_ids(ids: impl Into<Vec<WidgetId>>) -> Self {
-        Self {
-            visual: ids.into(),
-            ..Self::default()
-        }
+    pub fn from_ids(ids: impl IntoIterator<Item = WidgetId>) -> Self {
+        let mut dirty = Self::default();
+        dirty.extend_visual(ids);
+        dirty
     }
 
     pub fn clear(&mut self) {
         self.geometry.clear();
         self.visual.clear();
-        self.clock = false;
-        self.rebuild = false;
+        self.mode = DirtyMode::Clean;
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.rebuild && !self.clock && self.geometry.is_empty() && self.visual.is_empty()
+        self.mode == DirtyMode::Clean
     }
 
     pub fn is_full(&self) -> bool {
-        self.rebuild
+        self.mode == DirtyMode::All
+    }
+
+    pub fn is_clock(&self) -> bool {
+        self.mode == DirtyMode::Clock
     }
 
     pub fn contains(&self, id: WidgetId) -> bool {
-        self.rebuild || self.geometry.contains(&id) || self.visual.contains(&id)
+        match self.mode {
+            DirtyMode::All => true,
+            DirtyMode::Patch => self.geometry.contains(id) || self.visual.contains(id),
+            DirtyMode::Clean | DirtyMode::Clock => false,
+        }
+    }
+
+    pub fn geometry(&self) -> impl Iterator<Item = WidgetId> + '_ {
+        self.geometry.iter()
+    }
+
+    pub fn visual(&self) -> impl Iterator<Item = WidgetId> + '_ {
+        self.visual.iter()
+    }
+
+    pub fn extend_geometry(&mut self, ids: impl IntoIterator<Item = WidgetId>) {
+        if self.mode == DirtyMode::All {
+            return;
+        }
+        let before = self.geometry.len();
+        self.geometry.extend(ids);
+        if self.geometry.len() != before {
+            self.mode = DirtyMode::Patch;
+        }
+    }
+
+    pub fn extend_visual(&mut self, ids: impl IntoIterator<Item = WidgetId>) {
+        if self.mode == DirtyMode::All {
+            return;
+        }
+        let before = self.visual.len();
+        self.visual.extend(ids);
+        if self.visual.len() != before {
+            self.mode = DirtyMode::Patch;
+        }
+    }
+
+    pub fn extend(&mut self, other: &Dirty) {
+        if other.mode == DirtyMode::All {
+            self.set_all();
+            return;
+        }
+        if self.mode == DirtyMode::All {
+            return;
+        }
+        self.extend_geometry(other.geometry());
+        self.extend_visual(other.visual());
+        if self.mode == DirtyMode::Clean && other.mode == DirtyMode::Clock {
+            self.mode = DirtyMode::Clock;
+        }
+    }
+
+    pub fn set_all(&mut self) {
+        self.clear();
+        self.mode = DirtyMode::All;
+    }
+
+    pub fn set_clock(&mut self) {
+        self.clear();
+        self.mode = DirtyMode::Clock;
     }
 }
 
 impl<'a> IntoIterator for &'a Dirty {
     type Item = WidgetId;
-    type IntoIter = std::iter::Chain<
-        std::iter::Copied<std::slice::Iter<'a, WidgetId>>,
-        std::iter::Copied<std::slice::Iter<'a, WidgetId>>,
-    >;
+    type IntoIter = DirtyIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.geometry
-            .iter()
-            .copied()
-            .chain(self.visual.iter().copied())
+        let (geometry, visual) = match self.mode {
+            DirtyMode::Patch => (Some(self.geometry.iter()), Some(self.visual.iter())),
+            _ => (None, None),
+        };
+        DirtyIter { geometry, visual }
     }
 }
 
 impl std::ops::AddAssign<Dirty> for Dirty {
     fn add_assign(&mut self, other: Dirty) {
-        self.geometry.extend(other.geometry);
-        self.visual.extend(other.visual);
-        self.clock |= other.clock;
-        self.rebuild |= other.rebuild;
+        self.extend(&other);
     }
 }
 
 impl std::ops::AddAssign<&Dirty> for Dirty {
     fn add_assign(&mut self, other: &Dirty) {
-        self.geometry.extend_from_slice(&other.geometry);
-        self.visual.extend_from_slice(&other.visual);
-        self.clock |= other.clock;
-        self.rebuild |= other.rebuild;
+        self.extend(other);
     }
 }
 

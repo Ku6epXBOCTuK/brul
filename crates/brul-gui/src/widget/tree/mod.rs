@@ -53,7 +53,6 @@ pub struct WidgetTree {
     geometry: Option<Geometry>,
     scene: Option<Scene>,
     scene_stale: bool,
-    pending: Dirty,
     last_patch: Option<Dirty>,
     texts: HashMap<WidgetId, TextVariants>,
     hovered: Vec<WidgetId>,
@@ -436,7 +435,6 @@ impl WidgetTree {
         self.hover_dirty = true;
         self.geometry_dirty.clear();
         self.visual_dirty.clear();
-        self.pending = Dirty::all();
         self.last_patch = None;
         self.scene_stale = true;
     }

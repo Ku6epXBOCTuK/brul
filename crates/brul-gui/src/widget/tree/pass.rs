@@ -93,7 +93,6 @@ impl WidgetTree {
         self.geometry_dirty.clear();
         self.visual_dirty.clear();
         self.reshape.clear();
-        self.pending = Dirty::all();
         self.scene_stale = true;
         if frame_changed {
             self.clear_interaction();
@@ -164,9 +163,10 @@ impl WidgetTree {
     }
 
     fn drain_dirty(&mut self, extra: Option<&Dirty>) -> Dirty {
-        let mut delta = std::mem::take(&mut self.pending);
-        delta.geometry.extend(self.geometry_dirty.drain());
-        delta.visual.extend(self.visual_dirty.drain());
+        let mut delta = std::mem::take(&mut self.scratch.dirty);
+        delta.clear();
+        delta.extend_geometry(self.geometry_dirty.drain());
+        delta.extend_visual(self.visual_dirty.drain());
         if let Some(extra) = extra {
             delta += extra;
         }
@@ -175,8 +175,10 @@ impl WidgetTree {
 
     fn apply_snapshot(&mut self, mut delta: Dirty, remember: bool) -> Result<&Scene, WidgetError> {
         let geometry = self.geometry.take().ok_or(WidgetError::NoLayout)?;
-        delta.rebuild |= self.rebuild;
-        let rebuild = self.scene.is_none() || delta.rebuild;
+        if self.rebuild {
+            delta.set_all();
+        }
+        let rebuild = self.scene.is_none() || delta.is_full();
         if rebuild || !self.patch_scene(&delta, &geometry) {
             let scene = build_scene(
                 &self.arena,
@@ -196,7 +198,7 @@ impl WidgetTree {
             *last += &delta;
         }
         delta.clear();
-        self.pending = delta;
+        self.scratch.dirty = delta;
         self.rebuild = false;
         self.geometry = Some(geometry);
         self.scene_stale = false;
@@ -208,11 +210,9 @@ impl WidgetTree {
             return false;
         };
         self.scratch.geometry_ids.clear();
-        self.scratch
-            .geometry_ids
-            .extend(delta.geometry.iter().copied());
+        self.scratch.geometry_ids.extend(delta.geometry());
         self.scratch.visual_ids.clear();
-        self.scratch.visual_ids.extend(delta.visual.iter().copied());
+        self.scratch.visual_ids.extend(delta.visual());
         let sources = SceneSources {
             texts: &self.texts,
             painters: &self.painters,
@@ -255,7 +255,7 @@ impl WidgetTree {
     }
 
     pub fn snapshot_rebuild(&self) -> bool {
-        self.scene.is_none() || self.rebuild || self.pending.rebuild
+        self.scene.is_none() || self.rebuild
     }
 
     pub fn take_dirty(&mut self) -> Dirty {
@@ -269,17 +269,16 @@ impl WidgetTree {
         if std::mem::take(&mut self.rebuild) {
             self.geometry_dirty.clear();
             self.visual_dirty.clear();
-            self.pending.clear();
             self.last_patch = None;
-            out.rebuild = true;
+            out.set_all();
             return;
         }
-        std::mem::swap(&mut self.pending, out);
-        out.geometry.extend(self.geometry_dirty.iter().copied());
-        out.visual.extend(self.visual_dirty.iter().copied());
+        std::mem::swap(&mut self.scratch.dirty, out);
+        out.extend_geometry(self.geometry_dirty.iter().copied());
+        out.extend_visual(self.visual_dirty.iter().copied());
         if out.is_empty() {
             if let Some(last) = self.last_patch.take() {
-                std::mem::swap(&mut self.pending, out);
+                std::mem::swap(&mut self.scratch.dirty, out);
                 *out = last;
             }
         } else {

@@ -199,12 +199,6 @@ pub(crate) struct DrawCounts {
     pub(crate) glyphs: usize,
 }
 
-#[derive(Clone)]
-struct CommandGroup {
-    item: usize,
-    commands: Range<usize>,
-}
-
 #[derive(Default)]
 struct NodeSlot {
     shape: Option<u32>,
@@ -226,14 +220,14 @@ pub(crate) struct FrameCache {
     image_ranges: Vec<ImageRange>,
     uploads: Vec<Upload>,
     commands: Vec<DrawCommand>,
-    groups: Vec<CommandGroup>,
+    positions: Vec<usize>,
     clip_ranges: Vec<ClipRange>,
     scratch_shapes: Vec<ShapeInstance>,
     scratch_textures: TextureBatches,
     scratch_clips: Vec<ClipInstance>,
-    keys: Vec<NodeKey>,
-    active_keys: HashSet<NodeKey>,
-    segment_counts: HashMap<WidgetId, u32>,
+    scratch_images: Vec<ImageSegment>,
+    scene_len: usize,
+    segment_total: usize,
     glyph_count: usize,
 }
 
@@ -281,68 +275,70 @@ impl FrameCache {
         scale: f32,
     ) -> &[Upload] {
         self.uploads.clear();
-        self.compute_keys(scene);
-        self.reconcile();
+        self.clip_ranges.clear();
+        let full = dirty.is_full()
+            || scene.items.len() != self.scene_len
+            || scene.segment_total() != self.segment_total;
+        if full {
+            self.reconcile(scene);
+        }
+        brul_gui::draw_commands(
+            scene,
+            dirty,
+            engine,
+            scale,
+            &mut self.positions,
+            &mut self.commands,
+        );
         self.ensure_clip_capacity(scene);
-        self.commands.clear();
-        brul_gui::draw_commands(scene, dirty, engine, scale, &mut self.commands);
-        self.group_commands();
-        let groups = std::mem::take(&mut self.groups);
+        let mut indices_changed = full;
         {
             let mut patch = Patch {
                 nodes: &mut self.nodes,
                 shape: &mut self.shape,
                 quad: &mut self.quad,
                 uploads: &mut self.uploads,
-                keys: &self.keys,
+                clip_ranges: &mut self.clip_ranges,
                 shapes: &mut self.scratch_shapes,
                 textures: &mut self.scratch_textures,
+                images: &mut self.scratch_images,
             };
-            for group in &groups {
-                patch.patch_node(engine, group.item, &self.commands[group.commands.clone()]);
+            let mut at = 0;
+            while at < self.commands.len() {
+                let item = self.commands[at].item();
+                let end = at
+                    + 1
+                    + self.commands[at + 1..]
+                        .iter()
+                        .take_while(|command| command.item() == item)
+                        .count();
+                patch.clip_ranges.extend(
+                    self.commands[at..end]
+                        .iter()
+                        .map(|command| command.clip())
+                        .filter(|clip| clip.count > 0),
+                );
+                let key = node_key(scene, item);
+                indices_changed |= patch.patch_node(engine, key, &self.commands[at..end]);
+                at = end;
             }
         }
-        self.groups = groups;
         self.patch_clips(scene);
-        self.rebuild_indices(scene);
+        if indices_changed {
+            self.rebuild_indices(scene);
+        }
+        self.scene_len = scene.items.len();
+        self.segment_total = scene.segment_total();
         &self.uploads
     }
 
-    fn compute_keys(&mut self, scene: &Scene) {
-        self.keys.clear();
-        self.keys.resize(
-            scene.items.len(),
-            NodeKey {
-                id: WidgetId::new(0),
-                segment: 0,
-            },
-        );
-        self.active_keys.clear();
-        self.segment_counts.clear();
-        for (at, item) in scene.items.iter().enumerate() {
-            let key = if item.is_segment() {
-                let ordinal = self.segment_counts.entry(item.owner).or_default();
-                let key = NodeKey {
-                    id: item.owner,
-                    segment: *ordinal + 1,
-                };
-                *ordinal += 1;
-                key
-            } else {
-                NodeKey {
-                    id: item.id,
-                    segment: 0,
-                }
-            };
-            self.keys[at] = key;
-            self.active_keys.insert(key);
+    fn reconcile(&mut self, scene: &Scene) {
+        let mut active = HashSet::with_capacity(scene.items.len());
+        for at in 0..scene.items.len() {
+            active.insert(node_key(scene, at));
         }
-    }
-
-    fn reconcile(&mut self) {
         let shape = &mut self.shape;
         let quad = &mut self.quad;
-        let active = &self.active_keys;
         self.nodes.retain(|key, slot| {
             if active.contains(key) {
                 true
@@ -365,28 +361,19 @@ impl FrameCache {
             });
         }
     }
+}
 
-    fn group_commands(&mut self) {
-        self.groups.clear();
-        self.clip_ranges.clear();
-        let mut at = 0;
-        while at < self.commands.len() {
-            let item = self.commands[at].item();
-            let end = self.commands[at..]
-                .iter()
-                .position(|command| command.item() != item)
-                .map_or(self.commands.len(), |offset| at + offset);
-            self.groups.push(CommandGroup {
-                item,
-                commands: at..end,
-            });
-            self.clip_ranges.extend(
-                self.commands[at..end]
-                    .iter()
-                    .map(|command| command.clip())
-                    .filter(|clip| clip.count > 0),
-            );
-            at = end;
+fn node_key(scene: &Scene, at: usize) -> NodeKey {
+    let item = &scene.items[at];
+    if let Some(ordinal) = scene.segment_ordinal(at) {
+        NodeKey {
+            id: item.owner,
+            segment: ordinal as u32 + 1,
+        }
+    } else {
+        NodeKey {
+            id: item.id,
+            segment: 0,
         }
     }
 }
@@ -396,15 +383,23 @@ struct Patch<'a> {
     shape: &'a mut InstanceArena<ShapeInstance>,
     quad: &'a mut InstanceArena<TextureInstance>,
     uploads: &'a mut Vec<Upload>,
-    keys: &'a [NodeKey],
+    clip_ranges: &'a mut Vec<ClipRange>,
     shapes: &'a mut Vec<ShapeInstance>,
     textures: &'a mut TextureBatches,
+    images: &'a mut Vec<ImageSegment>,
 }
 
 impl Patch<'_> {
-    fn patch_node(&mut self, engine: &mut TextEngine, at: usize, commands: &[DrawCommand]) {
-        let key = self.keys[at];
+    fn patch_node(
+        &mut self,
+        engine: &mut TextEngine,
+        key: NodeKey,
+        commands: &[DrawCommand],
+    ) -> bool {
         let slot = self.nodes.entry(key).or_default();
+        let old_shape = self.shape.range(slot.shape);
+        let old_quad = self.quad.range(slot.quad);
+        let old_glyphs = slot.glyphs;
         brul_gpu::shape_instances(commands, self.shapes);
         brul_gpu::decoration_instances(commands, self.shapes);
         let shape_range = self
@@ -412,39 +407,32 @@ impl Patch<'_> {
             .allocate(&mut slot.shape, self.shapes.len() as u32);
         if self.shape.get(shape_range.clone()) != self.shapes.as_slice() {
             self.shape.write(shape_range.clone(), self.shapes);
-            push_range(self.uploads, Buffer::Instance, shape_range);
+            push_range(self.uploads, Buffer::Instance, shape_range.clone());
         }
         brul_gpu::texture_instances(commands, engine.atlas(), self.textures);
-        Self::patch_quad(slot, self.quad, self.uploads, self.textures);
-    }
-
-    fn patch_quad(
-        slot: &mut NodeSlot,
-        quad: &mut InstanceArena<TextureInstance>,
-        uploads: &mut Vec<Upload>,
-        textures: &TextureBatches,
-    ) {
-        let len = textures.glyphs.len()
-            + textures
+        let len = self.textures.glyphs.len()
+            + self
+                .textures
                 .images
                 .iter()
                 .map(|batch| batch.instances.len())
                 .sum::<usize>();
-        let range = quad.allocate(&mut slot.quad, len as u32);
-        let mut at = range.start;
-        let glyph_end = at + textures.glyphs.len() as u32;
-        slot.glyphs = textures.glyphs.len() as u32;
-        if quad.get(at..glyph_end) != textures.glyphs.as_slice() {
-            quad.write(at..glyph_end, &textures.glyphs);
-            push_range(uploads, Buffer::Quad, at..glyph_end);
+        let quad_range = self.quad.allocate(&mut slot.quad, len as u32);
+        slot.glyphs = self.textures.glyphs.len() as u32;
+        let glyph_end = quad_range.start + slot.glyphs;
+        if self.quad.get(quad_range.start..glyph_end) != self.textures.glyphs.as_slice() {
+            self.quad
+                .write(quad_range.start..glyph_end, &self.textures.glyphs);
+            push_range(self.uploads, Buffer::Quad, quad_range.start..glyph_end);
         }
-        at = glyph_end;
+        let previous_images = std::mem::replace(&mut slot.images, std::mem::take(self.images));
         slot.images.clear();
-        for batch in &textures.images {
+        let mut at = glyph_end;
+        for batch in &self.textures.images {
             let end = at + batch.instances.len() as u32;
-            if quad.get(at..end) != batch.instances.as_slice() {
-                quad.write(at..end, &batch.instances);
-                push_range(uploads, Buffer::Quad, at..end);
+            if self.quad.get(at..end) != batch.instances.as_slice() {
+                self.quad.write(at..end, &batch.instances);
+                push_range(self.uploads, Buffer::Quad, at..end);
             }
             slot.images.push(ImageSegment {
                 range: at..end,
@@ -452,6 +440,15 @@ impl Patch<'_> {
             });
             at = end;
         }
+        *self.images = previous_images;
+        let images_changed = slot.images.len() != self.images.len()
+            || slot.images.iter().zip(&*self.images).any(|(new, old)| {
+                new.range != old.range || !Rc::ptr_eq(&new.texture, &old.texture)
+            });
+        old_shape != shape_range
+            || old_quad != quad_range
+            || old_glyphs != slot.glyphs
+            || images_changed
     }
 }
 
@@ -503,8 +500,8 @@ impl FrameCache {
         self.shape_index.clear();
         self.quad_index.clear();
         self.image_ranges.clear();
-        for (at, _) in scene.items.iter().enumerate() {
-            let Some(slot) = self.nodes.get(&self.keys[at]) else {
+        for at in 0..scene.items.len() {
+            let Some(slot) = self.nodes.get(&node_key(scene, at)) else {
                 continue;
             };
             self.shape_index.extend(self.shape.range(slot.shape));
@@ -512,8 +509,8 @@ impl FrameCache {
             self.quad_index.extend(base..base + slot.glyphs);
         }
         self.glyph_count = self.quad_index.len();
-        for (at, _) in scene.items.iter().enumerate() {
-            let Some(slot) = self.nodes.get(&self.keys[at]) else {
+        for at in 0..scene.items.len() {
+            let Some(slot) = self.nodes.get(&node_key(scene, at)) else {
                 continue;
             };
             for segment in &slot.images {
@@ -685,7 +682,7 @@ mod tests {
         let scene = tree.snapshot().expect("snapshot").clone();
         let dirty = tree.take_dirty();
         assert!(
-            !dirty.geometry.is_empty() && !dirty.visual.is_empty(),
+            dirty.geometry().next().is_some() && dirty.visual().next().is_some(),
             "both passes must stay in the delta: {dirty:?}"
         );
 
@@ -758,7 +755,10 @@ mod tests {
         tree.reshape_text(&mut engine);
         let scene = tree.snapshot().expect("snapshot").clone();
         let dirty = tree.take_dirty();
-        assert!(dirty.geometry.is_empty(), "hover is visual-only: {dirty:?}");
+        assert!(
+            dirty.geometry().next().is_none(),
+            "hover is visual-only: {dirty:?}"
+        );
 
         cache.update(&scene, &mut engine, &dirty, 1.0);
         assert_eq!(segment_ranges(&cache, WidgetId::new(99)), before);
@@ -806,8 +806,16 @@ mod tests {
         .expect("layout");
         tree.set_painter(canvas_id, Rc::new(ClipProbe));
         let initial = tree.snapshot().expect("snapshot").clone();
+        let mut positions = Vec::new();
         let mut commands = Vec::new();
-        draw_commands(&initial, &Dirty::all(), &mut engine, 1.0, &mut commands);
+        draw_commands(
+            &initial,
+            &Dirty::all(),
+            &mut engine,
+            1.0,
+            &mut positions,
+            &mut commands,
+        );
         let canvas_at = initial
             .items
             .iter()

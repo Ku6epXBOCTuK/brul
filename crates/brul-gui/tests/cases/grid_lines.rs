@@ -132,8 +132,16 @@ fn outer_frame_and_inner_lines_use_independent_width_and_color() {
     );
 
     let mut engine = TextEngine::new();
+    let mut positions = Vec::new();
     let mut commands = Vec::new();
-    draw_commands(&snapshot, &Dirty::all(), &mut engine, 1.0, &mut commands);
+    draw_commands(
+        &snapshot,
+        &Dirty::all(),
+        &mut engine,
+        1.0,
+        &mut positions,
+        &mut commands,
+    );
     assert!(commands.iter().any(|command| matches!(
         command,
         DrawCommand::Shape(shape)
@@ -206,24 +214,27 @@ fn hover_rebuilds_only_line_color_incrementally() {
     let (mut tree, _) = grid(2, 1, LINE_COLOR, 1.0);
     layout(&mut tree);
     let mut engine = TextEngine::new();
+    let mut positions = Vec::new();
     let mut commands = Vec::new();
     draw_commands(
         tree.snapshot().expect("snapshot"),
         &Dirty::all(),
         &mut engine,
         1.0,
+        &mut positions,
         &mut commands,
     );
     let before = commands.len();
 
     tree.set_hovered(WidgetId::new(100), true);
     let patch = tree.take_dirty();
-    assert!(!patch.rebuild);
+    assert!(!patch.is_full());
     draw_commands(
         tree.snapshot().expect("snapshot"),
         &patch,
         &mut engine,
         1.0,
+        &mut positions,
         &mut commands,
     );
     assert_eq!(commands.len(), before);

@@ -37,11 +37,19 @@ pub(crate) struct LineSliceMeta {
     pub clip: ClipRange,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct LineBucket {
+    pub start: usize,
+    pub count: usize,
+}
+
 #[derive(Clone)]
 pub struct Scene {
     pub size: Size,
     pub items: Vec<SceneItem>,
     pub index: HashMap<WidgetId, usize>,
+    pub(crate) segments: HashMap<WidgetId, Vec<usize>>,
+    pub(crate) line_buckets: Vec<LineBucket>,
     pub(crate) clips: Vec<ClipRect>,
     pub(crate) clip_nodes: Vec<ClipNode>,
     pub(crate) clip_node_index: HashMap<(WidgetId, bool), usize>,
@@ -64,6 +72,44 @@ impl Scene {
             .saturating_add(range.count as usize)
             .min(self.clips.len());
         &self.clips[start..end]
+    }
+
+    pub(crate) fn reindex(&mut self) {
+        self.index.clear();
+        self.segments.clear();
+        for (at, item) in self.items.iter().enumerate() {
+            if item.is_segment() {
+                self.segments.entry(item.owner).or_default().push(at);
+            } else {
+                self.index.insert(item.id, at);
+            }
+        }
+    }
+
+    pub fn segment_ordinal(&self, at: usize) -> Option<usize> {
+        let item = self.items.get(at)?;
+        if !item.is_segment() {
+            return None;
+        }
+        self.segments.get(&item.owner)?.binary_search(&at).ok()
+    }
+
+    pub fn segment_total(&self) -> usize {
+        self.segments.values().map(Vec::len).sum()
+    }
+
+    pub(crate) fn dirty_positions(&self, dirty: &Dirty, out: &mut Vec<usize>) {
+        out.clear();
+        for id in dirty {
+            if let Some(&at) = self.index.get(&id) {
+                out.push(at);
+            }
+            if let Some(positions) = self.segments.get(&id) {
+                out.extend_from_slice(positions);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
     }
 }
 

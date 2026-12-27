@@ -4,7 +4,7 @@ use super::*;
 use crate::canvas::CanvasPainter;
 use crate::layout::{self, LayoutBox, Size};
 use crate::rect::ClipRect;
-use crate::widget::snapshot::{ClipNode, LineSliceMeta};
+use crate::widget::snapshot::{ClipNode, LineBucket, LineSliceMeta};
 use crate::{Border, BorderSegment, ClipRange, Scene, SceneItem};
 use std::collections::{HashMap, HashSet};
 
@@ -48,6 +48,8 @@ pub(super) fn build_scene(
         },
         items: Vec::new(),
         index: HashMap::new(),
+        segments: HashMap::new(),
+        line_buckets: Vec::new(),
         clips: Vec::new(),
         clip_nodes: Vec::new(),
         clip_node_index: HashMap::new(),
@@ -68,6 +70,7 @@ pub(super) fn build_scene(
     let regular = ctx.regular;
     assemble_lines(&mut ctx, root, regular, buckets);
     compile_clips(&mut scene);
+    scene.reindex();
     scene
 }
 
@@ -348,10 +351,22 @@ fn rebuild_items(scene: &mut Scene, buckets: &mut [Vec<SceneItem>]) {
             scene.items.splice(pos..pos, buckets[at].drain(..));
         }
     }
-    scene.index.clear();
+    scene.reindex();
+    scene.line_buckets.clear();
+    scene
+        .line_buckets
+        .resize_with(regular + 1, LineBucket::default);
     for (at, item) in scene.items.iter().enumerate() {
-        if item.segment.is_none() {
-            scene.index.insert(item.id, at);
+        if item.is_segment() {
+            let bucket = scene
+                .line_slices
+                .get(&item.owner)
+                .map_or(0, |slice| slice.after.min(regular));
+            let entry = &mut scene.line_buckets[bucket];
+            if entry.count == 0 {
+                entry.start = at;
+            }
+            entry.count += 1;
         }
     }
 }
@@ -364,7 +379,7 @@ fn assemble_lines(
 ) {
     let slices = line_slices(ctx, root);
     prepare_buckets(buckets, regular);
-    push_resolved_segments(ctx.arena, ctx.boxes, &slices, ctx.lines, buckets);
+    push_resolved_segments(ctx.arena, ctx.boxes, &slices, ctx.lines, buckets, None);
     let scene = &mut ctx.scene;
     scene.regular_count = regular;
     scene.line_slices = slices;
@@ -399,7 +414,7 @@ pub(super) fn patch_geometry(
         }
     }
     compile_clips(scene);
-    refresh_lines(scene, arena, boxes, buckets, lines);
+    refresh_lines(scene, arena, boxes, buckets, lines, None);
     true
 }
 
@@ -483,7 +498,7 @@ pub(super) fn patch_visual(
             None,
         );
     }
-    refresh_lines(scene, arena, boxes, buckets, lines);
+    refresh_lines(scene, arena, boxes, buckets, lines, Some(changed));
     true
 }
 
@@ -509,6 +524,7 @@ fn refresh_lines(
     boxes: &[LayoutBox],
     buckets: &mut Vec<Vec<SceneItem>>,
     lines: &mut LineScratch,
+    changed: Option<&HashSet<WidgetId>>,
 ) {
     if scene.line_slices.is_empty() {
         return;
@@ -516,8 +532,22 @@ fn refresh_lines(
     let regular = scene.regular_count;
     prepare_buckets(buckets, regular);
     let slices = std::mem::take(&mut scene.line_slices);
-    push_resolved_segments(arena, boxes, &slices, lines, buckets);
-    rebuild_items(scene, buckets);
+    push_resolved_segments(arena, boxes, &slices, lines, buckets, changed);
+    let same_shape = scene.line_buckets.len() == buckets.len()
+        && scene
+            .line_buckets
+            .iter()
+            .zip(buckets.iter())
+            .all(|(old, new)| old.count == new.len());
+    if same_shape {
+        for (old, new) in scene.line_buckets.iter().zip(buckets.iter_mut()) {
+            if old.count > 0 {
+                scene.items[old.start..old.start + old.count].clone_from_slice(new);
+            }
+        }
+    } else {
+        rebuild_items(scene, buckets);
+    }
     scene.line_slices = slices;
 }
 
@@ -581,11 +611,15 @@ fn push_resolved_segments(
     slices: &HashMap<WidgetId, LineSliceMeta>,
     lines: &mut LineScratch,
     buckets: &mut [Vec<SceneItem>],
+    changed: Option<&HashSet<WidgetId>>,
 ) {
     let regular = buckets.len().saturating_sub(1);
     grid_line_roots(arena, root_slot(arena), &mut lines.roots);
     for &slot in &lines.roots {
         let id = arena.hot(slot).id;
+        if changed.is_some_and(|changed| !changed.contains(&id)) {
+            continue;
+        }
         let style = arena.style(slot);
         let layout_style = arena.layout_style(slot);
         let color = grid_lines::effective_color(style.grid_line_color, style.opacity);

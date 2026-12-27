@@ -26,7 +26,6 @@ impl WidgetTree {
             geometry: None,
             scene: None,
             scene_stale: false,
-            pending: Dirty::all(),
             last_patch: None,
             texts: HashMap::new(),
             hovered: Vec::new(),

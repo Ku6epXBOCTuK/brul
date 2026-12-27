@@ -79,54 +79,64 @@ pub fn draw_commands(
     dirty: &Dirty,
     shaper: &mut dyn TextShaper,
     scale: f32,
+    positions: &mut Vec<usize>,
     out: &mut Vec<DrawCommand>,
 ) {
     out.clear();
-    for (index, item) in scene.items.iter().enumerate() {
-        let active = if item.is_segment() {
-            dirty.contains(item.owner)
-        } else {
-            dirty.contains(item.id)
-        };
-        if !active {
-            continue;
+    if dirty.is_full() {
+        for (index, item) in scene.items.iter().enumerate() {
+            push_item(index, item, shaper, scale, out);
         }
-        if let Some(segment) = item.segment {
-            if segment.color.a > 0
-                && let Some(opacity) = opacity(item.style.opacity)
-            {
-                out.push(DrawCommand::Shape(ShapeCommand {
-                    item: index,
-                    rect: segment.rect.with_fill(Paint::Color(segment.color)),
-                    shadow: None,
-                    draw_fill: true,
-                    opacity,
-                    clip: item.clip,
-                }));
-            }
-            continue;
+    } else {
+        scene.dirty_positions(dirty, positions);
+        for &index in &*positions {
+            push_item(index, &scene.items[index], shaper, scale, out);
         }
-        if item.width > 0
-            && item.height > 0
+    }
+}
+
+fn push_item(
+    index: usize,
+    item: &SceneItem,
+    shaper: &mut dyn TextShaper,
+    scale: f32,
+    out: &mut Vec<DrawCommand>,
+) {
+    if let Some(segment) = item.segment {
+        if segment.color.a > 0
             && let Some(opacity) = opacity(item.style.opacity)
         {
-            if !matches!(item.content, SnapshotContent::PlatformView { .. }) {
-                push_shape(index, item, opacity, out);
-            }
-            match &item.content {
-                SnapshotContent::Text { layout } => {
-                    if let Some(layout) = layout {
-                        push_glyphs(index, item, layout, 0, opacity, out);
-                    }
+            out.push(DrawCommand::Shape(ShapeCommand {
+                item: index,
+                rect: segment.rect.with_fill(Paint::Color(segment.color)),
+                shadow: None,
+                draw_fill: true,
+                opacity,
+                clip: item.clip,
+            }));
+        }
+        return;
+    }
+    if item.width > 0
+        && item.height > 0
+        && let Some(opacity) = opacity(item.style.opacity)
+    {
+        if !matches!(item.content, SnapshotContent::PlatformView { .. }) {
+            push_shape(index, item, opacity, out);
+        }
+        match &item.content {
+            SnapshotContent::Text { layout } => {
+                if let Some(layout) = layout {
+                    push_glyphs(index, item, layout, 0, opacity, out);
                 }
-                SnapshotContent::Image { image } => push_image(index, item, image, opacity, out),
-                SnapshotContent::Canvas { painter } => {
-                    if let Some(painter) = painter {
-                        push_canvas(index, item, painter.as_ref(), opacity, shaper, scale, out);
-                    }
-                }
-                SnapshotContent::View | SnapshotContent::PlatformView { .. } => {}
             }
+            SnapshotContent::Image { image } => push_image(index, item, image, opacity, out),
+            SnapshotContent::Canvas { painter } => {
+                if let Some(painter) = painter {
+                    push_canvas(index, item, painter.as_ref(), opacity, shaper, scale, out);
+                }
+            }
+            SnapshotContent::View | SnapshotContent::PlatformView { .. } => {}
         }
     }
 }

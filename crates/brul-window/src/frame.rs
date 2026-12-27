@@ -222,16 +222,14 @@ impl FrameBuffers {
         let rebuild = tree.snapshot_rebuild();
         let full = match request.policy {
             FramePolicy::Forced => true,
-            FramePolicy::Incremental => rebuild || !presented || perf::measuring(),
+            FramePolicy::Incremental => rebuild || !presented,
         };
         let paint = if full {
-            self.paint.clear();
-            self.paint.rebuild = true;
+            self.paint.set_all();
             &self.paint
         } else if self.pending.is_empty() {
             if animated {
-                self.paint.clear();
-                self.paint.clock = true;
+                self.paint.set_clock();
                 &self.paint
             } else {
                 return Ok(None);

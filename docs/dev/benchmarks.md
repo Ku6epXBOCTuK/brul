@@ -632,3 +632,74 @@ node; it grows with the active count, not with the tree size. The reference
 applications in `examples/` have no active style transitions: `manual_table` and
 `manual_minimal` define none, `canvas` has one animated canvas and `aurora` has
 one animated effect. The idle gain matters only for large trees.
+
+## 2026-12-27, local frame scalability thresholds (BRUL-908)
+
+Method: `cargo bench --bench scale` (`benches/scale.rs`) on the machine and
+toolchain listed at the top of this file, `bench` profile, 800x600 viewport,
+scale 1.0. A synthetic tree has 100, 500, 2000, 5000 or 10000 nodes in rows of
+text leaves; each leaf carries 1 or 8 glyphs. `DIRTY` is 1, 10 or 100 leaf ids,
+split between geometry and visual; `Dirty` deduplicates them. `snapshot-full`
+runs `WidgetTree::layout` as setup outside the timer and times one
+`WidgetTree::snapshot` (full `build_scene`). `snapshot-patch` times
+`WidgetTree::snapshot_with_dirty`. `commands-*` times `draw_commands` into
+reused buffers, and `paint-*` times `Frame::paint` at 320x200. A counting
+`GlobalAlloc` reports allocations per operation. Each stage has 100 samples
+after 3 warm-ups; values are median / p95 in us.
+
+CPU stages, 1 glyph per leaf (median / p95 us, mean allocs per op):
+
+| Nodes | Scene glyphs | snapshot-full | snapshot-patch D=1 |      D=10 |       D=100 | commands-full |  paint-full |
+| ----: | -----------: | ------------: | -----------------: | --------: | ----------: | ------------: | ----------: |
+|   100 |           90 |   34.6 / 37.7 |          0.2 / 0.3 | 3.0 / 3.3 |           - |     2.0 / 2.9 | 24.3 / 26.7 |
+|   500 |          477 | 375.3 / 657.6 |          0.5 / 0.6 | 6.5 / 6.8 | 60.2 / 72.5 |   15.9 / 28.5 | 64.0 / 72.8 |
+|  2000 |         1955 |   1957 / 3035 |          0.2 / 0.3 | 3.1 / 3.6 | 35.4 / 39.9 |   83.3 / 90.2 |  78.8 / 144 |
+|  5000 |         4929 |   4841 / 6750 |          0.4 / 0.4 | 5.2 / 5.6 | 40.8 / 68.7 |     120 / 308 |   246 / 432 |
+| 10000 |         9900 |  9571 / 12430 |          0.3 / 0.4 | 4.6 / 5.1 | 36.7 / 38.2 |     260 / 505 |  436 / 1045 |
+
+Full snapshot allocations rise from 26 to 54 as nodes go from 100 to 10000;
+patch stages, draw commands and paint stay near 0 allocations per operation.
+
+CPU stages, 8 glyphs per leaf (median / p95 us):
+
+| Nodes | Scene glyphs | snapshot-full | snapshot-patch D=1 |      D=10 |       D=100 | commands-full |  paint-full |
+| ----: | -----------: | ------------: | -----------------: | --------: | ----------: | ------------: | ----------: |
+|   100 |          720 |   34.9 / 37.8 |          0.5 / 0.5 | 3.0 / 3.1 |           - |   13.0 / 17.6 |   150 / 295 |
+|   500 |         3816 |     330 / 520 |          0.2 / 0.3 | 3.1 / 3.2 | 53.7 / 58.7 |   47.4 / 54.3 |   205 / 330 |
+|  2000 |        15640 |   1742 / 2717 |          0.2 / 0.3 | 3.1 / 3.2 | 35.3 / 56.0 |     203 / 328 |   429 / 916 |
+|  5000 |        39432 |   4689 / 6930 |          0.2 / 0.3 | 3.1 / 3.2 | 35.7 / 58.2 |    611 / 1160 | 1004 / 1665 |
+| 10000 |        79200 |  9645 / 13579 |          0.5 / 0.6 | 6.4 / 6.6 | 69.5 / 72.9 |   1510 / 2479 | 2551 / 3888 |
+
+GPU staged frame via `Headless::take_stages()`, 1 glyph per leaf, one dirty leaf
+id on patch frames, 50 samples, median / p95 us:
+
+| Nodes | full snapshot | full gpu_buffers | full submit | patch snapshot | patch gpu_buffers | patch submit |
+| ----: | ------------: | ---------------: | ----------: | -------------: | ----------------: | -----------: |
+|   500 |     176 / 358 |         90 / 180 |    51 / 127 |      0.6 / 0.8 |         5.6 / 7.7 |      48 / 64 |
+|  2000 |   1435 / 1953 |        441 / 748 |    99 / 181 |      1.0 / 1.3 |        9.6 / 12.4 |      82 / 95 |
+|  5000 |   4822 / 6285 |      1249 / 2707 |   143 / 216 |      0.6 / 0.8 |         5.6 / 7.6 |      47 / 59 |
+
+Thresholds on this machine and toolchain:
+
+- Full `build_scene` costs about 0.95 us per node and does not depend on glyph
+  count. It crosses the 16.7 ms frame budget near 17 000 nodes.
+- A patch costs about 0.5 us per dirty id plus a fixed 0.2 us lookup, and is
+  flat in tree size: 1 id is 0.2-0.5 us, 10 ids are 3-6.6 us, 100 ids are 35-70
+  us. Full traversal loses to a partial patch whenever the dirty set is smaller
+  than roughly the node count; at 10 000 nodes, 100 dirty ids are about 140
+  times cheaper than full `build_scene`.
+- Glyph count scales `draw_commands` and `Frame::paint` for both full and patch
+  frames. Going from 1 to 8 glyphs per leaf multiplies `commands-full` by about
+  5.8 and `paint-full` by about 5.9 at 10 000 nodes; `commands-patch` at 100
+  dirty ids goes from 4.8 to 20.4 us. Rasterization dominates once glyphs exceed
+  roughly 8 per dirty node on the software backend.
+- The full GPU frame (`snapshot` + `gpu_buffers` + `submit`) is about 6.2 ms at
+  5 000 nodes and extrapolates to 16.7 ms near 13 000 nodes. `submit` is a wgpu
+  floor near 50-140 us on both full and patch frames; BRUL-904 and BRUL-906 own
+  that path.
+- Benchmark scenarios to keep for future decisions: node sizes 100-10000, glyphs
+  per leaf 1 and 8, dirty ids 1 / 10 / 100 against full, software
+  `draw_commands` and `Frame::paint`, and GPU `snapshot` / `gpu_buffers` /
+  `submit` stages from `Headless` with one dirty id.
+
+A snapshot is from one machine. It is not an acceptance criterion.

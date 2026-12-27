@@ -13,6 +13,7 @@ pub struct Frame {
     background: Color,
     pixels: Vec<u8>,
     commands: Vec<DrawCommand>,
+    positions: Vec<usize>,
 }
 
 impl std::fmt::Debug for Frame {
@@ -38,6 +39,7 @@ impl Frame {
             background,
             pixels: Vec::new(),
             commands: Vec::new(),
+            positions: Vec::new(),
         };
         frame.allocate();
         frame
@@ -126,7 +128,14 @@ impl Frame {
             self.clear_region(clip);
         }
 
-        draw_commands(snapshot, dirty, engine, scale, &mut self.commands);
+        draw_commands(
+            snapshot,
+            dirty,
+            engine,
+            scale,
+            &mut self.positions,
+            &mut self.commands,
+        );
         let atlas = engine.atlas();
         let commands = std::mem::take(&mut self.commands);
         for command in &commands {

@@ -59,6 +59,10 @@ harness = false
 name = "tree_topology"
 harness = false
 
+[[bench]]
+name = "scale"
+harness = false
+
 [workspace]
 resolver = "3"
 members = ["crates/*", "examples/*"]

@@ -4,7 +4,7 @@ use brul_gpu::effect::{
     EFFECT_FRAME_SIZE, EffectClock, EffectDef, EffectError, EffectFrame, EffectInstance,
     EffectPhase, Effects, effect_frame_bytes, effect_instance_bytes,
 };
-use brul_gui::Scene;
+use brul_gui::{Dirty, Scene, WidgetId};
 use wgpu::{
     BindGroup, BindGroupLayout, Buffer, Device, Queue, RenderPipeline, Sampler, Texture,
     TextureFormat, TextureView,
@@ -17,7 +17,7 @@ pub(crate) struct EffectPipeline {
     pub advance: Option<RenderPipeline>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct EffectRange {
     pub name: &'static str,
     pub phase: EffectPhase,
@@ -304,56 +304,86 @@ pub(crate) fn bind_group(
     })
 }
 
-pub(crate) fn instances(
-    snapshot: &Scene,
-    effects: &Effects,
-) -> (Vec<EffectInstance>, Vec<EffectRange>) {
-    let mut grouped: HashMap<(&'static str, EffectPhase), Vec<EffectInstance>> = HashMap::new();
-    for node in &snapshot.items {
-        let Some(spec) = &node.effect else {
-            continue;
-        };
-        let Some(def) = effects.get(spec.name) else {
-            continue;
-        };
-        if node.width == 0 || node.height == 0 {
-            continue;
+#[derive(Default)]
+pub(crate) struct EffectCache {
+    nodes: HashMap<WidgetId, (usize, &'static str, EffectInstance)>,
+    pub instances: Vec<EffectInstance>,
+    pub ranges: Vec<EffectRange>,
+}
+
+impl EffectCache {
+    pub(crate) fn update(&mut self, snapshot: &Scene, dirty: &Dirty, effects: &Effects) {
+        if dirty.is_full() {
+            self.nodes.clear();
+            for (at, node) in snapshot.items.iter().enumerate() {
+                if let Some(entry) = effect_entry(at, node, effects) {
+                    self.nodes.insert(node.id, entry);
+                }
+            }
+        } else {
+            for id in dirty {
+                if let Some(&at) = snapshot.index.get(&id) {
+                    if let Some(entry) = effect_entry(at, &snapshot.items[at], effects) {
+                        self.nodes.insert(id, entry);
+                    } else {
+                        self.nodes.remove(&id);
+                    }
+                } else {
+                    self.nodes.remove(&id);
+                }
+            }
         }
-        grouped
-            .entry((def.name, def.phase))
-            .or_default()
-            .push(EffectInstance {
-                bounds: [
-                    node.x as f32,
-                    node.y as f32,
-                    node.width as f32,
-                    node.height as f32,
-                ],
-                uv: [0.0, 0.0, 1.0, 1.0],
-                params: spec.params,
-                meta: [0.0, 1.0, 1.0, 0.0],
-                flags: [0; 4],
+        let mut definitions: Vec<_> = effects.definitions().iter().collect();
+        definitions.sort_by_key(|def| def.phase);
+        let entries: Vec<_> = self.nodes.values().collect();
+        self.instances.clear();
+        self.ranges.clear();
+        for def in definitions {
+            let mut group: Vec<_> = entries
+                .iter()
+                .filter(|(_, name, _)| *name == def.name)
+                .copied()
+                .collect();
+            if group.is_empty() {
+                continue;
+            }
+            group.sort_by_key(|(at, _, _)| *at);
+            let start = self.instances.len() as u32;
+            self.instances
+                .extend(group.iter().map(|(_, _, instance)| *instance));
+            self.ranges.push(EffectRange {
+                name: def.name,
+                phase: def.phase,
+                start,
+                count: group.len() as u32,
             });
+        }
     }
-    let mut definitions: Vec<_> = effects.definitions().iter().collect();
-    definitions.sort_by_key(|def| def.phase);
-    let mut result = Vec::new();
-    let mut ranges = Vec::new();
-    for def in definitions {
-        let Some(group) = grouped.remove(&(def.name, def.phase)) else {
-            continue;
-        };
-        let start = result.len() as u32;
-        let count = group.len() as u32;
-        result.extend(group);
-        ranges.push(EffectRange {
-            name: def.name,
-            phase: def.phase,
-            start,
-            count,
-        });
-    }
-    (result, ranges)
+}
+
+fn effect_entry(
+    at: usize,
+    node: &brul_gui::SceneItem,
+    effects: &Effects,
+) -> Option<(usize, &'static str, EffectInstance)> {
+    let spec = node.effect.as_ref()?;
+    let def = effects.get(spec.name)?;
+    (node.width > 0 && node.height > 0).then_some((
+        at,
+        def.name,
+        EffectInstance {
+            bounds: [
+                node.x as f32,
+                node.y as f32,
+                node.width as f32,
+                node.height as f32,
+            ],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            params: spec.params,
+            meta: [0.0, 1.0, 1.0, 0.0],
+            flags: [0; 4],
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -408,7 +438,10 @@ mod tests {
             },
         ];
         let effects = Effects::new(DEFINITIONS);
-        let (instances, ranges) = instances(snapshot, &effects);
+        let mut cache = EffectCache::default();
+        cache.update(snapshot, &Dirty::all(), &effects);
+        let instances = &cache.instances;
+        let ranges = &cache.ranges;
 
         assert_eq!(instances.len(), 3);
         assert_eq!(ranges.len(), 2);
@@ -459,7 +492,10 @@ mod tests {
             },
         ];
         let effects = Effects::new(DEFINITIONS);
-        let (instances, ranges) = instances(snapshot, &effects);
+        let mut cache = EffectCache::default();
+        cache.update(snapshot, &Dirty::all(), &effects);
+        let instances = &cache.instances;
+        let ranges = &cache.ranges;
 
         assert_eq!(instances.len(), 3);
         assert_eq!(ranges.len(), 2);
@@ -471,6 +507,56 @@ mod tests {
         assert_eq!(ranges[1].phase, EffectPhase::Overlay);
         assert_eq!(ranges[1].start, 2);
         assert_eq!(ranges[1].count, 1);
+    }
+
+    #[test]
+    fn partial_effect_patch_matches_full_rebuild() {
+        let first = Widget::text("first").effect(spec("a"));
+        let second = Widget::text("second").effect(spec("a"));
+        let third = Widget::text("third").effect(spec("b"));
+        let mut tree = WidgetTree::new(Widget::column(vec![first, second, third]));
+        let mut engine = TextEngine::new();
+        tree.layout(
+            &mut engine,
+            Size {
+                width: 40,
+                height: 40,
+            },
+            1.0,
+        )
+        .expect("layout");
+        let mut scene = tree.snapshot().expect("snapshot").clone();
+        static DEFINITIONS: &[EffectDef] = &[
+            EffectDef {
+                name: "a",
+                shader: "",
+                animated: false,
+                phase: EffectPhase::Overlay,
+                slots: 1,
+                fields: &[],
+            },
+            EffectDef {
+                name: "b",
+                shader: "",
+                animated: false,
+                phase: EffectPhase::Overlay,
+                slots: 1,
+                fields: &[],
+            },
+        ];
+        let effects = Effects::new(DEFINITIONS);
+        let mut cache = EffectCache::default();
+        cache.update(&scene, &Dirty::all(), &effects);
+
+        let id = scene.items[1].id;
+        scene.items[1].effect = Some(spec("b"));
+        cache.update(&scene, &Dirty::from_ids([id]), &effects);
+        cache.update(&scene, &Dirty::clock(), &effects);
+
+        let mut full = EffectCache::default();
+        full.update(&scene, &Dirty::all(), &effects);
+        assert_eq!(cache.instances, full.instances);
+        assert_eq!(cache.ranges, full.ranges);
     }
 
     struct Recorder {

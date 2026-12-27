@@ -57,7 +57,15 @@ fn two_node_snapshot() -> brul_gui::Scene {
 fn draw(snapshot: &brul_gui::Scene, dirty: &Dirty) -> Vec<DrawCommand> {
     let mut engine = TextEngine::new();
     let mut commands = Vec::new();
-    draw_commands(snapshot, dirty, &mut engine, 1.0, &mut commands);
+    let mut positions = Vec::new();
+    draw_commands(
+        snapshot,
+        dirty,
+        &mut engine,
+        1.0,
+        &mut positions,
+        &mut commands,
+    );
     commands
 }
 
@@ -182,7 +190,15 @@ fn instances_are_a_projection_of_the_draw_commands() {
 
     let mut engine = TextEngine::new();
     let mut commands = Vec::new();
-    draw_commands(&snapshot, &Dirty::all(), &mut engine, 1.0, &mut commands);
+    let mut positions = Vec::new();
+    draw_commands(
+        &snapshot,
+        &Dirty::all(),
+        &mut engine,
+        1.0,
+        &mut positions,
+        &mut commands,
+    );
     let shapes = shapes(&commands);
     let decor = decor(&commands);
 
