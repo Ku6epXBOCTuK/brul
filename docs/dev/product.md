@@ -38,34 +38,29 @@ command, a kit, and a layout test. See
 
 ## Manual reference applications
 
-`examples/manual_*` are hand-written consumers of the public runtime API. They
-have no `build.rs` and no `.brul` file. Five applications are references:
-weather, sequencer, draw, rv32, and player. Each mirrors an application that
-also has a generated counterpart.
+`examples/manual_*` are hand-written consumers of the public typed `brul` API.
+They have no `build.rs`, no `.brul`, and no codegen, and their application path
+carries no `brul::Value` and no downcast `dyn Any`. Each probe mirrors one
+application from `C:\+XBOCTuK\+projects\rust-gui-examples\apps\` and checks the
+capability that application exercises.
 
-The work is split into four global stages. A reference starts the next stage
-only after it finished the previous one. Weather is the pilot: it goes through
-stages 1 and 2 before the other four start stage 1, so API and runtime fixes
-found there land before the other hand-written versions are written. No
-reference starts stage 3 before all five finished stage 2.
+The typed minimal runtime is the entry contract. Probes then follow this order,
+each on its own:
 
-1. Hand-written versions. No `build.rs`, no `.brul`, and no change to the core
-   crates or the emitter. The window starts and a headless display test passes.
-2. Working versions. Input latency, window drag, frame time, and cold start are
-   measured on each application. A visible lag, a hang, or a wrong window
-   decoration is a bug. Fix the cause in the runtime, not in the application.
-3. Shared structure. Refactor the hand-written applications in plain Rust to one
-   module layout: `view`, `state`, `theme`, and `data`. Move scaffolding
-   repeated in three applications into `brul`. There are no `.brul` components
-   yet. This stage defines the shape the emitter must produce.
-4. Generated versions. Only now change the runtime API, the emitter, and the
-   DSL, and add the `.brul` counterparts. A generated view goes through the same
+1. The window starts and a headless display test passes.
+2. Input latency, window drag, frame time, and cold start are measured on the
+   same machine and toolchain against the mirrored application. A visible lag, a
+   hang, or a wrong window decoration is fixed in the runtime, not in the
+   application. Measurement rules are in [benchmarks.md](benchmarks.md).
+3. Once the probes cover the repeated parts of state, scene, and input, one
+   module layout is fixed and repeated scaffolding moves into `brul`, still
+   without `.brul` components.
+4. The `.brul` to typed Rust contract is defined before the emitter, DSL, and
+   runtime API change under it. A generated view goes through the same
    `WindowDef`, `Built`, and runtime path and passes the same measurements as
    its hand-written twin.
 
-Keep both versions. They are references for future API work, not the target
-shape of applications. Maturity still means an application built from
-`build.rs`, `main.rs`, and `.brul`.
+Keep both hand-written and generated versions as references for future API work.
 
 ## Maturity criteria
 
