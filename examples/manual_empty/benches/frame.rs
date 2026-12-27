@@ -71,8 +71,10 @@ fn draw(headless: &mut RawHeadless, draw: &mut dyn RawDraw) {
 
 fn bench_empty(c: &mut Criterion) {
     let (mut runtime, mut headless, mut target) = probe();
-    draw(&mut headless, target.as_mut());
-    black_box(headless.pixels());
+    for _ in 0..4 {
+        draw(&mut headless, target.as_mut());
+        black_box(headless.pixels());
+    }
     reset_allocations();
     draw(&mut headless, target.as_mut());
     let (calls, bytes) = allocation_snapshot();
