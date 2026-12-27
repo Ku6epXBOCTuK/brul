@@ -1,10 +1,13 @@
 use std::cell::{Cell, RefCell};
+#[cfg(debug_assertions)]
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 #[cfg(debug_assertions)]
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+#[cfg(debug_assertions)]
+use std::time::Duration;
+use std::time::Instant;
 
 use brul_gui::{DispatchEvent, KeyModifiers, RawEvent, RawUiEvent};
 use log::error;
@@ -20,10 +23,9 @@ use crate::window::{
     RawDraw, TimerCommand, WindowCommand, WindowConfig, WindowError, create_window,
 };
 
-use super::{
-    EventHandler, PendingCapture, Step, Timer, cancel, due, earliest, sanitize_capture_label,
-    split_initial, wakeup_at,
-};
+use super::{EventHandler, Step, Timer, cancel, due, earliest, split_initial, wakeup_at};
+#[cfg(debug_assertions)]
+use super::{PendingCapture, sanitize_capture_label};
 
 pub(crate) struct RawApp<E> {
     config: WindowConfig,
@@ -38,9 +40,11 @@ pub(crate) struct RawApp<E> {
     cursor: (i32, i32),
     redraw_pending: bool,
     revealed: bool,
+    #[cfg(debug_assertions)]
     frames: u32,
     stages: Option<FrameStages>,
     initial: Vec<WindowCommand>,
+    #[cfg(debug_assertions)]
     fixed_step: Option<Duration>,
     #[cfg(debug_assertions)]
     capture_saved: Arc<Mutex<Vec<PathBuf>>>,
@@ -69,8 +73,6 @@ where
         .as_ref()
         .filter(|config| config.logical)
         .map(|_| Duration::from_millis(100));
-    #[cfg(not(debug_assertions))]
-    let fixed_step = None;
     #[cfg(debug_assertions)]
     let capture_saved = capture.map(|config| config.saved).unwrap_or_default();
     let (timers, initial) = split_initial(initial, Instant::now());
@@ -87,9 +89,11 @@ where
         cursor: (0, 0),
         redraw_pending: false,
         revealed: false,
+        #[cfg(debug_assertions)]
         frames: 0,
         stages: crate::perf::measuring().then(FrameStages::default),
         initial,
+        #[cfg(debug_assertions)]
         fixed_step,
         #[cfg(debug_assertions)]
         capture_saved,

@@ -8,8 +8,8 @@ use brul_gui::{DispatchEvent, PlatformViewId, WidgetTree};
 use brul_reactive::{Reactive, ReactiveHandle};
 use brul_window::{
     Backend, GpuFrame, NoopPlatformBackendFactory, PlatformBackendFactory, PlatformMessageHandler,
-    PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowContent as NativeWindowContent,
-    WindowError, WindowKey, WindowSpec, run_windows,
+    PlatformSpec, RawDraw, ScopedCommand, Waker, WindowCommand,
+    WindowContent as NativeWindowContent, WindowError, WindowKey, WindowSpec, run_windows,
 };
 
 use crate::handle::{Handle, Message, ScopedMessage, take};
@@ -122,6 +122,27 @@ pub struct WindowDef<A = ()> {
     pub name: &'static str,
     pub config: WindowConfig,
     pub content: WindowContent<A>,
+}
+
+pub struct RawWindowDef<A = ()> {
+    pub name: &'static str,
+    pub config: WindowConfig,
+    pub handlers: RawHandlers<A>,
+}
+
+impl<A> TryFrom<WindowDef<A>> for RawWindowDef<A> {
+    type Error = RunError;
+
+    fn try_from(def: WindowDef<A>) -> Result<Self, Self::Error> {
+        let WindowContent::Raw(handlers) = def.content else {
+            return Err(RunError::TreeExpected(def.name));
+        };
+        Ok(Self {
+            name: def.name,
+            config: def.config,
+            handlers,
+        })
+    }
 }
 
 pub fn run_generated(
@@ -268,22 +289,173 @@ where
     Ok(None)
 }
 
-fn apply_backend<A>(
-    windows: &mut [WindowDef<A>],
+trait BackendWindow {
+    fn backend_parts(&mut self) -> (&'static str, &mut WindowConfig);
+}
+
+impl<A> BackendWindow for WindowDef<A> {
+    fn backend_parts(&mut self) -> (&'static str, &mut WindowConfig) {
+        (self.name, &mut self.config)
+    }
+}
+
+impl<A> BackendWindow for RawWindowDef<A> {
+    fn backend_parts(&mut self) -> (&'static str, &mut WindowConfig) {
+        (self.name, &mut self.config)
+    }
+}
+
+fn apply_backend<W: BackendWindow>(
+    windows: &mut [W],
     requested: Option<Backend>,
 ) -> Result<(), RunError> {
     for window in windows {
-        let chosen =
-            window
-                .config
-                .resolve_backend(requested)
-                .map_err(|_| RunError::BackendConflict {
-                    window: window.name,
-                    requested: requested.unwrap_or(window.config.settings.backend),
-                })?;
-        window.config.settings.backend = chosen;
+        let (name, config) = window.backend_parts();
+        let chosen = config
+            .resolve_backend(requested)
+            .map_err(|_| RunError::BackendConflict {
+                window: name,
+                requested: requested.unwrap_or(config.settings.backend),
+            })?;
+        config.settings.backend = chosen;
     }
     Ok(())
+}
+
+pub struct RawExample<A = ()> {
+    windows: Vec<RawWindowDef<A>>,
+    backend: Option<Backend>,
+    app: Option<Rc<A>>,
+}
+
+impl<A: Default + 'static> RawExample<A> {
+    pub fn new(windows: Vec<RawWindowDef<A>>) -> Self {
+        Self::with_app(windows, Rc::new(A::default()))
+    }
+
+    pub fn with_app(windows: Vec<RawWindowDef<A>>, app: Rc<A>) -> Self {
+        Self {
+            windows,
+            backend: None,
+            app: Some(app),
+        }
+    }
+
+    pub fn backend(mut self, backend: Backend) -> Self {
+        self.backend = Some(backend);
+        self
+    }
+
+    pub fn run(self) -> ExampleExit {
+        ExampleExit {
+            name: crate::logging::binary_stem(),
+            result: self.try_run(),
+        }
+    }
+
+    fn try_run(self) -> Result<(), RunError> {
+        let requested = backend_flag(std::env::args().skip(1))?.or(self.backend);
+        let mut windows = self.windows;
+        apply_backend(&mut windows, requested)?;
+        run_raw_with_platform(windows, self.app.expect("example app state"))
+    }
+}
+
+pub fn run_raw_with_platform<A: 'static>(
+    windows: Vec<RawWindowDef<A>>,
+    app: Rc<A>,
+) -> Result<(), RunError> {
+    crate::logging::init();
+    let runtime = Rc::new(RefCell::new(RawRuntime::with_app(windows, app)?));
+    let creator = Rc::clone(&runtime);
+    let handler = Rc::clone(&runtime);
+    let closed = Rc::clone(&runtime);
+    run_windows(
+        WindowKey(0),
+        move |key, _| creator.borrow_mut().create(key),
+        move |key, events| handler.borrow_mut().dispatch(key, events),
+        move |key| closed.borrow_mut().close(key),
+        |_| {},
+        || Ok(()),
+    )
+}
+
+pub struct RawRuntime<A = ()> {
+    defs: Vec<RawWindowDef<A>>,
+    raw: HashMap<WindowKey, RawHandlers<A>>,
+    app: Rc<A>,
+    commands: Rc<RefCell<Vec<WindowCommand>>>,
+    pending: Vec<WindowCommand>,
+}
+
+impl<A: 'static> RawRuntime<A> {
+    pub fn with_app(defs: Vec<RawWindowDef<A>>, app: Rc<A>) -> Result<Self, RunError> {
+        if defs.is_empty() {
+            return Err(RunError::NoWindows);
+        }
+        Ok(Self {
+            defs,
+            raw: HashMap::new(),
+            app,
+            commands: Rc::new(RefCell::new(Vec::new())),
+            pending: Vec::new(),
+        })
+    }
+
+    pub fn create(&mut self, key: WindowKey) -> Result<WindowSpec, RunError> {
+        let index = usize::try_from(key.0)
+            .ok()
+            .filter(|index| *index < self.defs.len())
+            .ok_or(RunError::UnknownWindow(key))?;
+        let def = &self.defs[index];
+        let handlers = def.handlers.clone();
+        let app = Rc::clone(&self.app);
+        let inner = Rc::clone(&handlers.inner);
+        let draw = Box::new(move |frame: &GpuFrame<'_>| (inner.borrow_mut().draw)(frame, &*app));
+        self.raw.insert(key, handlers);
+        Ok(WindowSpec {
+            config: def.config.clone(),
+            content: NativeWindowContent::Raw(draw),
+            commands: std::mem::take(&mut self.pending),
+            platform: None,
+        })
+    }
+
+    pub fn create_raw(
+        &mut self,
+        key: WindowKey,
+    ) -> Result<(WindowConfig, Box<dyn RawDraw>), RunError> {
+        let index = usize::try_from(key.0)
+            .ok()
+            .filter(|index| *index < self.defs.len())
+            .ok_or(RunError::UnknownWindow(key))?;
+        let name = self.defs[index].name;
+        let spec = self.create(key)?;
+        let NativeWindowContent::Raw(draw) = spec.content else {
+            return Err(RunError::TreeExpected(name));
+        };
+        Ok((spec.config, draw))
+    }
+
+    pub fn dispatch(
+        &mut self,
+        key: WindowKey,
+        events: &[DispatchEvent],
+    ) -> Result<Vec<WindowCommand>, RunError> {
+        let Some(handlers) = self.raw.get(&key) else {
+            return Err(RunError::UnknownWindow(key));
+        };
+        for event in events {
+            (handlers.inner.borrow_mut().event)(event, &*self.app)?;
+        }
+        let mut commands = std::mem::take(&mut *self.commands.borrow_mut());
+        commands.extend(std::mem::take(&mut self.pending));
+        Ok(commands)
+    }
+
+    pub fn close(&mut self, key: WindowKey) {
+        self.raw.remove(&key);
+    }
 }
 
 /// Like [`run_generated_with`], but installs a backend for platform views.
@@ -480,6 +652,22 @@ impl<A: 'static> Runtime<A> {
         let mut runtime = Self::new(windows, reactive, component, commands, theme, pending, app);
         runtime.platform = platform;
         Ok(runtime)
+    }
+
+    pub fn create_tree(
+        &mut self,
+        key: WindowKey,
+    ) -> Result<(WindowConfig, Rc<RefCell<WidgetTree>>), RunError> {
+        let index = usize::try_from(key.0)
+            .ok()
+            .filter(|index| *index < self.defs.len())
+            .ok_or(RunError::UnknownWindow(key))?;
+        let name = self.defs[index].name;
+        let spec = self.create(key)?;
+        let NativeWindowContent::Tree(tree) = spec.content else {
+            return Err(RunError::RawExpected(name));
+        };
+        Ok((spec.config, tree))
     }
 
     pub fn component(&self) -> &ComponentHandle {

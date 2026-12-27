@@ -51,8 +51,9 @@ pub use each::RowMatcher;
 pub use error::RunError;
 pub use handle::Handle;
 pub use run::{
-    Example, ExampleExit, PlatformRunOptions, RawHandlers, Runtime, StateSeeds, WindowContent,
-    WindowDef, run_generated, run_generated_with, run_generated_with_platform,
+    Example, ExampleExit, PlatformRunOptions, RawExample, RawHandlers, RawRuntime, RawWindowDef,
+    Runtime, StateSeeds, WindowContent, WindowDef, run_generated, run_generated_with,
+    run_generated_with_platform, run_raw_with_platform,
 };
 pub use ui::Ui;
 pub use wgpu;

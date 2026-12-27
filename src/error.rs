@@ -16,6 +16,10 @@ pub enum RunError {
     UnknownWindow(WindowKey),
     #[error("window {0} is not declared")]
     UnknownWindowName(String),
+    #[error("window {0} declares a widget tree")]
+    TreeExpected(&'static str),
+    #[error("window {0} declares a raw gpu surface")]
+    RawExpected(&'static str),
     #[error("command {0} is not declared")]
     UnknownCommand(&'static str),
     #[error("event chain is too deep")]

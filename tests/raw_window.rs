@@ -1,24 +1,21 @@
 use std::rc::Rc;
-use std::sync::Arc;
 
-use brul::headless::Headless;
+use brul::headless::RawHeadless;
 use brul::{
-    Backend, DispatchEvent, NativeWindowContent, RawEvent, RawUiEvent, RunError, Runtime,
-    ThemeChannel, ThemeIndex, WindowConfig, WindowContent, WindowDef, WindowError, WindowKey,
-    WindowSettings, wgpu,
+    Backend, DispatchEvent, NativeWindowContent, RawEvent, RawHandlers, RawRuntime, RawUiEvent,
+    RawWindowDef, RunError, WindowConfig, WindowKey, WindowSettings, wgpu,
 };
-use brul_gui::{Size, Widget, WidgetTree};
-use brul_window::NoopPlatformBackendFactory;
+use brul_gui::Size;
 
-fn runtime() -> Runtime<()> {
-    let def = WindowDef {
+fn runtime() -> RawRuntime<()> {
+    let def = RawWindowDef {
         name: "empty",
         config: WindowConfig::from(WindowSettings {
             backend: Backend::Gpu,
             title: "Empty probe".to_owned(),
             ..WindowSettings::default()
         }),
-        content: WindowContent::raw(
+        handlers: RawHandlers::new(
             |frame, _| {
                 let mut encoder =
                     frame
@@ -55,14 +52,7 @@ fn runtime() -> Runtime<()> {
             |_, _| Ok(()),
         ),
     };
-    Runtime::with_app(
-        vec![def],
-        |_| Ok(()),
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Arc::new(NoopPlatformBackendFactory),
-        Rc::new(()),
-    )
-    .expect("runtime")
+    RawRuntime::with_app(vec![def], Rc::new(())).expect("runtime")
 }
 
 #[test]
@@ -78,12 +68,7 @@ fn raw_window_renders_the_float_clear_color_without_a_widget_tree() {
         width: 4,
         height: 2,
     };
-    let mut headless = Headless::raw(spec.config, size).expect("headless raw GPU");
-    let error = headless
-        .layout(&mut WidgetTree::new(Widget::text("unused")))
-        .expect_err("raw headless has no widget tree");
-    assert!(matches!(error, WindowError::Headless(_)));
-
+    let mut headless = RawHeadless::new(spec.config, size).expect("headless raw GPU");
     headless.render_raw(&mut *draw).expect("raw frame");
     let pixels = headless.pixels().expect("frame readback");
     assert_eq!(pixels.len(), 4 * 2 * 4);

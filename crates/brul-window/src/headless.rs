@@ -15,7 +15,7 @@ pub use crate::frame::{FrameStages, Stage};
 
 pub struct Headless {
     size: Size,
-    engine: Option<TextEngine>,
+    engine: TextEngine,
     surface: HeadlessSurface,
     renderer: Renderer,
     frame: FrameBuffers,
@@ -23,6 +23,23 @@ pub struct Headless {
     stages: FrameStages,
     effects: Effects,
     elapsed: Duration,
+}
+
+pub struct RawHeadless {
+    size: Size,
+    surface: HeadlessSurface,
+    target: GpuTarget,
+}
+
+fn offscreen_device() -> Result<GpuDevice, WindowError> {
+    let instance = GpuDevice::instance();
+    let shared = GpuDevice::new(instance, None)?;
+    if shared.adapter.get_info().device_type == DeviceType::Cpu {
+        return Err(WindowError::Headless(
+            "hardware GPU adapter required for headless capture".to_owned(),
+        ));
+    }
+    Ok(shared)
 }
 
 impl Headless {
@@ -35,17 +52,11 @@ impl Headless {
         }
         let width = size.width.max(1);
         let height = size.height.max(1);
-        let instance = GpuDevice::instance();
-        let shared = GpuDevice::new(instance, None)?;
-        if shared.adapter.get_info().device_type == DeviceType::Cpu {
-            return Err(WindowError::Headless(
-                "hardware GPU adapter required for headless capture".to_owned(),
-            ));
-        }
+        let shared = offscreen_device()?;
         let gpu = Gpu::offscreen(&shared, width, height, config.background())?;
         Ok(Self {
             size,
-            engine: Some(TextEngine::new()),
+            engine: TextEngine::new(),
             surface: HeadlessSurface { width, height },
             renderer: Renderer::Gpu(Box::new(gpu)),
             frame: FrameBuffers::default(),
@@ -56,59 +67,20 @@ impl Headless {
         })
     }
 
-    pub fn raw(config: WindowConfig, size: Size) -> Result<Self, WindowError> {
-        perf::start();
-        if config.settings.backend != Backend::Gpu {
-            return Err(WindowError::RawBackend);
-        }
-        let width = size.width.max(1);
-        let height = size.height.max(1);
-        let instance = GpuDevice::instance();
-        let shared = GpuDevice::new(instance, None)?;
-        if shared.adapter.get_info().device_type == DeviceType::Cpu {
-            return Err(WindowError::Headless(
-                "hardware GPU adapter required for headless capture".to_owned(),
-            ));
-        }
-        let target = GpuTarget::offscreen(&shared, width, height, config.background())?;
-        Ok(Self {
-            size,
-            engine: None,
-            surface: HeadlessSurface { width, height },
-            renderer: Renderer::RawGpu(target),
-            frame: FrameBuffers::default(),
-            present: PresentState::default(),
-            stages: FrameStages::default(),
-            effects: Effects::default(),
-            elapsed: Duration::ZERO,
-        })
-    }
-
-    pub fn render_raw(&mut self, draw: &mut dyn RawDraw) -> Result<(), WindowError> {
-        self.renderer.render_raw(&self.surface, 1.0, draw)?;
-        perf::startup(Backend::Gpu, 1.0, self.size.width, self.size.height);
-        Ok(())
-    }
-
     pub fn layout(&mut self, tree: &mut WidgetTree) -> Result<(), WindowError> {
-        let Some(engine) = self.engine.as_mut() else {
-            return Err(WindowError::Headless(
-                "headless capture has no widget tree".to_owned(),
-            ));
-        };
-        tree.layout(engine, self.size, 1.0)
+        tree.layout(&mut self.engine, self.size, 1.0)
             .map_err(WindowError::Widgets)
     }
 
     pub fn sync(&mut self, tree: &mut WidgetTree, advance: Duration) -> Result<(), WindowError> {
         self.elapsed += advance;
-        let Some(engine) = self.engine.as_mut() else {
-            return Err(WindowError::Headless(
-                "headless capture has no widget tree".to_owned(),
-            ));
-        };
-        self.frame
-            .sync(tree, engine, &self.surface, advance, Some(&mut self.stages))
+        self.frame.sync(
+            tree,
+            &mut self.engine,
+            &self.surface,
+            advance,
+            Some(&mut self.stages),
+        )
     }
 
     pub fn render(&mut self, tree: &mut WidgetTree, advance: Duration) -> Result<(), WindowError> {
@@ -131,14 +103,9 @@ impl Headless {
         policy: FramePolicy,
     ) -> Result<bool, WindowError> {
         self.elapsed += advance;
-        let Some(engine) = self.engine.as_mut() else {
-            return Err(WindowError::Headless(
-                "headless capture has no widget tree".to_owned(),
-            ));
-        };
         let Some(frame) = self.frame.begin(
             tree,
-            engine,
+            &mut self.engine,
             &self.surface,
             FrameRequest {
                 advance,
@@ -159,7 +126,7 @@ impl Headless {
             &frame,
             &self.surface,
             &mut self.renderer,
-            engine,
+            &mut self.engine,
             Backend::Gpu,
             Some(&mut self.stages),
         );
@@ -172,12 +139,38 @@ impl Headless {
     }
 
     pub fn pixels(&self) -> Option<Vec<u8>> {
-        let pixels = match &self.renderer {
-            Renderer::Gpu(gpu) => gpu.readback_target()?,
-            Renderer::RawGpu(target) => target.readback_target()?,
-            _ => return None,
+        let Renderer::Gpu(gpu) = &self.renderer else {
+            return None;
         };
-        Some(straight_rgba(&pixels, true))
+        Some(straight_rgba(&gpu.readback_target()?, true))
+    }
+}
+
+impl RawHeadless {
+    pub fn new(config: WindowConfig, size: Size) -> Result<Self, WindowError> {
+        perf::start();
+        if config.settings.backend != Backend::Gpu {
+            return Err(WindowError::RawBackend);
+        }
+        let width = size.width.max(1);
+        let height = size.height.max(1);
+        let shared = offscreen_device()?;
+        let target = GpuTarget::offscreen(&shared, width, height, config.background())?;
+        Ok(Self {
+            size,
+            surface: HeadlessSurface { width, height },
+            target,
+        })
+    }
+
+    pub fn render_raw(&mut self, draw: &mut dyn RawDraw) -> Result<(), WindowError> {
+        self.target.render_raw(&self.surface, 1.0, draw)?;
+        perf::startup(Backend::Gpu, 1.0, self.size.width, self.size.height);
+        Ok(())
+    }
+
+    pub fn pixels(&self) -> Option<Vec<u8>> {
+        Some(straight_rgba(&self.target.readback_target()?, true))
     }
 }
 

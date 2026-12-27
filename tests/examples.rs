@@ -13,7 +13,7 @@ fn examples_use_the_shared_launcher() {
         };
 
         assert!(
-            source.contains("brul::Example::new"),
+            source.contains("brul::Example::new") || source.contains("brul::RawExample::new"),
             "{path:?} does not use the shared launcher"
         );
         assert!(

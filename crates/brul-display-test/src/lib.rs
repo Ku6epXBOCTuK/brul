@@ -181,6 +181,30 @@ impl Meta {
         }
         Ok(Self { theme, actions })
     }
+
+    pub fn parse_shots(source: &str) -> Result<Self, String> {
+        let mut actions = Vec::new();
+        for (index, line) in source.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let mut parts = line.split_whitespace();
+            let verb = parts.next().expect("non-empty line");
+            if verb != "shot" {
+                return Err(format!("line {}: raw window only supports shot", index + 1));
+            }
+            let label = parts.next().ok_or_else(|| missing(index, verb))?;
+            if parts.next().is_some() {
+                return Err(format!("line {}: trailing arguments", index + 1));
+            }
+            actions.push(Action::Shot(label.to_owned()));
+        }
+        Ok(Self {
+            theme: None,
+            actions,
+        })
+    }
 }
 
 fn missing(index: usize, verb: &str) -> String {
@@ -480,6 +504,21 @@ mod tests {
     fn meta_keeps_the_theme() {
         let meta = Meta::parse("theme light\nshot base\n").expect("meta");
         assert_eq!(meta.theme.as_deref(), Some("light"));
+    }
+
+    #[test]
+    fn meta_parse_shots_keeps_shot_labels() {
+        use super::Action;
+
+        let meta = Meta::parse_shots("shot empty\n").expect("shots");
+        assert!(meta.theme.is_none());
+        assert_eq!(meta.actions, [Action::Shot("empty".to_owned())]);
+    }
+
+    #[test]
+    fn meta_parse_shots_rejects_widget_actions() {
+        let error = Meta::parse_shots("hover 1 2\n").expect_err("widget action");
+        assert_eq!(error, "line 1: raw window only supports shot");
     }
 
     #[test]

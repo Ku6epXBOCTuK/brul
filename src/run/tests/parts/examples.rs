@@ -68,3 +68,11 @@ fn effects_reject_the_software_flag() {
     ));
     assert!(error.to_string().contains("--backend gpu"));
 }
+
+#[test]
+fn a_raw_window_definition_rejects_a_widget_tree() {
+    let error = RawWindowDef::try_from(defs().remove(0))
+        .err()
+        .expect("tree definition");
+    assert!(matches!(error, RunError::TreeExpected("First")));
+}
