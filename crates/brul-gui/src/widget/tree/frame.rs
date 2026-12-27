@@ -379,7 +379,7 @@ fn assemble_lines(
 ) {
     let slices = line_slices(ctx, root);
     prepare_buckets(buckets, regular);
-    push_resolved_segments(ctx.arena, ctx.boxes, &slices, ctx.lines, buckets, None);
+    push_resolved_segments(ctx.arena, ctx.boxes, &slices, ctx.lines, buckets);
     let scene = &mut ctx.scene;
     scene.regular_count = regular;
     scene.line_slices = slices;
@@ -414,7 +414,7 @@ pub(super) fn patch_geometry(
         }
     }
     compile_clips(scene);
-    refresh_lines(scene, arena, boxes, buckets, lines, None);
+    refresh_lines(scene, arena, boxes, buckets, lines);
     true
 }
 
@@ -498,7 +498,7 @@ pub(super) fn patch_visual(
             None,
         );
     }
-    refresh_lines(scene, arena, boxes, buckets, lines, Some(changed));
+    refresh_lines(scene, arena, boxes, buckets, lines);
     true
 }
 
@@ -524,7 +524,6 @@ fn refresh_lines(
     boxes: &[LayoutBox],
     buckets: &mut Vec<Vec<SceneItem>>,
     lines: &mut LineScratch,
-    changed: Option<&HashSet<WidgetId>>,
 ) {
     if scene.line_slices.is_empty() {
         return;
@@ -532,7 +531,7 @@ fn refresh_lines(
     let regular = scene.regular_count;
     prepare_buckets(buckets, regular);
     let slices = std::mem::take(&mut scene.line_slices);
-    push_resolved_segments(arena, boxes, &slices, lines, buckets, changed);
+    push_resolved_segments(arena, boxes, &slices, lines, buckets);
     let same_shape = scene.line_buckets.len() == buckets.len()
         && scene
             .line_buckets
@@ -611,15 +610,11 @@ fn push_resolved_segments(
     slices: &HashMap<WidgetId, LineSliceMeta>,
     lines: &mut LineScratch,
     buckets: &mut [Vec<SceneItem>],
-    changed: Option<&HashSet<WidgetId>>,
 ) {
     let regular = buckets.len().saturating_sub(1);
     grid_line_roots(arena, root_slot(arena), &mut lines.roots);
     for &slot in &lines.roots {
         let id = arena.hot(slot).id;
-        if changed.is_some_and(|changed| !changed.contains(&id)) {
-            continue;
-        }
         let style = arena.style(slot);
         let layout_style = arena.layout_style(slot);
         let color = grid_lines::effective_color(style.grid_line_color, style.opacity);

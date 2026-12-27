@@ -146,9 +146,10 @@ fn gpu_incremental_hover_matches_full_render() {
     gpu.render(&mut widget_tree, Duration::ZERO)
         .expect("first render");
     widget_tree.set_hovered(ROOT, true);
-    gpu.sync(&mut widget_tree, Duration::ZERO).expect("sync");
-    gpu.render(&mut widget_tree, Duration::ZERO)
-        .expect("hover render");
+    assert!(
+        gpu.render_if_dirty(&mut widget_tree, Duration::ZERO)
+            .expect("hover render")
+    );
     let incremental = gpu.pixels().expect("incremental pixels");
     assert_near(
         pixel(&incremental, 5, 10),
@@ -162,5 +163,32 @@ fn gpu_incremental_hover_matches_full_render() {
     fresh
         .render(&mut full_tree, Duration::ZERO)
         .expect("full render");
+    assert_eq!(incremental, fresh.pixels().expect("full pixels"));
+}
+
+#[test]
+fn gpu_incremental_cell_hover_keeps_grid_lines() {
+    let mut gpu = headless();
+    let mut widget_tree = tree();
+    gpu.render(&mut widget_tree, Duration::ZERO)
+        .expect("first render");
+    widget_tree.set_hovered(WidgetId::new(4), true);
+    assert!(
+        gpu.render_if_dirty(&mut widget_tree, Duration::ZERO)
+            .expect("cell hover render")
+    );
+    let incremental = gpu.pixels().expect("incremental pixels");
+    assert_near(
+        pixel(&incremental, 5, 10),
+        blend_once(BACKGROUND, LINE),
+        "grid line after cell hover",
+    );
+
+    let mut fresh = headless();
+    let mut full_tree = tree();
+    full_tree.set_hovered(WidgetId::new(4), true);
+    fresh
+        .render(&mut full_tree, Duration::ZERO)
+        .expect("full cell hover render");
     assert_eq!(incremental, fresh.pixels().expect("full pixels"));
 }
