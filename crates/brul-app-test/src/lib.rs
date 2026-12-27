@@ -20,6 +20,8 @@ pub enum DisplayError {
     },
     #[error("headless capture requires the gpu backend")]
     Backend,
+    #[error("display test requires a widget tree")]
+    TreeExpected,
     #[error("runtime: {0}")]
     Runtime(#[from] brul::RunError),
     #[error("window: {0}")]
@@ -100,7 +102,9 @@ pub fn run<S: DisplayCase>(output: Option<&Path>) -> Result<Vec<Capture>, Displa
         let spec = runtime.create(key)?;
         drop(spec.commands);
         let mut headless = Headless::new(spec.config, size)?;
-        let tree = spec.tree;
+        let brul::NativeWindowContent::Tree(tree) = spec.content else {
+            return Err(DisplayError::TreeExpected);
+        };
         headless.layout(&mut tree.borrow_mut())?;
         headless.render(&mut tree.borrow_mut(), Duration::ZERO)?;
         let mut frame = Vec::new();

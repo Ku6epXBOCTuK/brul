@@ -12,8 +12,10 @@ use winit::window::WindowId;
 
 use crate::input::{scheme, system_scheme};
 use crate::surface::RendererContext;
-use crate::tree::{Step, TreeApp, tree_app, wakeup_at};
-use crate::window::{ColorScheme, Waker, WindowCommand, WindowError, WindowKey, WindowSpec};
+use crate::tree::{Step, WindowApp, raw_app, tree_app, wakeup_at};
+use crate::window::{
+    ColorScheme, Waker, WindowCommand, WindowContent, WindowError, WindowKey, WindowSpec,
+};
 
 pub(crate) fn run<E, C, H, F, R, W>(
     initial: WindowKey,
@@ -66,7 +68,7 @@ struct Windows<C, H, F, W, E> {
     frame: W,
     error: Rc<Cell<Option<E>>>,
     renderer_context: RendererContext,
-    windows: Vec<(WindowKey, TreeApp<E>)>,
+    windows: Vec<(WindowKey, WindowApp<E>)>,
     opened: bool,
 }
 
@@ -142,18 +144,44 @@ where
 
         let handler = Rc::clone(&self.handler);
         let events = Box::new(move |events: &[DispatchEvent]| (handler.borrow_mut())(key, events));
-        let mut app = tree_app(
-            spec.config,
-            Rc::clone(&spec.tree),
-            None,
-            events,
-            Rc::clone(&self.error),
-            spec.commands,
-            spec.platform,
-        )
+        let content = spec.content;
+        let tree_for_open = match &content {
+            WindowContent::Tree(tree) => Some(Rc::clone(tree)),
+            WindowContent::Raw(_) => None,
+        };
+        let mut app = match content {
+            WindowContent::Tree(tree) => WindowApp::Tree(Box::new(tree_app(
+                spec.config,
+                Rc::clone(&tree),
+                None,
+                events,
+                Rc::clone(&self.error),
+                spec.commands,
+                spec.platform,
+            ))),
+            WindowContent::Raw(draw) => {
+                if spec.platform.is_some() {
+                    self.set_error(
+                        WindowError::Headless(
+                            "platform views are not supported by raw windows".to_owned(),
+                        )
+                        .into(),
+                    );
+                    event_loop.exit();
+                    return;
+                }
+                WindowApp::Raw(Box::new(raw_app(
+                    spec.config,
+                    draw,
+                    events,
+                    Rc::clone(&self.error),
+                    spec.commands,
+                )))
+            }
+        }
         .with_renderer_context(self.renderer_context.clone());
 
-        if app.open(event_loop, Some(spec.tree)) == Step::Exit {
+        if app.open(event_loop, tree_for_open) == Step::Exit {
             event_loop.exit();
             return;
         }
@@ -214,7 +242,7 @@ where
         &mut self,
         event_loop: &dyn ActiveEventLoop,
         index: usize,
-        step_of: impl FnOnce(&mut TreeApp<E>) -> Step,
+        step_of: impl FnOnce(&mut WindowApp<E>) -> Step,
     ) -> bool {
         let step = step_of(&mut self.windows[index].1);
         match step {
@@ -237,7 +265,7 @@ where
     fn run_steps(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
-        mut step_of: impl FnMut(&mut TreeApp<E>) -> Step,
+        mut step_of: impl FnMut(&mut WindowApp<E>) -> Step,
     ) -> bool {
         let mut index = 0;
         while index < self.windows.len() {
@@ -355,7 +383,10 @@ where
                 event_loop.exit();
                 return;
             };
-            let step = self.windows[index].1.replace_tree(spec.tree);
+            let step = match spec.content {
+                WindowContent::Tree(tree) => self.windows[index].1.replace_tree(tree),
+                WindowContent::Raw(_) => Step::Continue,
+            };
             self.apply(event_loop, index, step);
             return;
         }

@@ -55,21 +55,8 @@ where
                     label,
                     after_frames,
                 } => {
-                    let label: String = label
-                        .chars()
-                        .map(|character| {
-                            if character.is_ascii_alphanumeric()
-                                || character == '-'
-                                || character == '_'
-                            {
-                                character
-                            } else {
-                                '_'
-                            }
-                        })
-                        .collect();
                     self.captures.push(super::PendingCapture {
-                        label,
+                        label: super::sanitize_capture_label(label),
                         at_frame: self.present.frames() + *after_frames,
                     });
                     self.redraw_pending = true;

@@ -36,8 +36,7 @@ pub(super) fn defs() -> Vec<WindowDef> {
         .map(|name| WindowDef {
             name,
             config: WindowConfig::default(),
-            view: generated_view,
-            setup: |_| {},
+            content: WindowContent::tree(generated_view, |_| {}),
         })
         .collect()
 }

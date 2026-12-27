@@ -178,7 +178,9 @@ fn setup() -> (Runtime<TableAppState>, Rc<RefCell<WidgetTree>>, Headless) {
         },
     )
     .expect("headless");
-    let tree = spec.tree;
+    let brul::NativeWindowContent::Tree(tree) = spec.content else {
+        panic!("display test requires a widget tree");
+    };
     headless.layout(&mut tree.borrow_mut()).expect("layout");
     headless
         .render(&mut tree.borrow_mut(), Duration::ZERO)

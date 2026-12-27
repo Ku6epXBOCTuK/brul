@@ -22,7 +22,12 @@ pub(super) fn a_window_is_built_once_and_reused() {
     let first = runtime.create(WindowKey(1)).expect("second window");
     let again = runtime.create(WindowKey(1)).expect("second window again");
 
-    assert!(Rc::ptr_eq(&first.tree, &again.tree));
+    let (brul::NativeWindowContent::Tree(first_tree), brul::NativeWindowContent::Tree(again_tree)) =
+        (first.content, again.content)
+    else {
+        panic!("window has no tree");
+    };
+    assert!(Rc::ptr_eq(&first_tree, &again_tree));
     assert_eq!(first.config.settings.title, again.config.settings.title);
 }
 

@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use brul_gui::{Widget, WidgetTree};
 use brul_window::{
-    Backend, Waker, WindowCommand, WindowConfig, WindowError, WindowKey, WindowSettings,
-    WindowSpec, run_windows,
+    Backend, Waker, WindowCommand, WindowConfig, WindowContent, WindowError, WindowKey,
+    WindowSettings, WindowSpec, run_windows,
 };
 
 fn main() -> Result<(), WindowError> {
@@ -26,7 +26,9 @@ fn main() -> Result<(), WindowError> {
                     title: format!("probe {key}"),
                     ..WindowSettings::default()
                 }),
-                tree: Rc::new(RefCell::new(WidgetTree::new(Widget::text("probe")))),
+                content: WindowContent::Tree(Rc::new(RefCell::new(WidgetTree::new(Widget::text(
+                    "probe",
+                ))))),
                 commands: Vec::new(),
                 platform: None,
             })

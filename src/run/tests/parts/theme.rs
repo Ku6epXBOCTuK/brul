@@ -5,8 +5,7 @@ pub(super) fn a_theme_switch_rereads_the_active_view() {
     let defs = vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
-        view: theme_view,
-        setup: |_| {},
+        content: WindowContent::tree(theme_view, |_| {}),
     }];
     let mut runtime = runtime_with_theme(defs, TestTheme::Dark.into());
 

@@ -14,7 +14,7 @@ use brul::policy::{
 use brul::{
     AttachmentSets, Backend, Background, Binding, BindingTarget, Build, Built, Capability,
     Component, ComponentHandle, CoreError, Dispatch, FrameworkCommand, Handler, HookResult, Hooks,
-    StateId, WindowConfig, WindowDef, WindowSettings,
+    StateId, WindowConfig, WindowContent, WindowDef, WindowSettings,
 };
 
 use crate::state::{Control, State};
@@ -88,8 +88,7 @@ pub fn window() -> WindowDef<brul::policy::PolicyStates> {
             icon: None,
             backend: Backend::Gpu,
         }),
-        view,
-        setup: |_| {},
+        content: WindowContent::tree(view, |_| {}),
     }
 }
 

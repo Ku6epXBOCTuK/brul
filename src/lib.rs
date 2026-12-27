@@ -44,16 +44,18 @@ pub use brul_webview as webview;
 pub use brul_window::headless;
 pub use brul_window::perf;
 pub use brul_window::{
-    Backend, Background, UnknownBackend, WindowConfig, WindowKey, WindowPosition, WindowSettings,
+    Backend, Background, GpuFrame, RawDraw, UnknownBackend, WindowConfig,
+    WindowContent as NativeWindowContent, WindowError, WindowKey, WindowPosition, WindowSettings,
 };
 pub use each::RowMatcher;
 pub use error::RunError;
 pub use handle::Handle;
 pub use run::{
-    Example, ExampleExit, PlatformRunOptions, Runtime, StateSeeds, WindowDef, run_generated,
-    run_generated_with, run_generated_with_platform,
+    Example, ExampleExit, PlatformRunOptions, RawHandlers, Runtime, StateSeeds, WindowContent,
+    WindowDef, run_generated, run_generated_with, run_generated_with_platform,
 };
 pub use ui::Ui;
+pub use wgpu;
 
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]

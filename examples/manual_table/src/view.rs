@@ -12,8 +12,8 @@ use brul::policy::{
 };
 use brul::{
     Backend, Background, Built, Capability, ComponentHandle, CoreError, Dispatch, HookResult,
-    Hooks, RawEventSet, RawKind, StateId, UiEvent, ViewError, WindowConfig, WindowDef,
-    WindowSettings,
+    Hooks, RawEventSet, RawKind, StateId, UiEvent, ViewError, WindowConfig, WindowContent,
+    WindowDef, WindowSettings,
 };
 
 use crate::app::raw_event;
@@ -40,8 +40,7 @@ pub fn window() -> WindowDef<crate::app::TableAppState> {
             icon: None,
             backend: Backend::Gpu,
         }),
-        view,
-        setup: |_| {},
+        content: WindowContent::tree(view, |_| {}),
     }
 }
 

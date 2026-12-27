@@ -7,13 +7,11 @@ use std::time::Instant;
 use brul_gpu::effect::{EFFECT_FRAME_SIZE, EFFECT_INSTANCE_SIZE};
 use brul_gui::Color;
 
-#[cfg(debug_assertions)]
-use crate::capture::PixelFormat;
 use crate::gpu_frame::FrameCache;
 use crate::window::WindowError;
 
-use super::Target;
 use super::effects;
+use super::target::GpuTarget;
 use super::{Gpu, GpuDevice, Textures};
 
 pub(crate) fn premultiplied_blend() -> wgpu::BlendState {
@@ -31,7 +29,7 @@ pub(crate) fn premultiplied_blend() -> wgpu::BlendState {
     }
 }
 
-fn size_change(current: (u32, u32), width: u32, height: u32) -> Option<(u32, u32)> {
+pub(super) fn size_change(current: (u32, u32), width: u32, height: u32) -> Option<(u32, u32)> {
     if width == 0 || height == 0 {
         return None;
     }
@@ -46,7 +44,7 @@ pub(crate) fn unorm_format(format: wgpu::TextureFormat) -> wgpu::TextureFormat {
     }
 }
 
-fn alpha_mode(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::CompositeAlphaMode {
+pub(super) fn alpha_mode(capabilities: &wgpu::SurfaceCapabilities) -> wgpu::CompositeAlphaMode {
     for mode in [
         wgpu::CompositeAlphaMode::PreMultiplied,
         wgpu::CompositeAlphaMode::PostMultiplied,
@@ -119,20 +117,7 @@ impl Gpu {
         size: (u32, u32),
         background: Color,
     ) -> Result<Self, WindowError> {
-        let capabilities = surface.get_capabilities(&shared.adapter);
-        let mut config = surface
-            .get_default_config(&shared.adapter, size.0.max(1), size.1.max(1))
-            .ok_or(WindowError::NoSurfaceConfig)?;
-        config.alpha_mode = alpha_mode(&capabilities);
-        let unorm = unorm_format(config.format);
-        if capabilities.formats.contains(&unorm) {
-            config.format = unorm;
-        }
-        config.desired_maximum_frame_latency = 1;
-        if capabilities.usages.contains(wgpu::TextureUsages::COPY_SRC) {
-            config.usage |= wgpu::TextureUsages::COPY_SRC;
-        }
-        Self::new(shared, Target::Surface(surface), config, background)
+        Self::ui(GpuTarget::surface(shared, surface, size, background)?)
     }
 
     pub(crate) fn offscreen(
@@ -141,65 +126,13 @@ impl Gpu {
         height: u32,
         background: Color,
     ) -> Result<Self, WindowError> {
-        let width = width.max(1);
-        let height = height.max(1);
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST;
-        let texture = offscreen_texture(&shared.device, width, height, format, usage);
-        let config = wgpu::SurfaceConfiguration {
-            usage,
-            format,
-            color_space: wgpu::SurfaceColorSpace::Auto,
-            width,
-            height,
-            present_mode: wgpu::PresentMode::Fifo,
-            alpha_mode: wgpu::CompositeAlphaMode::Opaque,
-            desired_maximum_frame_latency: 1,
-            view_formats: vec![],
-        };
-        Self::new(shared, Target::Offscreen(texture), config, background)
+        Self::ui(GpuTarget::offscreen(shared, width, height, background)?)
     }
 
-    pub(crate) fn new(
-        shared: &GpuDevice,
-        target: Target,
-        config: wgpu::SurfaceConfiguration,
-        background: Color,
-    ) -> Result<Self, WindowError> {
-        let surface_copy = match &target {
-            Target::Surface(surface) => surface
-                .get_capabilities(&shared.adapter)
-                .usages
-                .contains(wgpu::TextureUsages::COPY_SRC),
-            Target::Offscreen(_) => true,
-        };
-        let wants_capture = crate::perf::dump_path().is_some();
-        let capture = wants_capture && surface_copy;
-        if wants_capture && !surface_copy {
-            log::warn!("surface cannot be read back, frame dump is disabled");
-        }
-        #[cfg(debug_assertions)]
-        let capture_format = match config.format {
-            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => {
-                PixelFormat::Bgra8
-            }
-            _ => PixelFormat::Rgba8,
-        };
-        #[cfg(debug_assertions)]
-        let capture_premultiplied = matches!(target, Target::Offscreen(_))
-            || config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied;
-        let effects_enabled = surface_copy;
-        if !effects_enabled {
-            log::warn!("surface cannot be copied, GPU effects are disabled");
-        }
-        let device = &shared.device;
-        if let Target::Surface(surface) = &target {
-            let started = Instant::now();
-            surface.configure(device, &config);
-            crate::perf::gpu_window(started.elapsed().as_secs_f64() * 1000.0);
-        }
+    fn ui(target: GpuTarget) -> Result<Self, WindowError> {
+        let effects_enabled = target.effects_enabled;
+        let device = &target.device;
+        let config = &target.config;
 
         let nearest_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("brul-nearest-sampler"),
@@ -495,12 +428,7 @@ impl Gpu {
         let effect_targets = effects::targets(device, config.width, config.height, config.format);
 
         Ok(Self {
-            background,
             target,
-            device: shared.device.clone(),
-            queue: shared.queue.clone(),
-            _instance: shared.instance.clone(),
-            config,
             shape_layout,
             shape_bind_group: None,
             shape_pipeline,
@@ -535,37 +463,24 @@ impl Gpu {
             effect_history: effect_targets.history,
             effect_history_views: effect_targets.history_views,
             effect_history_write: 0,
-            #[cfg(debug_assertions)]
-            capture_format,
-            #[cfg(debug_assertions)]
-            capture_premultiplied,
-            capture,
-            captured: None,
             scratch: super::frame::FrameScratch::default(),
         })
     }
 
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
-        let Some((width, height)) =
-            size_change((self.config.width, self.config.height), width, height)
-        else {
+        let (before_width, before_height) = (self.target.config.width, self.target.config.height);
+        self.target.resize(width, height);
+        if (before_width, before_height) == (self.target.config.width, self.target.config.height) {
             return;
-        };
-
-        self.config.width = width;
-        self.config.height = height;
-        if let Target::Surface(surface) = &self.target {
-            surface.configure(&self.device, &self.config);
-        } else {
-            self.target = Target::Offscreen(offscreen_texture(
-                &self.device,
-                width,
-                height,
-                self.config.format,
-                self.config.usage,
-            ));
         }
-        let targets = effects::targets(&self.device, width, height, self.config.format);
+        let width = self.target.config.width;
+        let height = self.target.config.height;
+        let targets = effects::targets(
+            &self.target.device,
+            width,
+            height,
+            self.target.config.format,
+        );
         self.effect_backdrop = targets.backdrop;
         self.effect_backdrop_view = targets.backdrop_view;
         self.effect_history = targets.history;
@@ -573,7 +488,7 @@ impl Gpu {
     }
 }
 
-fn offscreen_texture(
+pub(super) fn offscreen_texture(
     device: &wgpu::Device,
     width: u32,
     height: u32,

@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 use brul_gui::{DispatchEvent, PlatformViewId, WidgetTree};
 use brul_reactive::{Reactive, ReactiveHandle};
 use brul_window::{
-    Backend, NoopPlatformBackendFactory, PlatformBackendFactory, PlatformMessageHandler,
-    PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowKey, WindowSpec, run_windows,
+    Backend, GpuFrame, NoopPlatformBackendFactory, PlatformBackendFactory, PlatformMessageHandler,
+    PlatformSpec, ScopedCommand, Waker, WindowCommand, WindowContent as NativeWindowContent,
+    WindowError, WindowKey, WindowSpec, run_windows,
 };
 
 use crate::handle::{Handle, Message, ScopedMessage, take};
@@ -50,11 +51,77 @@ impl CommandSink for Waker {
     }
 }
 
+pub type RawDrawFn<A> = dyn FnMut(&GpuFrame<'_>, &A) -> Result<(), WindowError>;
+pub type RawEventHandler<A> = dyn FnMut(&DispatchEvent, &A) -> Result<(), RunError>;
+
+pub struct RawHandlers<A> {
+    inner: Rc<RefCell<RawHandlerFns<A>>>,
+}
+
+struct RawHandlerFns<A> {
+    draw: Box<RawDrawFn<A>>,
+    event: Box<RawEventHandler<A>>,
+}
+
+impl<A> Clone for RawHandlers<A> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: Rc::clone(&self.inner),
+        }
+    }
+}
+
+impl<A> RawHandlers<A> {
+    pub fn new(
+        draw: impl FnMut(&GpuFrame<'_>, &A) -> Result<(), WindowError> + 'static,
+        event: impl FnMut(&DispatchEvent, &A) -> Result<(), RunError> + 'static,
+    ) -> Self {
+        Self {
+            inner: Rc::new(RefCell::new(RawHandlerFns {
+                draw: Box::new(draw),
+                event: Box::new(event),
+            })),
+        }
+    }
+}
+
+pub enum WindowContent<A = ()> {
+    Tree {
+        view: View<A>,
+        setup: fn(&mut WidgetTree),
+    },
+    Raw(RawHandlers<A>),
+}
+
+impl<A> Clone for WindowContent<A> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Tree { view, setup } => Self::Tree {
+                view: *view,
+                setup: *setup,
+            },
+            Self::Raw(handlers) => Self::Raw(handlers.clone()),
+        }
+    }
+}
+
+impl<A> WindowContent<A> {
+    pub fn tree(view: View<A>, setup: fn(&mut WidgetTree)) -> Self {
+        Self::Tree { view, setup }
+    }
+
+    pub fn raw(
+        draw: impl FnMut(&GpuFrame<'_>, &A) -> Result<(), WindowError> + 'static,
+        event: impl FnMut(&DispatchEvent, &A) -> Result<(), RunError> + 'static,
+    ) -> Self {
+        Self::Raw(RawHandlers::new(draw, event))
+    }
+}
+
 pub struct WindowDef<A = ()> {
     pub name: &'static str,
     pub config: WindowConfig,
-    pub view: View<A>,
-    pub setup: fn(&mut WidgetTree),
+    pub content: WindowContent<A>,
 }
 
 pub fn run_generated(
@@ -360,6 +427,7 @@ pub struct Runtime<A = ()> {
     reactive: Reactive,
     component: ComponentHandle,
     uis: HashMap<WindowKey, Ui<A>>,
+    raw: HashMap<WindowKey, RawHandlers<A>>,
     app: Rc<A>,
     commands: Rc<RefCell<Vec<WindowCommand>>>,
     theme: ThemeChannel,
@@ -448,6 +516,7 @@ impl<A: 'static> Runtime<A> {
             reactive,
             component,
             uis: HashMap::new(),
+            raw: HashMap::new(),
             app,
             commands,
             theme,
@@ -517,9 +586,25 @@ impl<A: 'static> Runtime<A> {
             .ok()
             .filter(|index| *index < self.defs.len())
             .ok_or(RunError::UnknownWindow(key))?;
-        let (config, view, setup) = {
+        let (config, content) = {
             let def = &self.defs[index];
-            (def.config.clone(), def.view, def.setup)
+            (def.config.clone(), def.content.clone())
+        };
+        let (view, setup) = match content {
+            WindowContent::Tree { view, setup } => (view, setup),
+            WindowContent::Raw(handlers) => {
+                let app = Rc::clone(&self.app);
+                let inner = Rc::clone(&handlers.inner);
+                let draw =
+                    Box::new(move |frame: &GpuFrame<'_>| (inner.borrow_mut().draw)(frame, &*app));
+                self.raw.insert(key, handlers);
+                return Ok(WindowSpec {
+                    config,
+                    content: NativeWindowContent::Raw(draw),
+                    commands: std::mem::take(&mut self.pending),
+                    platform: None,
+                });
+            }
         };
         let theme = self.theme.current();
         let messages: PlatformMessageHandler = match self.handle.clone() {
@@ -535,7 +620,7 @@ impl<A: 'static> Runtime<A> {
             ui.settle()?;
             return Ok(WindowSpec {
                 config,
-                tree: Rc::clone(&ui.tree),
+                content: NativeWindowContent::Tree(Rc::clone(&ui.tree)),
                 commands: Vec::new(),
                 platform: Some(PlatformSpec {
                     factory: Arc::clone(&self.platform),
@@ -588,7 +673,7 @@ impl<A: 'static> Runtime<A> {
         self.uis.insert(key, ui);
         Ok(WindowSpec {
             config,
-            tree,
+            content: NativeWindowContent::Tree(tree),
             commands,
             platform: Some(PlatformSpec {
                 factory: Arc::clone(&self.platform),
@@ -602,6 +687,14 @@ impl<A: 'static> Runtime<A> {
         key: WindowKey,
         events: &[DispatchEvent],
     ) -> Result<Vec<WindowCommand>, RunError> {
+        if let Some(handlers) = self.raw.get(&key) {
+            for event in events {
+                (handlers.inner.borrow_mut().event)(event, &*self.app)?;
+            }
+            let mut commands = std::mem::take(&mut *self.commands.borrow_mut());
+            commands.extend(std::mem::take(&mut self.pending));
+            return Ok(commands);
+        }
         let Some(ui) = self.uis.get_mut(&key) else {
             return Err(RunError::UnknownWindow(key));
         };
@@ -620,6 +713,7 @@ impl<A: 'static> Runtime<A> {
     pub fn close(&mut self, key: WindowKey) {
         log::info!("closing window: {key}");
         self.uis.remove(&key);
+        self.raw.remove(&key);
     }
 
     fn apply(&mut self, messages: Vec<ScopedMessage>) -> Result<(), RunError> {

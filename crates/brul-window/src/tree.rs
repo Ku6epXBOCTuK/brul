@@ -30,6 +30,7 @@ use crate::window::{
 mod command;
 mod event;
 mod frame;
+mod raw;
 mod timer;
 
 #[cfg(test)]
@@ -37,7 +38,134 @@ mod tests;
 
 use timer::earliest;
 
-pub(crate) use timer::{Timer, cancel, due, wakeup_at};
+pub(crate) use raw::{RawApp, raw_app};
+pub(crate) use timer::{Timer, cancel, due, split_initial, wakeup_at};
+
+pub(crate) enum WindowApp<E> {
+    Tree(Box<TreeApp<E>>),
+    Raw(Box<RawApp<E>>),
+}
+
+pub(super) fn sanitize_capture_label(label: &str) -> String {
+    label
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+impl<E> WindowApp<E>
+where
+    E: From<WindowError> + std::fmt::Display + 'static,
+{
+    pub(crate) fn with_renderer_context(self, context: RendererContext) -> Self {
+        match self {
+            Self::Tree(app) => Self::Tree(Box::new((*app).with_renderer_context(context))),
+            Self::Raw(app) => Self::Raw(Box::new((*app).with_renderer_context(context))),
+        }
+    }
+
+    pub(crate) fn open(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        tree: Option<Rc<RefCell<WidgetTree>>>,
+    ) -> Step {
+        match self {
+            Self::Tree(app) => app.open(event_loop, tree),
+            Self::Raw(app) => app.open(event_loop),
+        }
+    }
+
+    pub(crate) fn pump(&mut self, now: Instant) -> Step {
+        match self {
+            Self::Tree(app) => app.pump(now),
+            Self::Raw(app) => app.pump(now),
+        }
+    }
+
+    pub(crate) fn redraw(&mut self) {
+        match self {
+            Self::Tree(app) => app.redraw(),
+            Self::Raw(app) => app.redraw(),
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn captures_active(&self) -> bool {
+        match self {
+            Self::Tree(app) => app.captures_active(),
+            Self::Raw(app) => app.captures_active(),
+        }
+    }
+
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        match self {
+            Self::Tree(app) => app.deadline(),
+            Self::Raw(app) => app.deadline(),
+        }
+    }
+
+    pub(crate) fn window_id(&self) -> Option<WindowId> {
+        match self {
+            Self::Tree(app) => app.window_id(),
+            Self::Raw(app) => app.window_id(),
+        }
+    }
+
+    pub(crate) fn focus(&self) {
+        match self {
+            Self::Tree(app) => app.focus(),
+            Self::Raw(app) => app.focus(),
+        }
+    }
+
+    pub(crate) fn replace_tree(&mut self, tree: Rc<RefCell<WidgetTree>>) -> Step {
+        match self {
+            Self::Tree(app) => app.replace_tree(tree),
+            Self::Raw(app) => app.replace_tree(tree),
+        }
+    }
+
+    pub(crate) fn take_clipboard(&mut self) -> Option<String> {
+        match self {
+            Self::Tree(app) => app.take_clipboard(),
+            Self::Raw(app) => app.take_clipboard(),
+        }
+    }
+
+    pub(crate) fn take_paste(&mut self) -> bool {
+        match self {
+            Self::Tree(app) => app.take_paste(),
+            Self::Raw(app) => app.take_paste(),
+        }
+    }
+
+    pub(crate) fn apply(&mut self, commands: &[WindowCommand]) -> Step {
+        match self {
+            Self::Tree(app) => app.apply(commands),
+            Self::Raw(app) => app.apply(commands),
+        }
+    }
+
+    pub(crate) fn event(&mut self, window_id: WindowId, event: &WindowEvent) -> Step {
+        match self {
+            Self::Tree(app) => app.event(window_id, event),
+            Self::Raw(app) => app.event(window_id, event),
+        }
+    }
+
+    pub(crate) fn frame_pending(&mut self) -> Step {
+        match self {
+            Self::Tree(app) => app.frame_pending(),
+            Self::Raw(app) => app.frame_pending(),
+        }
+    }
+}
 
 type EventHandler<E = WindowError> =
     Box<dyn FnMut(&[DispatchEvent]) -> Result<Vec<WindowCommand>, E>>;

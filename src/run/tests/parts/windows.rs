@@ -48,14 +48,12 @@ fn a_key_closes_only_the_window_that_received_it() {
         WindowDef {
             name: "Picker",
             config: WindowConfig::default(),
-            view: picker_view,
-            setup: |_| {},
+            content: WindowContent::tree(picker_view, |_| {}),
         },
         WindowDef {
             name: "Settings",
             config: WindowConfig::default(),
-            view: settings_view,
-            setup: |_| {},
+            content: WindowContent::tree(settings_view, |_| {}),
         },
     ]);
     runtime.create(WindowKey(0)).expect("picker");

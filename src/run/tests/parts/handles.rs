@@ -9,8 +9,7 @@ pub(super) fn a_handle_message_reaches_the_component() {
     let defs = vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
-        view: seeded_view,
-        setup: |_| {},
+        content: WindowContent::tree(seeded_view, |_| {}),
     }];
     let mut runtime = runtime_with(defs);
     runtime.create(WindowKey(0)).expect("window");
@@ -37,8 +36,7 @@ pub(super) fn a_handle_call_reaches_the_command_host() {
     let defs = vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
-        view: seeded_view,
-        setup: |_| {},
+        content: WindowContent::tree(seeded_view, |_| {}),
     }];
     let mut runtime = runtime_with(defs);
     runtime.create(WindowKey(0)).expect("window");
@@ -66,8 +64,7 @@ pub(super) fn a_tracked_failure_reaches_the_producer_thread() {
     let mut runtime = runtime_with(vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
-        view: seeded_view,
-        setup: |_| {},
+        content: WindowContent::tree(seeded_view, |_| {}),
     }]);
     let (reply, receiver) = std::sync::mpsc::sync_channel(1);
     runtime
@@ -161,8 +158,7 @@ fn a_widget_state_survives_a_theme_change() {
         vec![WindowDef {
             name: "Only",
             config: WindowConfig::default(),
-            view: stateful_view,
-            setup: |_| {},
+            content: WindowContent::tree(stateful_view, |_| {}),
         }],
         TestTheme::Dark.into(),
     );
@@ -180,8 +176,7 @@ fn a_widget_event_reaches_the_state_owner() {
     let mut runtime = runtime_with(vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
-        view: stateful_view,
-        setup: |_| {},
+        content: WindowContent::tree(stateful_view, |_| {}),
     }]);
     runtime.create(WindowKey(0)).expect("window");
 
@@ -207,8 +202,7 @@ pub(super) fn a_state_change_arms_a_capture() {
     let mut runtime = runtime_with(vec![WindowDef {
         name: "Only",
         config: WindowConfig::default(),
-        view: empty_view,
-        setup: |_| {},
+        content: WindowContent::tree(empty_view, |_| {}),
     }]);
     let previous = runtime.component().borrow().state_text(NAME).expect("read");
     let commands = Rc::new(RefCell::new(Vec::new()));
@@ -269,14 +263,12 @@ fn a_handle_call_targets_its_window() {
         WindowDef {
             name: "Main",
             config: WindowConfig::default(),
-            view: empty_view,
-            setup: |_| {},
+            content: WindowContent::tree(empty_view, |_| {}),
         },
         WindowDef {
             name: "Other",
             config: WindowConfig::default(),
-            view: empty_view,
-            setup: |_| {},
+            content: WindowContent::tree(empty_view, |_| {}),
         },
     ]);
     runtime.sink = Some(Box::new(Recorder(Rc::clone(&recorded))));

@@ -136,9 +136,38 @@ impl std::fmt::Display for WindowKey {
     }
 }
 
+pub struct GpuFrame<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    pub texture: &'a wgpu::Texture,
+    pub view: &'a wgpu::TextureView,
+    pub format: wgpu::TextureFormat,
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+}
+
+pub trait RawDraw {
+    fn draw(&mut self, frame: &GpuFrame<'_>) -> Result<(), WindowError>;
+}
+
+impl<F> RawDraw for F
+where
+    F: FnMut(&GpuFrame<'_>) -> Result<(), WindowError>,
+{
+    fn draw(&mut self, frame: &GpuFrame<'_>) -> Result<(), WindowError> {
+        self(frame)
+    }
+}
+
+pub enum WindowContent {
+    Tree(Rc<RefCell<WidgetTree>>),
+    Raw(Box<dyn RawDraw>),
+}
+
 pub struct WindowSpec {
     pub config: WindowConfig,
-    pub tree: Rc<RefCell<WidgetTree>>,
+    pub content: WindowContent,
     pub commands: Vec<WindowCommand>,
     pub platform: Option<PlatformSpec>,
 }
@@ -170,6 +199,8 @@ pub enum WindowError {
     Request(#[from] winit::error::RequestError),
     #[error("software surface: {0}")]
     Surface(String),
+    #[error("raw drawing requires the gpu backend")]
+    RawBackend,
     #[error("gpu adapter: {0}")]
     GpuAdapter(#[from] wgpu::RequestAdapterError),
     #[error("gpu surface: {0}")]

@@ -6,9 +6,10 @@ use crate::frame::{FrameStages, Mark, Stage};
 use crate::gpu_frame::{Buffer, DrawCounts, ImageRange};
 use crate::surface::FrameContext;
 
+use super::Gpu;
 use super::effects::EffectRange;
+use super::target::{FrameTarget, Target};
 use super::textures::Resources;
-use super::{Gpu, Target};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FrameStage {
@@ -50,54 +51,6 @@ fn frame_stages(ranges: &[EffectRange], out: &mut Vec<FrameStage>) {
 }
 
 impl Gpu {
-    pub(crate) fn clear_surface(&self, surface: &dyn crate::surface::Surface) -> bool {
-        let Target::Surface(target) = &self.target else {
-            return true;
-        };
-        let frame = match target.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                target.configure(&self.device, &self.config);
-                surface.redraw();
-                return false;
-            }
-            _ => return false,
-        };
-
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("brul-window"),
-            });
-        {
-            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("brul-clear"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(GpuColor(self.background).into()),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-        }
-
-        self.queue.submit(Some(encoder.finish()));
-        surface.pre_present_notify();
-        self.queue.present(frame);
-        true
-    }
-
     pub(crate) fn render(
         &mut self,
         surface: &dyn crate::surface::Surface,
@@ -148,8 +101,8 @@ impl Gpu {
                 || grown[Buffer::Instance as usize]
                 || grown[Buffer::ShapeIndex as usize]
             {
-                self.shape_bind_group =
-                    Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                self.shape_bind_group = Some(self.target.device.create_bind_group(
+                    &wgpu::BindGroupDescriptor {
                         label: Some("brul-shape-bind-group"),
                         layout: &self.shape_layout,
                         entries: &[
@@ -186,21 +139,24 @@ impl Gpu {
                                 }),
                             },
                         ],
-                    }));
+                    },
+                ));
             }
             let w = f32::to_ne_bytes(width as f32);
             let h = f32::to_ne_bytes(height as f32);
             let viewport = [w[0], w[1], w[2], w[3], h[0], h[1], h[2], h[3]];
             if self.viewport != viewport {
-                self.queue.write_buffer(&self.viewport_buffer, 0, &viewport);
+                self.target
+                    .queue
+                    .write_buffer(&self.viewport_buffer, 0, &viewport);
                 self.viewport = viewport;
             }
             if self.effects_enabled {
                 self.effect_cache.update(snapshot, dirty, context.effects);
                 let effect_capacity = self.effect_capacity;
                 let mut writer = super::effects::EffectWriter::new(
-                    &self.device,
-                    &self.queue,
+                    &self.target.device,
+                    &self.target.queue,
                     &self.effect_uniform_buffer,
                     &mut self.effect_buffer,
                     &mut self.effect_capacity,
@@ -222,11 +178,11 @@ impl Gpu {
                         return true;
                     }
                     match super::effects::pipeline(
-                        &self.device,
+                        &self.target.device,
                         &self.effect_empty_layout,
                         &self.effect_layout,
                         def,
-                        self.config.format,
+                        self.target.config.format,
                     ) {
                         Ok(pipeline) => {
                             self.effect_pipelines.insert(range.name, pipeline);
@@ -343,8 +299,8 @@ impl Gpu {
         } = scratch;
         self.textures.tick();
         let res = Resources {
-            device: &self.device,
-            queue: &self.queue,
+            device: &self.target.device,
+            queue: &self.target.queue,
             viewport: &self.viewport_buffer,
             clips: &self.clip_buffer,
             instances: &self.quad_buffer,
@@ -359,13 +315,13 @@ impl Gpu {
         }
 
         let shape_bind_group = self.shape_bind_group.as_ref().expect("shape bind group");
-        let target_frame = match &self.target {
+        let target_frame = match &self.target.target {
             Target::Surface(target) => {
                 let frame = match target.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(frame)
                     | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
                     wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                        target.configure(&self.device, &self.config);
+                        target.configure(&self.target.device, &self.target.config);
                         surface.redraw();
                         return false;
                     }
@@ -400,7 +356,7 @@ impl Gpu {
         for (at, group) in effect_bind_groups.iter_mut().enumerate() {
             if group.is_none() {
                 *group = Some(super::effects::bind_group(
-                    &self.device,
+                    &self.target.device,
                     &self.effect_layout,
                     &self.effect_uniform_buffer,
                     &self.effect_buffer,
@@ -413,16 +369,17 @@ impl Gpu {
         let effect_group = |at: usize| effect_bind_groups[at].as_ref().expect("effect bind group");
         let load_op = |clear: bool| {
             if clear {
-                wgpu::LoadOp::Clear(GpuColor(self.background).into())
+                wgpu::LoadOp::Clear(GpuColor(self.target.background).into())
             } else {
                 wgpu::LoadOp::Load
             }
         };
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("brul-present"),
-            });
+        let mut encoder =
+            self.target
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("brul-present"),
+                });
         if backdrop {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("brul-effect-backdrop"),
@@ -555,11 +512,11 @@ impl Gpu {
             self.effect_history_write = write;
         }
 
-        self.queue.submit(Some(encoder.finish()));
-        if self.capture && self.captured.is_none() {
-            self.captured = self.readback(texture, width, height);
+        self.target.queue.submit(Some(encoder.finish()));
+        if self.target.capture && self.target.captured.is_none() {
+            self.target.captured = self.target.readback(texture, width, height);
         }
-        target_frame.present(surface, &self.queue);
+        target_frame.present(surface, &self.target.queue);
         true
     }
 
@@ -588,7 +545,7 @@ impl Gpu {
             ),
         };
         ensure_buffer(
-            &self.device,
+            &self.target.device,
             target,
             capacity,
             self.frame.length(buffer),
@@ -604,28 +561,7 @@ impl Gpu {
             Buffer::ShapeIndex => &self.shape_index_buffer,
             Buffer::QuadIndex => &self.quad_index_buffer,
         };
-        self.queue.write_buffer(target, offset as u64, bytes);
-    }
-}
-
-enum FrameTarget<'a> {
-    Surface(wgpu::SurfaceTexture),
-    Offscreen(&'a wgpu::Texture),
-}
-
-impl FrameTarget<'_> {
-    fn texture(&self) -> &wgpu::Texture {
-        match self {
-            Self::Surface(frame) => &frame.texture,
-            Self::Offscreen(texture) => texture,
-        }
-    }
-
-    fn present(self, surface: &dyn crate::surface::Surface, queue: &wgpu::Queue) {
-        if let Self::Surface(frame) = self {
-            surface.pre_present_notify();
-            queue.present(frame);
-        }
+        self.target.queue.write_buffer(target, offset as u64, bytes);
     }
 }
 

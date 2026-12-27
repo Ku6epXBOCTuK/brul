@@ -2,17 +2,15 @@ mod capture;
 mod device;
 mod effects;
 mod frame;
+mod target;
 mod textures;
 
 use std::collections::HashMap;
 
-use brul_gui::Color;
-
-#[cfg(debug_assertions)]
-use crate::capture::PixelFormat;
 use crate::gpu_frame::FrameCache;
 
 use effects::{EffectPipeline, EffectUploadCache};
+pub(crate) use target::GpuTarget;
 use textures::Textures;
 
 pub(crate) struct GpuDevice {
@@ -22,18 +20,8 @@ pub(crate) struct GpuDevice {
     pub(crate) instance: wgpu::Instance,
 }
 
-pub(crate) enum Target {
-    Surface(wgpu::Surface<'static>),
-    Offscreen(wgpu::Texture),
-}
-
 pub(crate) struct Gpu {
-    background: Color,
-    pub(crate) target: Target,
-    pub(crate) device: wgpu::Device,
-    pub(crate) queue: wgpu::Queue,
-    _instance: wgpu::Instance,
-    pub(crate) config: wgpu::SurfaceConfiguration,
+    pub(crate) target: GpuTarget,
     shape_layout: wgpu::BindGroupLayout,
     shape_bind_group: Option<wgpu::BindGroup>,
     shape_pipeline: wgpu::RenderPipeline,
@@ -68,11 +56,5 @@ pub(crate) struct Gpu {
     effect_history: [wgpu::Texture; 2],
     effect_history_views: [wgpu::TextureView; 2],
     effect_history_write: usize,
-    #[cfg(debug_assertions)]
-    capture_format: PixelFormat,
-    #[cfg(debug_assertions)]
-    capture_premultiplied: bool,
-    capture: bool,
-    captured: Option<Vec<u8>>,
     scratch: frame::FrameScratch,
 }

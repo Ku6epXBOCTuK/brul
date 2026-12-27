@@ -80,7 +80,7 @@ pub(super) fn earliest(first: Option<Instant>, second: Option<Instant>) -> Optio
     }
 }
 
-pub(super) fn split_initial(
+pub(crate) fn split_initial(
     commands: Vec<WindowCommand>,
     now: Instant,
 ) -> (Vec<Timer>, Vec<WindowCommand>) {
