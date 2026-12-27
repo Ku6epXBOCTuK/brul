@@ -134,23 +134,20 @@ impl<T: Pod + Zeroable> InstanceArena<T> {
         let mut cursor = self.free;
         while let Some(index) = cursor {
             let Block { cap, state, .. } = self.blocks[index as usize];
-            let BlockState::Free { next } = state else {
+            let BlockState::Free { next: after } = state else {
                 break;
             };
             if cap >= needed {
                 match previous {
                     Some(prev) => {
-                        let BlockState::Free { next } = self.blocks[prev as usize].state else {
-                            break;
-                        };
-                        self.blocks[prev as usize].state = BlockState::Free { next };
+                        self.blocks[prev as usize].state = BlockState::Free { next: after };
                     }
-                    None => self.free = next,
+                    None => self.free = after,
                 }
                 return Some(index);
             }
             previous = Some(index);
-            cursor = next;
+            cursor = after;
         }
         None
     }
@@ -610,6 +607,34 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(images(left), images(right));
+    }
+
+    #[test]
+    fn instance_arena_reuses_free_blocks_without_cycles() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut arena = InstanceArena::<ShapeInstance>::default();
+            let mut first = None;
+            let mut middle = None;
+            let mut last = None;
+            arena.allocate(&mut first, 2);
+            arena.allocate(&mut middle, 4);
+            arena.allocate(&mut last, 6);
+            arena.release(&mut last);
+            arena.release(&mut middle);
+            arena.release(&mut first);
+            let mut reused = None;
+            arena.allocate(&mut reused, 4);
+            arena.release(&mut reused);
+            let mut oversized = None;
+            arena.allocate(&mut oversized, 6);
+            arena.release(&mut oversized);
+            let _ = sender.send(arena.blocks.len());
+        });
+        let blocks = receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("allocation must not hang");
+        assert!(blocks <= 4, "free blocks must be reused, got {blocks}");
     }
 
     fn slot_range(cache: &FrameCache, id: WidgetId, buffer: Buffer) -> Range<u32> {

@@ -106,7 +106,34 @@ fn one_header_click_sorts_once() {
     );
 }
 
-fn scroll_offset(runtime: &Runtime) -> f64 {
+#[test]
+fn navigation_stress_does_not_hang() {
+    let (done, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut runtime, tree, mut headless) = setup();
+        for round in 0..30 {
+            let x = 100 + (round % 5) * 120;
+            let y = BODY_Y + 20 + (round % 7) * ROW_HEIGHT as i32;
+            for action in [
+                Action::Hover(x, y),
+                Action::Press(x, y),
+                Action::Release(x, y),
+                Action::Key(KeyPress::from("PageDown"), KeyModifiers::default()),
+                Action::Wheel(400, BODY_Y + 100, -240),
+                Action::Key(KeyPress::from("PageUp"), KeyModifiers::default()),
+                Action::Key(KeyPress::from("Escape"), KeyModifiers::default()),
+            ] {
+                step(&mut runtime, &tree, &mut headless, action);
+                let _ = headless.render_if_dirty(&mut tree.borrow_mut(), Duration::ZERO);
+            }
+        }
+        let _ = done.send(());
+    });
+    rx.recv_timeout(Duration::from_secs(20))
+        .expect("navigation stress did not finish");
+}
+
+fn scroll_offset(runtime: &Runtime<TableAppState>) -> f64 {
     runtime
         .component()
         .borrow()
