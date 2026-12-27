@@ -329,10 +329,10 @@ impl Gpu {
                 };
                 FrameTarget::Surface(frame)
             }
-            Target::Offscreen(texture) => FrameTarget::Offscreen(texture),
+            Target::Offscreen(offscreen) => FrameTarget::Offscreen(offscreen),
         };
         let texture = target_frame.texture();
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let view = target_frame.view();
         frame_stages(effect_ranges, stages);
         let has_effects = !effect_ranges.is_empty();
         let backdrop = stages.contains(&FrameStage::ClearBackdrop);

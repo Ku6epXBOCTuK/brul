@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -13,21 +14,51 @@ use crate::window::{RawDraw, WindowError};
 use super::GpuDevice;
 use super::device::size_change;
 
+pub(crate) struct OffscreenTarget {
+    pub(crate) texture: wgpu::Texture,
+    pub(crate) view: wgpu::TextureView,
+}
+
+impl OffscreenTarget {
+    fn new(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        usage: wgpu::TextureUsages,
+    ) -> Self {
+        let texture = super::device::offscreen_texture(device, width, height, format, usage);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Self { texture, view }
+    }
+}
+
 pub(crate) enum Target {
     Surface(wgpu::Surface<'static>),
-    Offscreen(wgpu::Texture),
+    Offscreen(OffscreenTarget),
 }
 
 pub(super) enum FrameTarget<'a> {
     Surface(wgpu::SurfaceTexture),
-    Offscreen(&'a wgpu::Texture),
+    Offscreen(&'a OffscreenTarget),
 }
 
 impl FrameTarget<'_> {
     pub(super) fn texture(&self) -> &wgpu::Texture {
         match self {
             Self::Surface(frame) => &frame.texture,
-            Self::Offscreen(texture) => texture,
+            Self::Offscreen(target) => &target.texture,
+        }
+    }
+
+    pub(super) fn view(&self) -> Cow<'_, wgpu::TextureView> {
+        match self {
+            Self::Surface(frame) => Cow::Owned(
+                frame
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor::default()),
+            ),
+            Self::Offscreen(target) => Cow::Borrowed(&target.view),
         }
     }
 
@@ -90,8 +121,7 @@ impl GpuTarget {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST;
-        let texture =
-            super::device::offscreen_texture(&shared.device, width, height, format, usage);
+        let offscreen = OffscreenTarget::new(&shared.device, width, height, format, usage);
         let config = wgpu::SurfaceConfiguration {
             usage,
             format,
@@ -103,7 +133,7 @@ impl GpuTarget {
             desired_maximum_frame_latency: 1,
             view_formats: vec![],
         };
-        Self::new(shared, Target::Offscreen(texture), config, background)
+        Self::new(shared, Target::Offscreen(offscreen), config, background)
     }
 
     fn new(
@@ -171,7 +201,7 @@ impl GpuTarget {
         if let Target::Surface(surface) = &self.target {
             surface.configure(&self.device, &self.config);
         } else {
-            self.target = Target::Offscreen(super::device::offscreen_texture(
+            self.target = Target::Offscreen(OffscreenTarget::new(
                 &self.device,
                 width,
                 height,
@@ -246,10 +276,10 @@ impl GpuTarget {
                 }
                 _ => return Ok(()),
             },
-            Target::Offscreen(texture) => FrameTarget::Offscreen(texture),
+            Target::Offscreen(offscreen) => FrameTarget::Offscreen(offscreen),
         };
         let texture = target_frame.texture();
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let view = target_frame.view();
         {
             let frame = crate::window::GpuFrame {
                 device: &self.device,
@@ -272,10 +302,10 @@ impl GpuTarget {
     }
 
     pub(crate) fn readback_target(&self) -> Option<Vec<u8>> {
-        let Target::Offscreen(texture) = &self.target else {
+        let Target::Offscreen(offscreen) = &self.target else {
             return None;
         };
-        self.readback(texture, self.config.width, self.config.height)
+        self.readback(&offscreen.texture, self.config.width, self.config.height)
     }
 
     #[cfg(debug_assertions)]
