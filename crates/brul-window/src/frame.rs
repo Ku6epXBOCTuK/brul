@@ -20,7 +20,7 @@ pub enum Stage {
 
 impl Stage {
     pub const COUNT: usize = STAGE_COUNT;
-    const ALL: [Self; STAGE_COUNT] = [
+    pub const ALL: [Self; STAGE_COUNT] = [
         Self::Advance,
         Self::Layout,
         Self::Snapshot,
@@ -28,7 +28,7 @@ impl Stage {
         Self::Submit,
     ];
 
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Advance => "advance",
             Self::Layout => "layout",
@@ -59,14 +59,14 @@ impl FrameStages {
 }
 
 impl IntoIterator for FrameStages {
-    type Item = (&'static str, Duration);
+    type Item = (Stage, Duration);
     type IntoIter = std::iter::Zip<
-        std::array::IntoIter<&'static str, STAGE_COUNT>,
+        std::array::IntoIter<Stage, STAGE_COUNT>,
         std::array::IntoIter<Duration, STAGE_COUNT>,
     >;
 
     fn into_iter(self) -> Self::IntoIter {
-        Stage::ALL.map(Stage::as_str).into_iter().zip(self.0)
+        Stage::ALL.into_iter().zip(self.0)
     }
 }
 
@@ -302,8 +302,12 @@ mod tests {
         stages.record(Stage::Submit, Duration::from_micros(34));
         let reported: Vec<_> = stages.into_iter().collect();
         assert_eq!(reported.len(), Stage::COUNT);
-        assert_eq!(reported[1], ("layout", Duration::from_micros(12)));
-        assert_eq!(reported[4], ("submit", Duration::from_micros(34)));
+        assert_eq!(reported[1], (Stage::Layout, Duration::from_micros(12)));
+        assert_eq!(reported[4], (Stage::Submit, Duration::from_micros(34)));
+        for (index, stage) in Stage::ALL.iter().enumerate() {
+            assert_eq!(*stage as usize, index);
+            assert!(!stage.as_ref().is_empty());
+        }
     }
 
     #[test]

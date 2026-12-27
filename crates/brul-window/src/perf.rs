@@ -76,7 +76,9 @@ pub(crate) fn stages(stages: &FrameStages) {
     }
     let parts: Vec<String> = (*stages)
         .into_iter()
-        .map(|(name, duration)| format!("{name} {:.1} us", duration.as_secs_f64() * 1e6))
+        .map(|(stage, duration)| {
+            format!("{} {:.1} us", stage.as_ref(), duration.as_secs_f64() * 1e6)
+        })
         .collect();
     log::info!(target: "brul", "brul frame stages: {}", parts.join(", "));
 }

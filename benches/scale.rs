@@ -7,7 +7,10 @@ use brul::gui::{
     Dimension, Dirty, Frame, LayoutStyle, Size, SnapshotContent, StyleSet, StyleState, TextEngine,
     TextStyle, Widget, WidgetId, WidgetStyle, WidgetStylePatch, WidgetTree, draw_commands,
 };
-use brul::{Backend, WindowConfig, headless::Headless};
+use brul::{
+    Backend, WindowConfig,
+    headless::{Headless, Stage},
+};
 
 const VIEWPORT: Size = Size {
     width: 800,
@@ -21,6 +24,7 @@ const DIRTY: [usize; 3] = [1, 10, 100];
 const SAMPLES: usize = 100;
 const GPU_SIZES: [usize; 3] = [500, 2000, 5000];
 const GPU_SAMPLES: usize = 50;
+const GPU_STAGES: [Stage; 3] = [Stage::Snapshot, Stage::GpuBuffers, Stage::Submit];
 
 struct CountingAllocator;
 
@@ -282,19 +286,19 @@ fn gpu() {
         let _ = headless.take_stages();
         let id = leaf_ids[0];
 
-        let mut full = vec![Vec::new(); GPU_SAMPLES];
+        let mut full = vec![[Duration::ZERO; GPU_STAGES.len()]; GPU_SAMPLES];
         for sample in &mut full {
             headless
                 .render(&mut tree, Duration::ZERO)
                 .expect("full render");
-            for (name, duration) in headless.take_stages() {
-                if matches!(name, "snapshot" | "gpu_buffers" | "submit") {
-                    sample.push(duration);
+            for (stage, duration) in headless.take_stages() {
+                if let Some(index) = GPU_STAGES.iter().position(|&target| target == stage) {
+                    sample[index] = duration;
                 }
             }
         }
 
-        let mut patch = vec![Vec::new(); GPU_SAMPLES];
+        let mut patch = vec![[Duration::ZERO; GPU_STAGES.len()]; GPU_SAMPLES];
         for (at, sample) in patch.iter_mut().enumerate() {
             tree.set_hovered(id, at % 2 == 0);
             assert!(
@@ -302,20 +306,21 @@ fn gpu() {
                     .render_if_dirty(&mut tree, Duration::ZERO)
                     .expect("incremental render")
             );
-            for (name, duration) in headless.take_stages() {
-                if matches!(name, "snapshot" | "gpu_buffers" | "submit") {
-                    sample.push(duration);
+            for (stage, duration) in headless.take_stages() {
+                if let Some(index) = GPU_STAGES.iter().position(|&target| target == stage) {
+                    sample[index] = duration;
                 }
             }
         }
         tree.set_hovered(id, false);
 
         for (mode, runs) in [("full", &full), ("patch", &patch)] {
-            for (index, stage) in ["snapshot", "gpu_buffers", "submit"].iter().enumerate() {
+            for (index, stage) in GPU_STAGES.iter().enumerate() {
                 let mut times: Vec<_> = runs.iter().map(|sample| sample[index]).collect();
                 times.sort();
                 println!(
-                    "scale/gpu/{nodes}/{mode}/{stage}: median {} us, p95 {} us",
+                    "scale/gpu/{nodes}/{mode}/{}: median {} us, p95 {} us",
+                    stage.as_str(),
                     format_us(percentile(&times, 50)),
                     format_us(percentile(&times, 95))
                 );

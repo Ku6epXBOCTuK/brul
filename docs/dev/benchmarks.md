@@ -702,4 +702,63 @@ Thresholds on this machine and toolchain:
   `draw_commands` and `Frame::paint`, and GPU `snapshot` / `gpu_buffers` /
   `submit` stages from `Headless` with one dirty id.
 
+## 2026-12-27, typed frame scenarios and clean stage samples (BRUL-909)
+
+Measured on the machine and toolchain listed at the top of this file with
+`cargo bench -p manual_table --bench frame -- --warm-up-time 0.5 --measurement-time 1 --sample-size 10`.
+Viewport is 1000x700 on the GPU backend with 100 000 rows and 14 visible slots.
+
+`Scenario` in `examples/manual_table/benches/frame.rs` owns `prepare`, `apply`,
+`cycle_len`, `check_change` and `reversible`. Hover alternates between a cell
+and the neutral point; scroll alternates +3 and -3 wheel steps. Criterion
+`iter_custom` runs whole cycles only, so each batch starts and ends in the
+canonical state. For `stable`, `stable-idle`, `hover` and `scroll`, the bench
+asserts that readback equals the canonical frame after warm-up and measurement.
+For `hover` and `scroll`, it also checks a non-empty frame and a real pixel
+change before sampling. `type`, `cell_edit`, `add_delete` and `sort` change undo
+history or rows, so they do not assert a return to the canonical frame.
+
+`iter_custom` measures wall time per batch and, for GPU groups, adds one
+`readback_target` wait after the batch. Stage attribution is separate: 4
+discarded warm-up cycles, then 10 batches of 10 cycles. Each iteration records
+`input` (`apply_action`), `reactive` (`dispatch` + `flush`), and the five named
+`FrameStages` values from `Headless::take_stages()`. `cpu` is the sum of those
+seven stages per iteration. GPU groups call `finish_gpu()` once per batch and
+divide elapsed time by the iteration count. Warm-up samples never enter the
+reported median or p95. Values below are median / p95 in us.
+
+Forced CPU stages at 100 000 rows:
+
+| Scenario |            cpu |      input |    reactive |   advance |    layout |      snapshot |   gpu_buffers |        submit |
+| -------- | -------------: | ---------: | ----------: | --------: | --------: | ------------: | ------------: | ------------: |
+| stable   |  221.8 / 425.3 |  0.0 / 0.0 |   0.0 / 0.0 | 0.1 / 0.3 | 0.0 / 0.0 |  76.8 / 149.3 |  64.2 / 102.8 |  83.6 / 173.1 |
+| hover    |  395.7 / 762.9 | 4.7 / 13.7 | 26.3 / 48.3 | 0.1 / 0.2 | 0.0 / 0.0 | 112.9 / 203.0 | 108.3 / 224.6 | 131.2 / 314.9 |
+| scroll   | 454.1 / 1019.4 |  2.4 / 6.0 | 16.3 / 35.0 | 0.1 / 0.2 | 0.0 / 0.0 |  57.8 / 116.9 | 255.2 / 495.2 | 122.2 / 300.4 |
+
+Incremental CPU stages at 100 000 rows, matching the live window policy:
+
+| Scenario |           cpu |     input |    reactive |   advance |    layout |    snapshot |   gpu_buffers |        submit |
+| -------- | ------------: | --------: | ----------: | --------: | --------: | ----------: | ------------: | ------------: |
+| stable   |     0.1 / 0.2 | 0.0 / 0.0 |   0.0 / 0.0 | 0.1 / 0.2 | 0.0 / 0.0 |   0.0 / 0.0 |     0.0 / 0.0 |     0.0 / 0.0 |
+| hover    | 193.7 / 320.5 | 2.7 / 5.4 | 19.3 / 30.7 | 0.1 / 0.2 | 0.0 / 0.0 | 30.3 / 49.0 |   59.3 / 94.3 |  77.3 / 135.9 |
+| scroll   | 386.7 / 958.7 | 2.1 / 4.6 | 15.1 / 31.5 | 0.1 / 0.1 | 0.0 / 0.0 | 26.4 / 57.2 | 231.4 / 541.4 | 111.8 / 352.6 |
+
+GPU-complete frame time with CPU total:
+
+| Scenario |     Forced cpu | Forced gpu_complete | Incremental cpu | Incremental gpu_complete |
+| -------- | -------------: | ------------------: | --------------: | -----------------------: |
+| stable   |  236.2 / 385.8 |       792.0 / 866.7 |       0.0 / 0.2 |            391.7 / 477.0 |
+| hover    |  282.7 / 671.0 |       604.2 / 656.6 |   232.3 / 357.8 |            494.6 / 617.5 |
+| scroll   | 891.7 / 1802.4 |     1218.6 / 1672.0 |   414.7 / 818.0 |            757.6 / 905.5 |
+
+`stable-idle` under `render_if_dirty` is 0.0 / 0.1 us. The reference
+`apps/table` reports 180-220 us CPU and 198-228 us GPU complete in the BRUL-922
+section. Earlier stage tables mixed Criterion warm-up batches into their
+percentiles; single-iteration warm-up waits inflated p95 to 3.4-6.8 ms, so
+compare only this section with later runs.
+
+`FrameStages::into_iter()` now yields `(Stage, Duration)` instead of
+`(&'static str, Duration)`. `Stage::ALL` and `Stage::as_str()` are public, so
+consumers key by `Stage` and get names without positional indexes.
+
 A snapshot is from one machine. It is not an acceptance criterion.
