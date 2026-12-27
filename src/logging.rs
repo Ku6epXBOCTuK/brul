@@ -1,40 +1,42 @@
-//! Controlled engine logging via `tracing`.
+//! Controlled engine logging via `log` and `tracing-subscriber`.
 
 use std::fs::{self, File};
-use std::io;
 use std::path::{Path, PathBuf};
+
+#[cfg(debug_assertions)]
+use std::io;
+#[cfg(debug_assertions)]
 use std::sync::{Mutex, Once};
-
-use tracing_subscriber::Layer;
-use tracing_subscriber::filter::{LevelFilter, Targets};
-use tracing_subscriber::fmt;
+#[cfg(debug_assertions)]
 use tracing_subscriber::layer::SubscriberExt;
+#[cfg(debug_assertions)]
 use tracing_subscriber::util::SubscriberInitExt;
+#[cfg(debug_assertions)]
+use tracing_subscriber::{EnvFilter, fmt};
 
-pub use log::{debug, error, info, trace, warn};
-
+#[cfg(debug_assertions)]
 static INIT: Once = Once::new();
 
-/// Enables file logging; `BRUL_LOG` sets the level, `BRUL_LOG_FILE` the path.
+/// Enables file logging; `BRUL_LOG` sets the filter, `BRUL_LOG_FILE` the path.
 ///
-/// By default the level is `info` and the file is `~/.config/brul/<exe>.log`;
-/// it is appended to, so a hang stays in it after a restart.
+/// By default the filter is `brul=info` and the file is `~/.config/brul/<exe>.log`;
+/// it is appended to, so a hang stays in it after a restart. An explicit `BRUL_LOG`
+/// also writes events to stderr. Does nothing in release builds.
 pub fn init() {
-    init_with(&[]);
+    #[cfg(debug_assertions)]
+    init_debug();
 }
 
-/// Same as [`init`], but also logs events from the listed crates.
-///
-/// An app must name its crate: the filter only knows `brul*` and the binary
-/// name.
-pub fn init_with(crates: &[&str]) {
-    let crates: Vec<String> = crates.iter().map(|name| name.replace('-', "_")).collect();
+#[cfg(debug_assertions)]
+fn init_debug() {
     INIT.call_once(|| {
-        let level = std::env::var("BRUL_LOG")
-            .ok()
-            .as_deref()
-            .and_then(parse_level)
-            .unwrap_or(LevelFilter::INFO);
+        let explicit = std::env::var_os("BRUL_LOG").filter(|value| !value.is_empty());
+        let filter = EnvFilter::new(
+            explicit
+                .as_ref()
+                .map(|value| normalize_filter(&value.to_string_lossy()))
+                .unwrap_or_else(|| "brul=info".to_owned()),
+        );
         let stem = binary_stem();
         let path = std::env::var_os("BRUL_LOG_FILE")
             .filter(|path| !path.is_empty())
@@ -47,24 +49,32 @@ pub fn init_with(crates: &[&str]) {
                 return;
             }
         };
-        let file = fmt::layer()
-            .with_writer(Mutex::new(file))
-            .with_ansi(false)
-            .with_filter(targets(level, &stem, &crates));
-        if let Err(err) = tracing_subscriber::registry().with(file).try_init() {
+        let file = fmt::layer().with_writer(Mutex::new(file)).with_ansi(false);
+        let stderr = explicit
+            .is_some()
+            .then(|| fmt::layer().with_writer(io::stderr).with_ansi(false));
+        if let Err(err) = tracing_subscriber::registry()
+            .with(filter)
+            .with(file)
+            .with(stderr)
+            .try_init()
+        {
             eprintln!("brul: failed to install log subscriber: {err}");
         }
     });
 }
 
-fn parse_level(value: &str) -> Option<LevelFilter> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "error" => Some(LevelFilter::ERROR),
-        "warn" => Some(LevelFilter::WARN),
-        "info" => Some(LevelFilter::INFO),
-        "debug" => Some(LevelFilter::DEBUG),
-        "trace" => Some(LevelFilter::TRACE),
-        _ => None,
+#[cfg(debug_assertions)]
+fn normalize_filter(value: &str) -> String {
+    let trimmed = value.trim();
+    let level = trimmed.to_ascii_lowercase();
+    if matches!(
+        level.as_str(),
+        "error" | "warn" | "info" | "debug" | "trace" | "off"
+    ) {
+        format!("brul={level}")
+    } else {
+        trimmed.to_owned()
     }
 }
 
@@ -79,6 +89,7 @@ pub fn binary_stem() -> String {
         .unwrap_or_else(|| "brul".to_owned())
 }
 
+#[cfg(debug_assertions)]
 fn default_path(stem: &str) -> PathBuf {
     let home = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -86,6 +97,7 @@ fn default_path(stem: &str) -> PathBuf {
     log_path_for(home, stem)
 }
 
+#[cfg(debug_assertions)]
 fn log_path_for(home: Option<PathBuf>, stem: &str) -> PathBuf {
     match home {
         Some(home) => home
@@ -96,6 +108,7 @@ fn log_path_for(home: Option<PathBuf>, stem: &str) -> PathBuf {
     }
 }
 
+#[cfg(debug_assertions)]
 fn open(path: &Path) -> io::Result<File> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
@@ -105,28 +118,13 @@ fn open(path: &Path) -> io::Result<File> {
     fs::OpenOptions::new().create(true).append(true).open(path)
 }
 
-fn targets(level: LevelFilter, stem: &str, crates: &[String]) -> Targets {
-    let mut targets = Targets::new()
-        .with_target("brul", level)
-        .with_target("brul_window", level)
-        .with_target("brul_gui", level)
-        .with_target("brul_runtime", level)
-        .with_target("brul_syntax", level)
-        .with_target("brul_reactive", level);
-    if !stem.is_empty() {
-        targets = targets.with_target(stem.to_owned(), level);
-    }
-    for target in crates {
-        if !target.is_empty() {
-            targets = targets.with_target(target.clone(), level);
-        }
-    }
-    targets
-}
-
-#[cfg(test)]
+#[cfg(all(test, debug_assertions))]
 mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    use tracing_subscriber::Layer;
+    use tracing_subscriber::filter::LevelFilter;
+    use tracing_subscriber::layer::SubscriberExt;
 
     use super::*;
 
@@ -147,11 +145,34 @@ mod tests {
         )
     }
 
+    fn child(extra_env: &[(&str, &str)], remove: &[&str]) -> std::process::Output {
+        const CHILD: &str = "BRUL_TEST_LOG_CHILD";
+        let mut command =
+            std::process::Command::new(std::env::current_exe().expect("test executable"));
+        command
+            .args([
+                "--exact",
+                "logging::tests::stderr_layer_follows_explicit_filter",
+                "--nocapture",
+            ])
+            .env(CHILD, "1");
+        for key in remove {
+            command.env_remove(key);
+        }
+        for (key, value) in extra_env {
+            command.env(key, value);
+        }
+        command.output().expect("child process")
+    }
+
     #[test]
-    fn levels_are_parsed_by_name() {
-        assert_eq!(parse_level("DEBUG"), Some(LevelFilter::DEBUG));
-        assert_eq!(parse_level(" warn "), Some(LevelFilter::WARN));
-        assert_eq!(parse_level("verbose"), None);
+    fn bare_level_directives_target_brul() {
+        assert_eq!(normalize_filter("DEBUG"), "brul=debug");
+        assert_eq!(normalize_filter(" off "), "brul=off");
+        assert_eq!(
+            normalize_filter("brul_gui=trace,brul=info"),
+            "brul_gui=trace,brul=info"
+        );
     }
 
     #[test]
@@ -237,5 +258,34 @@ mod tests {
             stderr.contains(&*bad_path.to_string_lossy()),
             "stderr: {stderr}"
         );
+    }
+
+    #[test]
+    fn stderr_layer_follows_explicit_filter() {
+        if std::env::var_os("BRUL_TEST_LOG_CHILD").is_some() {
+            init();
+            log::info!("a visible info line");
+            return;
+        }
+
+        let path = temp_path();
+        let path_str = path.to_string_lossy().into_owned();
+        let explicit = child(&[("BRUL_LOG", "debug"), ("BRUL_LOG_FILE", &path_str)], &[]);
+        let default = child(&[("BRUL_LOG_FILE", &path_str)], &["BRUL_LOG"]);
+
+        let file_text = fs::read_to_string(&path).expect("written log");
+        let _ = fs::remove_file(&path);
+        let explicit_stderr = String::from_utf8_lossy(&explicit.stderr);
+        let default_stderr = String::from_utf8_lossy(&default.stderr);
+
+        assert!(
+            explicit_stderr.contains("a visible info line"),
+            "{explicit_stderr}"
+        );
+        assert!(
+            !default_stderr.contains("a visible info line"),
+            "{default_stderr}"
+        );
+        assert!(file_text.contains("a visible info line"), "{file_text}");
     }
 }
