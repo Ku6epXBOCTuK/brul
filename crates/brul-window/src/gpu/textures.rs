@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use brul_gui::{Atlas, Revision, Texture, TextureFrame};
+use brul_gui::{Atlas, Revision, Texture, TextureFrame, TextureRegion};
 
 pub(super) struct Textures {
     atlas: Option<AtlasTexture>,
@@ -20,7 +20,6 @@ struct AtlasTexture {
 }
 
 struct ImageTexture {
-    source: Rc<Texture>,
     texture: wgpu::Texture,
     bind_group: Option<wgpu::BindGroup>,
     revision: Option<Revision>,
@@ -92,8 +91,7 @@ impl Textures {
             upload_texture(
                 res.queue,
                 &cache.texture,
-                cache.width,
-                cache.height,
+                TextureRegion::full(cache.width, cache.height),
                 atlas.pixels(),
             );
             cache.revision = atlas.revision();
@@ -112,12 +110,10 @@ impl Textures {
     pub(super) fn image(&mut self, source: &Rc<Texture>, res: &Resources<'_>) -> &wgpu::BindGroup {
         let key = Rc::as_ptr(source) as usize;
         let frame = self.frame_index;
-        let snapshot = source.snapshot();
-        let revision = snapshot.revision;
+        let revision = source.revision();
         let cache = self.images.entry(key).or_insert_with(|| {
             let texture = create_texture(res.device, source.width(), source.height());
             ImageTexture {
-                source: Rc::clone(source),
                 texture,
                 bind_group: None,
                 revision: None,
@@ -125,15 +121,17 @@ impl Textures {
             }
         });
         if cache.revision != Some(revision) {
-            let source = Rc::clone(&cache.source);
-            let pixels = upload_pixels(&snapshot.frame, source.width(), source.height());
-            upload_texture(
-                res.queue,
-                &cache.texture,
-                source.width(),
-                source.height(),
-                &pixels,
-            );
+            let (region, pixels) = match source.take_dirty() {
+                Some((dirty, region, pixels)) if dirty == revision && cache.revision.is_some() => {
+                    (region, pixels)
+                }
+                _ => {
+                    let region = TextureRegion::full(source.width(), source.height());
+                    let pixels = upload_pixels(&source.frame(), source.width(), source.height());
+                    (region, pixels)
+                }
+            };
+            upload_texture(res.queue, &cache.texture, region, &pixels);
             cache.revision = Some(revision);
         }
         cache.last_frame = frame;
@@ -247,26 +245,29 @@ fn create_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Textu
 fn upload_texture(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,
-    width: u32,
-    height: u32,
+    region: TextureRegion,
     pixels: &[u8],
 ) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture,
             mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
+            origin: wgpu::Origin3d {
+                x: region.x,
+                y: region.y,
+                z: 0,
+            },
             aspect: wgpu::TextureAspect::All,
         },
         pixels,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(width * 4),
-            rows_per_image: Some(height),
+            bytes_per_row: Some(region.width * 4),
+            rows_per_image: Some(region.height),
         },
         wgpu::Extent3d {
-            width,
-            height,
+            width: region.width,
+            height: region.height,
             depth_or_array_layers: 1,
         },
     );

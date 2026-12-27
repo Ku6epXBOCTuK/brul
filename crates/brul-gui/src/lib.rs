@@ -119,7 +119,8 @@ pub use text::{
     TextError, TextLayout, TextShaper, TextSize, TextStyle, VerticalAlign,
 };
 pub use texture::{
-    Advance, ExternalTexture, Revision, Texture, TextureError, TextureFrame, TextureSnapshot,
+    Advance, ExternalTexture, Revision, Texture, TextureError, TextureFrame, TextureRegion,
+    TextureSnapshot,
 };
 pub use theme::{ThemeChannel, ThemeIndex, ThemeSwitch};
 pub use widget::{

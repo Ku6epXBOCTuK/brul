@@ -1,3 +1,4 @@
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -15,6 +16,51 @@ pub enum TextureError {
     Svg(#[from] usvg::Error),
     #[error("invalid RGBA data")]
     InvalidRgba,
+    #[error("cannot update a region of an external texture")]
+    ExternalSource,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct TextureRegion {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl TextureRegion {
+    pub const fn new(x: u32, y: u32, width: u32, height: u32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    pub const fn full(width: u32, height: u32) -> Self {
+        Self::new(0, 0, width, height)
+    }
+
+    pub const fn bytes_len(self) -> usize {
+        (self.width as usize) * (self.height as usize) * 4
+    }
+
+    pub fn union(self, other: Self) -> Self {
+        let right = self.x.saturating_add(self.width).max(other.x + other.width);
+        let bottom = self
+            .y
+            .saturating_add(self.height)
+            .max(other.y + other.height);
+        let left = self.x.min(other.x);
+        let top = self.y.min(other.y);
+        Self::new(
+            left,
+            top,
+            right.saturating_sub(left),
+            bottom.saturating_sub(top),
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -37,15 +83,6 @@ pub enum TextureFrame {
         v: Rc<[u8]>,
         strides: [usize; 3],
     },
-}
-
-impl TextureFrame {
-    pub(crate) fn as_rgba(&self) -> Option<&[u8]> {
-        match self {
-            Self::Rgba(pixels) => Some(pixels),
-            Self::Yuv420 { .. } => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -92,8 +129,24 @@ pub trait ExternalTexture {
     fn advance(&self, delta: Duration) -> Advance;
 }
 
+struct RgbaSource {
+    pixels: RefCell<Rc<[u8]>>,
+    revision: Cell<Revision>,
+    dirty: Cell<Option<TextureRegion>>,
+}
+
+impl RgbaSource {
+    fn new(pixels: Vec<u8>) -> Self {
+        Self {
+            pixels: RefCell::new(Rc::from(pixels)),
+            revision: Cell::new(Revision::START),
+            dirty: Cell::new(None),
+        }
+    }
+}
+
 enum Source {
-    Rgba(Rc<TextureSnapshot>),
+    Rgba(Rc<RgbaSource>),
     External(Rc<dyn ExternalTexture>),
 }
 
@@ -112,10 +165,7 @@ impl Texture {
         Ok(Self {
             width,
             height,
-            source: Source::Rgba(Rc::new(TextureSnapshot::rgba(
-                Revision::START,
-                image.into_raw(),
-            ))),
+            source: Source::Rgba(Rc::new(RgbaSource::new(image.into_raw()))),
             tint: None,
         })
     }
@@ -124,10 +174,7 @@ impl Texture {
         Self {
             width: 1,
             height: 1,
-            source: Source::Rgba(Rc::new(TextureSnapshot::rgba(
-                Revision::START,
-                vec![0, 0, 0, 0],
-            ))),
+            source: Source::Rgba(Rc::new(RgbaSource::new(vec![0, 0, 0, 0]))),
             tint: None,
         }
     }
@@ -147,10 +194,7 @@ impl Texture {
         Ok(Self {
             width,
             height,
-            source: Source::Rgba(Rc::new(TextureSnapshot::rgba(
-                Revision::START,
-                pixels.to_vec(),
-            ))),
+            source: Source::Rgba(Rc::new(RgbaSource::new(pixels.to_vec()))),
             tint: None,
         })
     }
@@ -180,11 +224,60 @@ impl Texture {
         self.height
     }
 
-    pub fn rgba(&self) -> Option<&[u8]> {
+    pub fn rgba(&self) -> Option<Rc<[u8]>> {
         match &self.source {
-            Source::Rgba(snapshot) => snapshot.frame.as_rgba(),
+            Source::Rgba(source) => Some(Rc::clone(&source.pixels.borrow())),
             Source::External(_) => None,
         }
+    }
+
+    pub fn update_region(&self, region: TextureRegion, pixels: &[u8]) -> Result<(), TextureError> {
+        let Source::Rgba(source) = &self.source else {
+            return Err(TextureError::ExternalSource);
+        };
+        if region.x.saturating_add(region.width) > self.width
+            || region.y.saturating_add(region.height) > self.height
+            || region.width == 0
+            || region.height == 0
+            || pixels.len() != region.bytes_len()
+        {
+            return Err(TextureError::InvalidRgba);
+        }
+
+        let mut buffer = source.pixels.borrow_mut();
+        let shared = Rc::make_mut(&mut buffer);
+        let stride = self.width as usize * 4;
+        let row_bytes = region.width as usize * 4;
+        for row in 0..region.height as usize {
+            let start = (region.y as usize + row) * stride + region.x as usize * 4;
+            shared[start..start + row_bytes]
+                .copy_from_slice(&pixels[row * row_bytes..(row + 1) * row_bytes]);
+        }
+        drop(buffer);
+
+        source.dirty.set(Some(match source.dirty.get() {
+            Some(previous) => previous.union(region),
+            None => region,
+        }));
+        source.revision.set(source.revision.get().next());
+        Ok(())
+    }
+
+    pub fn take_dirty(&self) -> Option<(Revision, TextureRegion, Vec<u8>)> {
+        let Source::Rgba(source) = &self.source else {
+            return None;
+        };
+        let region = source.dirty.take()?;
+        let pixels = source.pixels.borrow();
+        let stride = self.width as usize * 4;
+        let row_bytes = region.width as usize * 4;
+        let mut packed = vec![0u8; region.bytes_len()];
+        for row in 0..region.height as usize {
+            let start = (region.y as usize + row) * stride + region.x as usize * 4;
+            packed[row * row_bytes..(row + 1) * row_bytes]
+                .copy_from_slice(&pixels[start..start + row_bytes]);
+        }
+        Some((source.revision.get(), region, packed))
     }
 
     pub fn external_source(&self) -> Option<&Rc<dyn ExternalTexture>> {
@@ -196,17 +289,26 @@ impl Texture {
 
     pub fn snapshot(&self) -> Rc<TextureSnapshot> {
         match &self.source {
-            Source::Rgba(snapshot) => Rc::clone(snapshot),
+            Source::Rgba(source) => Rc::new(TextureSnapshot {
+                revision: source.revision.get(),
+                frame: TextureFrame::Rgba(Rc::clone(&source.pixels.borrow())),
+            }),
             Source::External(source) => source.snapshot(),
         }
     }
 
     pub fn revision(&self) -> Revision {
-        self.snapshot().revision
+        match &self.source {
+            Source::Rgba(source) => source.revision.get(),
+            Source::External(source) => source.snapshot().revision,
+        }
     }
 
     pub fn frame(&self) -> TextureFrame {
-        self.snapshot().frame.clone()
+        match &self.source {
+            Source::Rgba(source) => TextureFrame::Rgba(Rc::clone(&source.pixels.borrow())),
+            Source::External(source) => source.snapshot().frame.clone(),
+        }
     }
 
     pub fn advance(&self, delta: Duration) -> Advance {

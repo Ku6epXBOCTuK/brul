@@ -163,7 +163,7 @@ fn window_icon(bytes: &[u8]) -> Option<Icon> {
         Image::Vector(vector) => vector.raster(32, 32, Color::WHITE)?,
     };
     RgbaIcon::new(
-        texture.rgba().unwrap_or(&[]).to_vec(),
+        texture.rgba().unwrap_or_default().to_vec(),
         texture.width(),
         texture.height(),
     )
