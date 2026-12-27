@@ -23,7 +23,7 @@ use crate::model::Column;
 pub const DEFAULT_TITLE: &str = "Field notes";
 pub const DEFAULT_NOTE: &str = "Editable notes\nWrap, select, copy/paste, undo, and IME preedit.\nThe table below keeps every row virtual.";
 
-pub fn window() -> WindowDef {
+pub fn window() -> WindowDef<crate::app::TableAppState> {
     WindowDef {
         name: "table",
         config: WindowConfig::from(WindowSettings {
@@ -240,17 +240,17 @@ fn editor_widget() -> Widget {
         })
 }
 
-fn apply(context: &brul::CapabilityContext) -> Result<(), ViewError> {
+fn apply(context: &brul::CapabilityContext<crate::app::TableAppState>) -> Result<(), ViewError> {
     crate::app::attach(context)
 }
 
-fn ignore_event(_: &brul::CapabilityContext, _: &UiEvent) -> HookResult {
+fn ignore_event<A>(_: &brul::CapabilityContext<A>, _: &UiEvent) -> HookResult {
     Ok(Dispatch::CONTINUE)
 }
 
 pub fn view(
     _theme: brul::ThemeIndex,
-    build: &mut brul::Build,
+    build: &mut brul::Build<crate::app::TableAppState>,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
     build.capability(Capability::hooks(Hooks {

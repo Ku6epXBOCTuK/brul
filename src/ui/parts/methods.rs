@@ -1,6 +1,6 @@
 use super::*;
 
-impl Ui {
+impl<A: 'static> Ui<A> {
     pub(super) fn prune_components(&mut self) {
         let mut live: HashSet<*const RefCell<crate::Component>> = HashSet::new();
         live.insert(Rc::as_ptr(&self.component));
@@ -138,8 +138,8 @@ impl Ui {
         &self,
         targets: &[EventTarget],
         event: &E,
-        accepts: impl Fn(&Hooks) -> bool,
-        invoke: impl Fn(&Hooks, &CapabilityContext, &E) -> HookResult,
+        accepts: impl Fn(&Hooks<A>) -> bool,
+        invoke: impl Fn(&Hooks<A>, &CapabilityContext<A>, &E) -> HookResult,
     ) -> HookResult {
         let handled = Rc::new(Cell::new(false));
         let mut result = Dispatch::CONTINUE;
@@ -210,7 +210,7 @@ impl Ui {
     }
 
     pub(crate) fn widget_component(&self, state: StateId) -> Option<ComponentHandle> {
-        self.states.borrow().owner(state)
+        self.widget_owners.borrow().get(&state).cloned()
     }
 
     pub(crate) fn call_widget_event(
@@ -245,7 +245,7 @@ impl Ui {
         }
         let mut pending = Pending::new(
             std::mem::take(&mut self.owners),
-            Rc::clone(&self.states),
+            Rc::clone(&self.app),
             self.event_sink.clone(),
             self.clipboard.clone(),
             self.queue.clone(),

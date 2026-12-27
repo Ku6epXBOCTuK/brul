@@ -55,7 +55,7 @@ impl Editor {
         self.state.set_selection(snapshot.anchor, snapshot.caret);
     }
 
-    pub fn input(&mut self, context: &CapabilityContext, event: &RawUiEvent) -> InputChange {
+    pub fn input<A>(&mut self, context: &CapabilityContext<A>, event: &RawUiEvent) -> InputChange {
         let before = self.snapshot();
         let change = self.state.raw(context, event);
         if matches!(change, InputChange::Text | InputChange::Cut(_)) {

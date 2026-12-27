@@ -29,18 +29,32 @@ where
 }
 
 pub type Rebuilt = Result<(Built, Vec<RowInfo>), ViewError>;
-pub type StructureRebuild = fn(ThemeIndex, &mut Build, &ComponentHandle, &[RowInfo]) -> Rebuilt;
-pub type View = fn(ThemeIndex, &mut Build, &ComponentHandle) -> Result<Built, ViewError>;
+pub type StructureRebuild<A = ()> =
+    fn(ThemeIndex, &mut Build<A>, &ComponentHandle, &[RowInfo]) -> Rebuilt;
+pub type View<A = ()> = fn(ThemeIndex, &mut Build<A>, &ComponentHandle) -> Result<Built, ViewError>;
 
-#[derive(Clone)]
-pub struct Structure {
+pub struct Structure<A = ()> {
     pub parent: WidgetId,
     pub each: bool,
     pub component: ComponentHandle,
     pub scope: Scope,
-    pub slots: Option<Rc<Slots>>,
+    pub slots: Option<Rc<Slots<A>>>,
     pub value: Rc<dyn StructureValue>,
-    pub rebuild: StructureRebuild,
+    pub rebuild: StructureRebuild<A>,
+}
+
+impl<A> Clone for Structure<A> {
+    fn clone(&self) -> Self {
+        Self {
+            parent: self.parent,
+            each: self.each,
+            component: Rc::clone(&self.component),
+            scope: self.scope,
+            slots: self.slots.clone(),
+            value: Rc::clone(&self.value),
+            rebuild: self.rebuild,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -64,13 +78,13 @@ pub struct Built {
     pub props: Vec<PropBinding>,
 }
 
-pub fn register_structure(
-    build: &mut Build,
+pub fn register_structure<A>(
+    build: &mut Build<A>,
     component: &ComponentHandle,
     parent: WidgetId,
     each: bool,
     value: impl StructureValue + 'static,
-    rebuild: StructureRebuild,
+    rebuild: StructureRebuild<A>,
 ) {
     build.register(Structure {
         parent,

@@ -10,21 +10,28 @@ use super::structure::{Built, View};
 
 pub const DEFAULT_SLOT: &str = "";
 
-#[derive(Clone, Copy)]
-pub struct SlotArgument {
+pub struct SlotArgument<A = ()> {
     pub name: &'static str,
-    pub view: View,
+    pub view: View<A>,
 }
+
+impl<A> Clone for SlotArgument<A> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<A> Copy for SlotArgument<A> {}
 
 #[derive(Clone)]
-pub struct Slots {
+pub struct Slots<A = ()> {
     pub component: ComponentHandle,
     pub scope: Scope,
-    pub parent: Option<Rc<Slots>>,
-    pub(crate) entries: Vec<SlotArgument>,
+    pub parent: Option<Rc<Slots<A>>>,
+    pub(crate) entries: Vec<SlotArgument<A>>,
 }
 
-pub fn slot(theme: ThemeIndex, build: &mut Build, name: &str) -> Result<Built, ViewError> {
+pub fn slot<A>(theme: ThemeIndex, build: &mut Build<A>, name: &str) -> Result<Built, ViewError> {
     let Some(slots) = build.slots() else {
         return Ok(empty_built());
     };

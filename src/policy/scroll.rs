@@ -6,13 +6,13 @@ pub struct ScrollPolicy;
     raw_events(Wheel),
     raw_event = scroll_raw
 )]
-pub fn scroll(_build: &CapabilityContext) -> Result<ScrollPolicy, ViewError> {
+pub fn scroll<A>(_build: &CapabilityContext<A>) -> Result<ScrollPolicy, ViewError> {
     Ok(ScrollPolicy)
 }
 
-fn scroll_raw(
+fn scroll_raw<A>(
     _state: &mut ScrollPolicy,
-    build: &CapabilityContext,
+    build: &CapabilityContext<A>,
     event: &RawUiEvent,
 ) -> HookResult {
     if build.handled() {

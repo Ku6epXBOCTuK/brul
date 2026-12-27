@@ -124,7 +124,7 @@ impl InputState {
         true
     }
 
-    pub fn ime_area(&mut self, build: &CapabilityContext) -> Option<CaretArea> {
+    pub fn ime_area<A>(&mut self, build: &CapabilityContext<A>) -> Option<CaretArea> {
         let display = self.display();
         let layout = self.geometry.layout(&display).ok()?;
         let local = layout.caret_area(self.display_caret());
@@ -136,7 +136,7 @@ impl InputState {
         })
     }
 
-    pub fn raw(&mut self, _build: &CapabilityContext, event: &RawUiEvent) -> InputChange {
+    pub fn raw<A>(&mut self, _build: &CapabilityContext<A>, event: &RawUiEvent) -> InputChange {
         match &event.event {
             RawEvent::Key { key, modifiers } => self.key(key, *modifiers),
             RawEvent::KeyNoop { .. } => InputChange::None,
@@ -256,7 +256,7 @@ pub enum InputChange {
     },
 }
 
-pub fn emit_input(build: &CapabilityContext, target: EventTarget, value: &str, caret: usize) {
+pub fn emit_input<A>(build: &CapabilityContext<A>, target: EventTarget, value: &str, caret: usize) {
     build.emit("input");
     build.emit_event(UiEvent::at(target, Event::input(value.to_owned(), caret)));
 }

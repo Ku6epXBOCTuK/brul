@@ -9,13 +9,13 @@ pub struct KeyboardPolicy;
     raw_events(Key),
     raw_event = keyboard_raw
 )]
-pub fn keyboard(_ctx: &CapabilityContext) -> Result<KeyboardPolicy, ViewError> {
+pub fn keyboard<A>(_ctx: &CapabilityContext<A>) -> Result<KeyboardPolicy, ViewError> {
     Ok(KeyboardPolicy)
 }
 
-fn keyboard_raw(
+fn keyboard_raw<A>(
     _state: &mut KeyboardPolicy,
-    build: &CapabilityContext,
+    build: &CapabilityContext<A>,
     event: &RawUiEvent,
 ) -> HookResult {
     if build.handled() {

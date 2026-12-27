@@ -46,11 +46,14 @@ pub(super) fn runtime(theme: ThemeIndex) -> Runtime {
     runtime_with_theme(defs(), theme)
 }
 
-pub(super) fn runtime_with(defs: Vec<WindowDef>) -> Runtime {
+pub(super) fn runtime_with<A: Default + 'static>(defs: Vec<WindowDef<A>>) -> Runtime<A> {
     runtime_with_theme(defs, ThemeIndex::new(0))
 }
 
-pub(super) fn runtime_with_theme(defs: Vec<WindowDef>, theme: ThemeIndex) -> Runtime {
+pub(super) fn runtime_with_theme<A: Default + 'static>(
+    defs: Vec<WindowDef<A>>,
+    theme: ThemeIndex,
+) -> Runtime<A> {
     Runtime::from_defs(
         defs,
         seed_name,

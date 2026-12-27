@@ -28,7 +28,7 @@ fn seen() -> Vec<String> {
     SEEN.with(|seen| seen.borrow().clone())
 }
 
-fn record_event(_ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
+fn record_event<A>(_ctx: &CapabilityContext<A>, event: &UiEvent) -> HookResult {
     match &event.event {
         Event::Key { key, .. } => {
             SEEN.with(|seen| seen.borrow_mut().push(format!("key:{}", key.code)))
@@ -47,25 +47,25 @@ fn record_event(_ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
     Ok(Dispatch::CONTINUE)
 }
 
-fn ignore_event(_ctx: &CapabilityContext, _event: &UiEvent) -> HookResult {
+fn ignore_event<A>(_ctx: &CapabilityContext<A>, _event: &UiEvent) -> HookResult {
     Ok(Dispatch::CONTINUE)
 }
 
-fn ignore_raw(_ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
+fn ignore_raw<A>(_ctx: &CapabilityContext<A>, _event: &RawUiEvent) -> HookResult {
     Ok(Dispatch::CONTINUE)
 }
 
-fn noop_apply(_ctx: &CapabilityContext) -> Result<(), ViewError> {
+fn noop_apply<A>(_ctx: &CapabilityContext<A>) -> Result<(), ViewError> {
     Ok(())
 }
 
-fn noop_cleanup(_ctx: &CapabilityContext) {}
+fn noop_cleanup<A>(_ctx: &CapabilityContext<A>) {}
 
-fn mark_handled(_ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
+fn mark_handled<A>(_ctx: &CapabilityContext<A>, _event: &RawUiEvent) -> HookResult {
     Ok(Dispatch::handled())
 }
 
-fn observer(component: &ComponentHandle) -> Hooks {
+fn observer(component: &ComponentHandle) -> Hooks<crate::policy::PolicyStates> {
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "observer"),
@@ -89,7 +89,7 @@ fn observer(component: &ComponentHandle) -> Hooks {
     }
 }
 
-fn keyboard(component: &ComponentHandle) -> Hooks {
+fn keyboard(component: &ComponentHandle) -> Hooks<crate::policy::PolicyStates> {
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "keyboard"),
@@ -104,7 +104,7 @@ fn keyboard(component: &ComponentHandle) -> Hooks {
     }
 }
 
-fn canvas_editor(component: &ComponentHandle) -> Hooks {
+fn canvas_editor(component: &ComponentHandle) -> Hooks<crate::policy::PolicyStates> {
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "canvas_editor"),
@@ -119,7 +119,7 @@ fn canvas_editor(component: &ComponentHandle) -> Hooks {
     }
 }
 
-fn pointer(component: &ComponentHandle) -> Hooks {
+fn pointer(component: &ComponentHandle) -> Hooks<crate::policy::PolicyStates> {
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "pointer"),
@@ -134,7 +134,7 @@ fn pointer(component: &ComponentHandle) -> Hooks {
     }
 }
 
-fn scroll(component: &ComponentHandle) -> Hooks {
+fn scroll(component: &ComponentHandle) -> Hooks<crate::policy::PolicyStates> {
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "scroll"),
@@ -149,7 +149,7 @@ fn scroll(component: &ComponentHandle) -> Hooks {
     }
 }
 
-fn first_handled(component: &ComponentHandle) -> Hooks {
+fn first_handled(component: &ComponentHandle) -> Hooks<crate::policy::PolicyStates> {
     Hooks {
         target: EventTarget::Window,
         state: StateId::source("test", "first"),
@@ -164,7 +164,10 @@ fn first_handled(component: &ComponentHandle) -> Hooks {
     }
 }
 
-fn assemble(widget: Widget, capabilities: Vec<Hooks>) -> Ui {
+fn assemble(
+    widget: Widget,
+    capabilities: Vec<Hooks<crate::policy::PolicyStates>>,
+) -> Ui<crate::policy::PolicyStates> {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
@@ -174,7 +177,7 @@ fn assemble(widget: Widget, capabilities: Vec<Hooks>) -> Ui {
         handlers: Vec::new(),
         props: Vec::new(),
     };
-    let mut ui: Ui = Ui::assemble_with(
+    let mut ui: Ui<crate::policy::PolicyStates> = Ui::assemble_with(
         Rc::clone(&component),
         built,
         ThemeIndex::new(0),
@@ -183,7 +186,7 @@ fn assemble(widget: Widget, capabilities: Vec<Hooks>) -> Ui {
             structures: Vec::new(),
             capabilities,
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(crate::policy::PolicyStates::default()),
             event_sink: None,
             clipboard: None,
         },
@@ -203,7 +206,11 @@ fn fixed(width: u32, height: u32) -> LayoutStyle {
     }
 }
 
-fn assemble_laid_out(widget: Widget, capabilities: Vec<Hooks>, size: Size) -> Ui {
+fn assemble_laid_out(
+    widget: Widget,
+    capabilities: Vec<Hooks<crate::policy::PolicyStates>>,
+    size: Size,
+) -> Ui<crate::policy::PolicyStates> {
     let ui = assemble(widget, capabilities);
     ui.tree
         .borrow_mut()

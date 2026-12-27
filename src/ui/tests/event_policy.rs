@@ -154,7 +154,7 @@ pub(super) fn one_targeted_event_reaches_the_attachment_and_both_scripts() {
         state: StateId::source("test", "seven"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: record_attachment_target,
         raw_event: ignore_raw_event,
         cleanup: |_| {},
@@ -170,7 +170,7 @@ pub(super) fn one_targeted_event_reaches_the_attachment_and_both_scripts() {
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },
@@ -208,7 +208,7 @@ pub(super) fn a_window_capability_sees_a_raw_key_and_emits_a_semantic_key() {
         state: StateId::source("test", "seven"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: ignore_ui_event,
         raw_event: window_raw_key,
         cleanup: |_| {},
@@ -220,7 +220,7 @@ pub(super) fn a_window_capability_sees_a_raw_key_and_emits_a_semantic_key() {
         state: StateId::source("test", "eight"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: window_semantic_key,
         raw_event: ignore_raw_event,
         cleanup: |_| {},
@@ -236,7 +236,7 @@ pub(super) fn a_window_capability_sees_a_raw_key_and_emits_a_semantic_key() {
             structures: Vec::new(),
             capabilities: vec![raw, semantic],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },
@@ -274,7 +274,7 @@ pub(super) fn a_raw_window_key_stays_with_capabilities() {
         state: StateId::source("test", "seven"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: ignore_ui_event,
         raw_event: |ctx: &CapabilityContext, _: &RawUiEvent| {
             ctx.component()
@@ -296,7 +296,7 @@ pub(super) fn a_raw_window_key_stays_with_capabilities() {
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },
@@ -332,7 +332,7 @@ pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
         state: StateId::source("test", "seven"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: |ctx: &CapabilityContext, _: &UiEvent| {
             ctx.component()
                 .borrow_mut()
@@ -356,7 +356,7 @@ pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
         state: StateId::source("test", "eight"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: |ctx: &CapabilityContext, _: &UiEvent| {
             ctx.component()
                 .borrow_mut()
@@ -384,7 +384,7 @@ pub(super) fn a_window_capability_can_stop_the_dispatch_chain() {
             structures: Vec::new(),
             capabilities: vec![stop, later],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },
@@ -461,6 +461,10 @@ pub(super) fn second_raw(ctx: &CapabilityContext, _: &RawUiEvent) -> HookResult 
     Ok(Dispatch::CONTINUE)
 }
 
+fn noop_apply<A>(_ctx: &CapabilityContext<A>) -> Result<(), brul::ViewError> {
+    Ok(())
+}
+
 pub(super) fn flags_ui(
     first_event: fn(&CapabilityContext, &UiEvent) -> HookResult,
     first_raw: fn(&CapabilityContext, &RawUiEvent) -> HookResult,
@@ -479,7 +483,7 @@ pub(super) fn flags_ui(
         state: StateId::source("test", "flags-first"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: first_event,
         raw_event: first_raw,
         cleanup: |_| {},
@@ -491,7 +495,7 @@ pub(super) fn flags_ui(
         state: StateId::source("test", "flags-second"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: second_flags,
         raw_event: second_raw,
         cleanup: |_| {},
@@ -507,7 +511,7 @@ pub(super) fn flags_ui(
             structures: Vec::new(),
             capabilities: vec![first, second],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },

@@ -3,17 +3,17 @@ use super::StateId;
 use super::component::Instance;
 use super::hooks::Hooks;
 
-pub enum Capability<'a> {
+pub enum Capability<'a, A = ()> {
     View {
         state: StateId,
         parent: ComponentHandle,
-        instance: Instance<'a>,
+        instance: Instance<'a, A>,
     },
-    Hooks(Hooks),
+    Hooks(Hooks<A>),
 }
 
-impl<'a> Capability<'a> {
-    pub fn view(state: StateId, parent: ComponentHandle, instance: Instance<'a>) -> Self {
+impl<'a, A> Capability<'a, A> {
+    pub fn view(state: StateId, parent: ComponentHandle, instance: Instance<'a, A>) -> Self {
         Self::View {
             state,
             parent,
@@ -21,7 +21,7 @@ impl<'a> Capability<'a> {
         }
     }
 
-    pub fn hooks(hooks: Hooks) -> Self {
+    pub fn hooks(hooks: Hooks<A>) -> Self {
         Self::Hooks(hooks)
     }
 }

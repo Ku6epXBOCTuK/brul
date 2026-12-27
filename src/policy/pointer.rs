@@ -20,16 +20,16 @@ pub struct PointerPolicy {
     ),
     raw_event = pointer_raw
 )]
-pub fn pointer(_build: &CapabilityContext) -> Result<PointerPolicy, ViewError> {
+pub fn pointer<A>(_build: &CapabilityContext<A>) -> Result<PointerPolicy, ViewError> {
     Ok(PointerPolicy {
         pressed: None,
         hovered: Vec::new(),
     })
 }
 
-fn pointer_raw(
+fn pointer_raw<A>(
     state: &mut PointerPolicy,
-    build: &CapabilityContext,
+    build: &CapabilityContext<A>,
     event: &RawUiEvent,
 ) -> HookResult {
     if build.handled() {
@@ -47,9 +47,9 @@ fn pointer_raw(
     }
 }
 
-fn press(
+fn press<A>(
     state: &mut PointerPolicy,
-    build: &CapabilityContext,
+    build: &CapabilityContext<A>,
     target: Option<WidgetId>,
     x: i32,
     y: i32,
@@ -68,7 +68,7 @@ fn press(
     changed_dispatch(changed)
 }
 
-fn release(state: &mut PointerPolicy, build: &CapabilityContext, x: i32, y: i32) -> Dispatch {
+fn release<A>(state: &mut PointerPolicy, build: &CapabilityContext<A>, x: i32, y: i32) -> Dispatch {
     let Some(anchor) = state.pressed.take() else {
         return Dispatch::CONTINUE;
     };
@@ -88,7 +88,12 @@ fn release(state: &mut PointerPolicy, build: &CapabilityContext, x: i32, y: i32)
     changed_dispatch(changed)
 }
 
-fn move_pointer(state: &mut PointerPolicy, build: &CapabilityContext, x: i32, y: i32) -> Dispatch {
+fn move_pointer<A>(
+    state: &mut PointerPolicy,
+    build: &CapabilityContext<A>,
+    x: i32,
+    y: i32,
+) -> Dispatch {
     let next = build.hit(x, y).map_or(Vec::new(), |id| build.path_to(id));
     let mut changed = false;
     let common = state
@@ -111,7 +116,7 @@ fn move_pointer(state: &mut PointerPolicy, build: &CapabilityContext, x: i32, y:
     changed_dispatch(changed)
 }
 
-fn hover(build: &CapabilityContext, target: Option<WidgetId>, value: bool) -> Dispatch {
+fn hover<A>(build: &CapabilityContext<A>, target: Option<WidgetId>, value: bool) -> Dispatch {
     let Some(id) = target else {
         return Dispatch::CONTINUE;
     };
@@ -122,9 +127,9 @@ fn hover(build: &CapabilityContext, target: Option<WidgetId>, value: bool) -> Di
     )
 }
 
-fn leave(
+fn leave<A>(
     state: &mut PointerPolicy,
-    build: &CapabilityContext,
+    build: &CapabilityContext<A>,
     target: Option<WidgetId>,
 ) -> Dispatch {
     let mut changed = false;
@@ -148,9 +153,9 @@ fn leave(
     hover(build, target, false) | cancel(state, build, target)
 }
 
-fn cancel(
+fn cancel<A>(
     state: &mut PointerPolicy,
-    build: &CapabilityContext,
+    build: &CapabilityContext<A>,
     target: Option<WidgetId>,
 ) -> Dispatch {
     let Some(id) = target else {
@@ -164,7 +169,7 @@ fn cancel(
     )
 }
 
-fn focus(build: &CapabilityContext, id: WidgetId) {
+fn focus<A>(build: &CapabilityContext<A>, id: WidgetId) {
     build.enter_modal_scope();
     let focusables = build.focusables();
     let target = build

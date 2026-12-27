@@ -6,7 +6,9 @@ use crate::view;
 pub struct Scene;
 
 impl DisplayCase for Scene {
-    fn window() -> brul::WindowDef {
+    type App = brul::policy::PolicyStates;
+
+    fn window() -> brul::WindowDef<Self::App> {
         view::window()
     }
 

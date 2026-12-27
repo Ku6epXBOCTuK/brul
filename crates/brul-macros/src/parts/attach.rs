@@ -3,19 +3,19 @@ pub(super) fn expand_attach(
     arguments: brul_capability::AttachAttr,
     function: ItemFn,
 ) -> Result<TokenStream2> {
-    if !function.sig.generics.params.is_empty() {
-        return Err(syn::Error::new_spanned(
-            &function.sig.generics,
-            "an attachment cannot be generic",
-        ));
-    }
-    let mut inputs = function.sig.inputs.iter();
-    if !matches!(inputs.next(), Some(FnArg::Typed(_))) {
+    let mut function = function;
+    let Some(FnArg::Typed(first)) = function.sig.inputs.first_mut() else {
         return Err(syn::Error::new_spanned(
             &function.sig,
             "an attachment takes a context first",
         ));
+    };
+    *first.ty = syn::parse_quote!(&::brul::CapabilityContext<A>);
+    if function.sig.generics.params.is_empty() {
+        function.sig.generics.params.push(syn::parse_quote!(A));
     }
+    let mut inputs = function.sig.inputs.iter();
+    let _ = inputs.next();
     let mut names = Vec::new();
     let mut keys = Vec::new();
     let mut types = Vec::new();
@@ -56,6 +56,7 @@ pub(super) fn expand_attach(
     let raw_event = shims.raw_event;
     let cleanup = shims.cleanup;
     let spec = brul_capability::attach_spec_ident(name);
+    let spec_fn = syn::Ident::new(&spec.to_string().to_ascii_lowercase(), spec.span());
     let semantic = arguments
         .events
         .semantic
@@ -120,63 +121,87 @@ pub(super) fn expand_attach(
         Some(hook) => quote! { #hook(&mut *state, ctx); },
         None => quote! { let _ = (&mut *state, &*ctx); },
     };
+    let bound = quote! { A: ::brul::AttachState<#state_ty> };
     Ok(quote! {
         #function
 
-        pub fn #apply(
-            ctx: &::brul::CapabilityContext,
-        ) -> Result<(), ::brul::ViewError> {
+        pub fn #apply<A>(ctx: &::brul::CapabilityContext<A>) -> Result<(), ::brul::ViewError>
+        where
+            #bound,
+        {
             #(#reads)*
-            if ::brul::CapabilityContext::get_state::<#state_ty>(ctx).is_none() {
+            let cell = ::brul::CapabilityContext::attach_cell::<#state_ty>(ctx);
+            let missing = cell.borrow().is_none();
+            if missing {
                 let state = #name(ctx, #(Clone::clone(&#values)),*)?;
-                ctx.set_state(state);
+                *cell.borrow_mut() = Some(state);
             }
-            let Some(cell) = ::brul::CapabilityContext::get_state::<#state_ty>(ctx) else {
-                return Ok(());
-            };
-            let mut state = cell.borrow_mut();
+            let mut slot = cell.borrow_mut();
+            let mut state = slot.as_mut().expect("attachment state was just created");
             #update
             Ok(())
         }
 
-        pub fn #event(
-            ctx: &::brul::CapabilityContext,
+        pub fn #event<A>(
+            ctx: &::brul::CapabilityContext<A>,
             event: &::brul::UiEvent,
-        ) -> ::brul::HookResult {
-            let Some(cell) = ::brul::CapabilityContext::get_state::<#state_ty>(ctx) else {
+        ) -> ::brul::HookResult
+        where
+            #bound,
+        {
+            let cell = ::brul::CapabilityContext::attach_cell::<#state_ty>(ctx);
+            let mut slot = cell.borrow_mut();
+            let Some(state) = slot.as_mut() else {
                 return Ok(::brul::Dispatch::CONTINUE);
             };
-            let mut state = cell.borrow_mut();
             #event_call
         }
 
-        pub fn #raw_event(
-            ctx: &::brul::CapabilityContext,
+        pub fn #raw_event<A>(
+            ctx: &::brul::CapabilityContext<A>,
             event: &::brul::RawUiEvent,
-        ) -> ::brul::HookResult {
-            let Some(cell) = ::brul::CapabilityContext::get_state::<#state_ty>(ctx) else {
+        ) -> ::brul::HookResult
+        where
+            #bound,
+        {
+            let cell = ::brul::CapabilityContext::attach_cell::<#state_ty>(ctx);
+            let mut slot = cell.borrow_mut();
+            let Some(state) = slot.as_mut() else {
                 return Ok(::brul::Dispatch::CONTINUE);
             };
-            let mut state = cell.borrow_mut();
             #raw_event_call
         }
 
-        pub fn #cleanup(ctx: &::brul::CapabilityContext) {
-            if let Some(cell) = ::brul::CapabilityContext::get_state::<#state_ty>(ctx) {
-                let mut state = cell.borrow_mut();
+        pub fn #cleanup<A>(ctx: &::brul::CapabilityContext<A>)
+        where
+            #bound,
+        {
+            let cell = ::brul::CapabilityContext::attach_cell::<#state_ty>(ctx);
+            let mut slot = cell.borrow_mut();
+            if let Some(state) = slot.as_mut() {
                 #cleanup_call
             }
-            ctx.remove_state();
+            *slot = None;
         }
 
-        pub const #spec: ::brul::Attachment = ::brul::Attachment {
+        pub const #spec: ::brul::AttachmentSets = ::brul::AttachmentSets {
             events: ::brul::EventSet::from_kinds(&[#(#semantic),*]),
             raw_events: ::brul::RawEventSet::from_kinds(&[#(#raw),*]),
-            apply: #apply,
-            event: #event,
-            raw_event: #raw_event,
-            cleanup: #cleanup,
         };
+
+        pub fn #spec_fn<A>() -> ::brul::Attachment<A>
+        where
+            #bound,
+        {
+            ::brul::Attachment {
+                events: #spec.events,
+                raw_events: #spec.raw_events,
+                apply: #apply,
+                event: #event,
+                raw_event: #raw_event,
+                cleanup: #cleanup,
+            }
+        }
     })
 }
 

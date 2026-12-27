@@ -46,12 +46,12 @@ pub use error::ViewError;
 pub use event::{EventQueue, Handler, Pending};
 pub use event_sink::{EventSink, emit as emit_widget_event};
 pub use hooks::{
-    Attachment, CleanupHook, Dispatch, Element, EventHook, HookResult, Hooks, PainterGuard, Param,
-    RawEventHook, apply as apply_capability,
+    Apply, Attachment, AttachmentSets, CleanupHook, Dispatch, Element, EventHook, HookResult,
+    Hooks, PainterGuard, Param, RawEventHook, apply as apply_capability,
 };
 pub use paint::{set_flag, set_offset, set_text, set_texture};
 pub use slot::{DEFAULT_SLOT, SlotArgument, Slots, slot};
-pub use state::{SharedStates, StateId, States};
+pub use state::{AttachState, StateId};
 pub use structure::{
     Built, Rebuilt, RowInfo, RowKey, Structure, StructureRebuild, StructureValue, View,
     register_structure,

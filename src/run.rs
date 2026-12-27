@@ -15,7 +15,7 @@ use crate::handle::{Handle, Message, ScopedMessage, take};
 use crate::ui::{AssemblyParts, CommandHost};
 use crate::{
     Build, BuildParts, Component, ComponentHandle, CoreError, EventQueue, EventSink, RunError,
-    Services, SharedStates, StateId, ThemeChannel, ThemeIndex, ThemeSwitch, Ui, View, WindowConfig,
+    Services, StateId, ThemeChannel, ThemeIndex, ThemeSwitch, Ui, View, WindowConfig,
 };
 #[cfg(test)]
 use crate::{Built, ViewError};
@@ -50,10 +50,10 @@ impl CommandSink for Waker {
     }
 }
 
-pub struct WindowDef {
+pub struct WindowDef<A = ()> {
     pub name: &'static str,
     pub config: WindowConfig,
-    pub view: View,
+    pub view: View<A>,
     pub setup: fn(&mut WidgetTree),
 }
 
@@ -82,6 +82,7 @@ pub fn run_generated_with(
             ready: Box::new(ready),
             ..Default::default()
         },
+        Rc::new(()),
     )
 }
 
@@ -99,18 +100,27 @@ impl Default for PlatformRunOptions {
     }
 }
 
-pub struct Example {
-    windows: Vec<WindowDef>,
+pub struct Example<A = ()> {
+    windows: Vec<WindowDef<A>>,
     seeds: StateSeeds,
     theme: ThemeChannel,
     platform: Option<PlatformRunOptions>,
     backend: Option<Backend>,
+    app: Option<Rc<A>>,
 }
 
-impl Example {
+impl<A: Default + 'static> Example<A> {
     pub fn new(
-        windows: Vec<WindowDef>,
+        windows: Vec<WindowDef<A>>,
         seeds: impl Fn(&mut Component) -> Result<(), CoreError> + 'static,
+    ) -> Self {
+        Self::with_app(windows, seeds, Rc::new(A::default()))
+    }
+
+    pub fn with_app(
+        windows: Vec<WindowDef<A>>,
+        seeds: impl Fn(&mut Component) -> Result<(), CoreError> + 'static,
+        app: Rc<A>,
     ) -> Self {
         Self {
             windows,
@@ -118,6 +128,7 @@ impl Example {
             theme: ThemeChannel::new(ThemeIndex::new(0)),
             platform: None,
             backend: None,
+            app: Some(app),
         }
     }
 
@@ -153,6 +164,7 @@ impl Example {
             move |component| seeds(component),
             self.theme,
             self.platform.unwrap_or_default(),
+            self.app.expect("example app state"),
         )
     }
 }
@@ -189,7 +201,10 @@ where
     Ok(None)
 }
 
-fn apply_backend(windows: &mut [WindowDef], requested: Option<Backend>) -> Result<(), RunError> {
+fn apply_backend<A>(
+    windows: &mut [WindowDef<A>],
+    requested: Option<Backend>,
+) -> Result<(), RunError> {
     for window in windows {
         let chosen =
             window
@@ -205,11 +220,12 @@ fn apply_backend(windows: &mut [WindowDef], requested: Option<Backend>) -> Resul
 }
 
 /// Like [`run_generated_with`], but installs a backend for platform views.
-pub fn run_generated_with_platform(
-    windows: Vec<WindowDef>,
+pub fn run_generated_with_platform<A: 'static>(
+    windows: Vec<WindowDef<A>>,
     seeds: impl Fn(&mut Component) -> Result<(), CoreError> + 'static,
     theme: ThemeChannel,
     options: PlatformRunOptions,
+    app: Rc<A>,
 ) -> Result<(), RunError> {
     let PlatformRunOptions { factory, ready } = options;
     crate::logging::init();
@@ -230,7 +246,7 @@ pub fn run_generated_with_platform(
         brul_window::configure_capture(true, Arc::clone(&plan.saved));
     }
 
-    let runtime = Runtime::from_defs(windows, seeds, theme, factory)?;
+    let runtime = Runtime::with_app(windows, seeds, theme, factory, app)?;
     #[cfg(debug_assertions)]
     let mut runtime = runtime;
     #[cfg(debug_assertions)]
@@ -339,11 +355,12 @@ pub(crate) fn generated_built(
     Ok((component, built, structures, queue))
 }
 
-pub struct Runtime {
-    defs: Vec<WindowDef>,
+pub struct Runtime<A = ()> {
+    defs: Vec<WindowDef<A>>,
     reactive: Reactive,
     component: ComponentHandle,
-    uis: HashMap<WindowKey, Ui>,
+    uis: HashMap<WindowKey, Ui<A>>,
+    app: Rc<A>,
     commands: Rc<RefCell<Vec<WindowCommand>>>,
     theme: ThemeChannel,
     pending: Vec<WindowCommand>,
@@ -354,12 +371,25 @@ pub struct Runtime {
     state_captures: Vec<StateCapture>,
 }
 
-impl Runtime {
+impl<A: 'static> Runtime<A> {
     pub fn from_defs(
-        windows: Vec<WindowDef>,
+        windows: Vec<WindowDef<A>>,
         seeds: impl Fn(&mut Component) -> Result<(), CoreError>,
         theme: ThemeChannel,
         platform: Arc<dyn PlatformBackendFactory>,
+    ) -> Result<Self, RunError>
+    where
+        A: Default,
+    {
+        Self::with_app(windows, seeds, theme, platform, Rc::new(A::default()))
+    }
+
+    pub fn with_app(
+        windows: Vec<WindowDef<A>>,
+        seeds: impl Fn(&mut Component) -> Result<(), CoreError>,
+        theme: ThemeChannel,
+        platform: Arc<dyn PlatformBackendFactory>,
+        app: Rc<A>,
     ) -> Result<Self, RunError> {
         if windows.is_empty() {
             return Err(RunError::NoWindows);
@@ -379,7 +409,7 @@ impl Runtime {
                 host.borrow_mut().framework_call(command)
             }));
         let pending = std::mem::take(&mut *commands.borrow_mut());
-        let mut runtime = Self::new(windows, reactive, component, commands, theme, pending, None);
+        let mut runtime = Self::new(windows, reactive, component, commands, theme, pending, app);
         runtime.platform = platform;
         Ok(runtime)
     }
@@ -405,23 +435,24 @@ impl Runtime {
     }
 
     fn new(
-        defs: Vec<WindowDef>,
+        defs: Vec<WindowDef<A>>,
         reactive: Reactive,
         component: ComponentHandle,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
         theme: ThemeChannel,
         pending: Vec<WindowCommand>,
-        sink: Option<Box<dyn CommandSink>>,
+        app: Rc<A>,
     ) -> Self {
         Self {
             defs,
             reactive,
             component,
             uis: HashMap::new(),
+            app,
             commands,
             theme,
             pending,
-            sink,
+            sink: None,
             handle: None,
             platform: Arc::new(NoopPlatformBackendFactory),
             #[cfg(debug_assertions)]
@@ -514,7 +545,6 @@ impl Runtime {
         }
 
         log::info!("creating window: {key}, theme={}", theme.get());
-        let states = SharedStates::default();
         let event_sink = self
             .handle
             .clone()
@@ -522,7 +552,7 @@ impl Runtime {
         let queue = EventQueue::default();
         let mut build = Build::with_queue(
             Services {
-                states: Rc::clone(&states),
+                app: Rc::clone(&self.app),
                 event_sink: event_sink.clone(),
                 clipboard: None,
             },
@@ -544,7 +574,7 @@ impl Runtime {
                 structures,
                 capabilities,
                 nested: components,
-                states,
+                app: Rc::clone(&self.app),
                 event_sink,
                 clipboard: None,
             },

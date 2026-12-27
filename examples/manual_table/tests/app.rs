@@ -10,6 +10,7 @@ use brul::{Runtime, ThemeChannel, ThemeIndex, WindowKey};
 use brul_app_test::{DisplayCase, run};
 use brul_display_test::{Action, apply_action};
 use brul_window::NoopPlatformBackendFactory;
+use manual_table::app::TableAppState;
 use manual_table::capture::Scene;
 use manual_table::layout::{
     BODY_HEIGHT, BODY_Y, COLOR_FOCUS, COLOR_HOVER, COLOR_ROW_A, COLOR_ROW_B, GRID_VERTICAL_BORDER,
@@ -116,7 +117,7 @@ fn scroll_offset(runtime: &Runtime) -> f64 {
 }
 
 fn step(
-    runtime: &mut Runtime,
+    runtime: &mut Runtime<TableAppState>,
     tree: &Rc<RefCell<WidgetTree>>,
     headless: &mut Headless,
     action: Action,
@@ -132,7 +133,7 @@ fn step(
         .expect("sync");
 }
 
-fn setup() -> (Runtime, Rc<RefCell<WidgetTree>>, Headless) {
+fn setup() -> (Runtime<TableAppState>, Rc<RefCell<WidgetTree>>, Headless) {
     let mut runtime = Runtime::from_defs(
         vec![Scene::window()],
         Scene::seeds,
@@ -159,7 +160,7 @@ fn setup() -> (Runtime, Rc<RefCell<WidgetTree>>, Headless) {
 }
 
 fn press_key(
-    runtime: &mut Runtime,
+    runtime: &mut Runtime<TableAppState>,
     tree: &Rc<RefCell<WidgetTree>>,
     headless: &mut Headless,
     code: KeyCode,

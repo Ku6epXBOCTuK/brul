@@ -16,18 +16,18 @@ pub struct PropArgument {
     pub expression: PropExpression,
 }
 
-pub struct Instance<'a> {
+pub struct Instance<'a, A = ()> {
     pub theme: ThemeIndex,
-    pub view: View,
+    pub view: View<A>,
     pub name: &'static str,
     pub props: &'a [PropArgument],
-    pub slots: &'a [SlotArgument],
+    pub slots: &'a [SlotArgument<A>],
 }
 
-pub fn instance(
-    build: &mut Build,
+pub fn instance<A>(
+    build: &mut Build<A>,
     parent: &ComponentHandle,
-    instance: Instance<'_>,
+    instance: Instance<'_, A>,
 ) -> Result<Built, ViewError> {
     let graph = parent.borrow().handle();
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));

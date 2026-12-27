@@ -37,7 +37,9 @@ pub enum DisplayError {
 }
 
 pub trait DisplayCase {
-    fn window() -> WindowDef;
+    type App: Default + 'static;
+
+    fn window() -> WindowDef<Self::App>;
 
     fn seeds(component: &mut Component) -> Result<(), CoreError> {
         let _ = component;
@@ -89,7 +91,7 @@ pub fn run<S: DisplayCase>(output: Option<&Path>) -> Result<Vec<Capture>, Displa
         if window.config.settings.backend != Backend::Gpu {
             return Err(DisplayError::Backend);
         }
-        let mut runtime = Runtime::from_defs(
+        let mut runtime = Runtime::<S::App>::from_defs(
             vec![window],
             S::seeds,
             S::theme(),
@@ -155,8 +157,8 @@ pub fn run<S: DisplayCase>(output: Option<&Path>) -> Result<Vec<Capture>, Displa
     Ok(captures)
 }
 
-fn step(
-    runtime: &mut Runtime,
+fn step<A: 'static>(
+    runtime: &mut Runtime<A>,
     tree: &std::rc::Rc<std::cell::RefCell<WidgetTree>>,
     headless: &mut Headless,
     action: &Action,

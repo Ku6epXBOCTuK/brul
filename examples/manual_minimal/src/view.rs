@@ -12,9 +12,9 @@ use brul::policy::{
     __brul_attach_scroll_apply, __brul_attach_scroll_cleanup, __brul_attach_scroll_raw_event,
 };
 use brul::{
-    Attachment, Backend, Background, Binding, BindingTarget, Build, Built, Capability, Component,
-    ComponentHandle, CoreError, Dispatch, FrameworkCommand, Handler, HookResult, Hooks, StateId,
-    WindowConfig, WindowDef, WindowSettings,
+    AttachmentSets, Backend, Background, Binding, BindingTarget, Build, Built, Capability,
+    Component, ComponentHandle, CoreError, Dispatch, FrameworkCommand, Handler, HookResult, Hooks,
+    StateId, WindowConfig, WindowDef, WindowSettings,
 };
 
 use crate::state::{Control, State};
@@ -71,7 +71,7 @@ const COLOR_CLOSE_HOVER: Color = Color {
     a: 255,
 };
 
-pub fn window() -> WindowDef {
+pub fn window() -> WindowDef<brul::policy::PolicyStates> {
     WindowDef {
         name: "minimal",
         config: WindowConfig::from(WindowSettings {
@@ -225,18 +225,18 @@ fn header(component: &ComponentHandle, handlers: &mut Vec<Handler>) -> Widget {
     })
 }
 
-fn ignore_event(_: &brul::CapabilityContext, _: &UiEvent) -> HookResult {
+fn ignore_event<A>(_: &brul::CapabilityContext<A>, _: &UiEvent) -> HookResult {
     Ok(Dispatch::CONTINUE)
 }
 
 fn policy(
     component: &ComponentHandle,
     name: &'static str,
-    spec: Attachment,
-    apply: fn(&brul::CapabilityContext) -> Result<(), brul::ViewError>,
-    raw_event: brul::RawEventHook,
-    cleanup: fn(&brul::CapabilityContext),
-) -> Capability<'static> {
+    spec: AttachmentSets,
+    apply: brul::Apply<brul::policy::PolicyStates>,
+    raw_event: brul::RawEventHook<brul::policy::PolicyStates>,
+    cleanup: brul::CleanupHook<brul::policy::PolicyStates>,
+) -> Capability<'static, brul::policy::PolicyStates> {
     Capability::hooks(Hooks {
         target: EventTarget::Window,
         state: StateId::source("minimal", name),
@@ -253,7 +253,7 @@ fn policy(
 
 pub fn view(
     _theme: brul::ThemeIndex,
-    build: &mut Build,
+    build: &mut Build<brul::policy::PolicyStates>,
     component: &ComponentHandle,
 ) -> Result<Built, brul::ViewError> {
     build.capability(policy(

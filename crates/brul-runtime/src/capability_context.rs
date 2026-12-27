@@ -8,12 +8,12 @@ use super::ComponentHandle;
 use super::event::EventQueue;
 use super::event_sink;
 use super::hooks::Element;
-use super::state::{SharedStates, StateId};
+use super::state::{AttachState, StateId};
 use super::{Clipboard, EventSink, Services};
 
-pub struct CapabilityContext {
+pub struct CapabilityContext<A = ()> {
     tree: Rc<RefCell<WidgetTree>>,
-    states: SharedStates,
+    app: Rc<A>,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
     target: EventTarget,
@@ -23,9 +23,9 @@ pub struct CapabilityContext {
     queue: EventQueue,
 }
 
-impl CapabilityContext {
+impl<A> CapabilityContext<A> {
     pub fn new(
-        services: Services,
+        services: Services<A>,
         tree: Rc<RefCell<WidgetTree>>,
         target: EventTarget,
         state: StateId,
@@ -34,13 +34,13 @@ impl CapabilityContext {
         queue: EventQueue,
     ) -> Self {
         let Services {
-            states,
+            app,
             event_sink,
             clipboard,
         } = services;
         Self {
             tree,
-            states,
+            app,
             event_sink,
             clipboard,
             target,
@@ -53,6 +53,10 @@ impl CapabilityContext {
 
     pub fn component(&self) -> &ComponentHandle {
         &self.component
+    }
+
+    pub fn app(&self) -> &A {
+        &self.app
     }
 
     pub fn state_id(&self) -> StateId {
@@ -140,20 +144,11 @@ impl CapabilityContext {
         })
     }
 
-    pub fn get_state<T: 'static>(&self) -> Option<Rc<RefCell<T>>> {
-        self.states
-            .borrow()
-            .get_cloned::<RefCell<T>>(self.state_id())
-    }
-
-    pub fn set_state<T: 'static>(&self, value: T) {
-        self.states
-            .borrow_mut()
-            .get(self.state_id(), &self.component, || RefCell::new(value));
-    }
-
-    pub fn remove_state(&self) {
-        self.states.borrow_mut().remove(self.state_id());
+    pub fn attach_cell<T: 'static>(&self) -> &RefCell<Option<T>>
+    where
+        A: AttachState<T>,
+    {
+        self.app.attach_cell()
     }
 
     pub fn emit(&self, event: &'static str) {

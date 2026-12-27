@@ -17,7 +17,7 @@ use brul_window::{TimerCommand, WindowCommand};
 
 use crate::{
     Built, ComponentHandle, Dispatch, Event, EventKind, EventSink, FunctionName, Handler,
-    PropBinding, RunError, SharedStates, StateId, Structure, TimerRequest,
+    PropBinding, RunError, StateId, Structure, TimerRequest,
 };
 
 mod host;
@@ -69,12 +69,12 @@ impl DispatchPath {
     }
 }
 
-pub(crate) struct AssemblyParts {
+pub(crate) struct AssemblyParts<A = ()> {
     pub(crate) queue: EventQueue,
-    pub(crate) structures: Vec<Structure>,
-    pub(crate) capabilities: Vec<Hooks>,
+    pub(crate) structures: Vec<Structure<A>>,
+    pub(crate) capabilities: Vec<Hooks<A>>,
     pub(crate) nested: Vec<ComponentHandle>,
-    pub(crate) states: SharedStates,
+    pub(crate) app: Rc<A>,
     pub(crate) event_sink: Option<Arc<dyn EventSink>>,
     pub(crate) clipboard: Option<Rc<dyn Clipboard>>,
 }
@@ -140,7 +140,7 @@ struct OwnedComponent {
     _scope: EffectScope,
 }
 
-pub struct Ui {
+pub struct Ui<A = ()> {
     pub component: ComponentHandle,
     queue: EventQueue,
     components: Vec<OwnedComponent>,
@@ -148,20 +148,21 @@ pub struct Ui {
     lifecycle: Rc<RefCell<Vec<WindowCommand>>>,
     next_owner: u64,
     pub tree: Rc<RefCell<WidgetTree>>,
-    owners: Registry<ElementOwner>,
+    owners: Registry<ElementOwner<A>, A>,
     window_handlers: Vec<Handler>,
     handler_index: HashMap<(EventTarget, EventKind), Handler>,
     pub(crate) commands: Rc<RefCell<Vec<WindowCommand>>>,
     requests: Rc<RefCell<Vec<WidgetId>>>,
-    pub(crate) states: SharedStates,
+    pub(crate) app: Rc<A>,
+    pub(crate) widget_owners: Rc<RefCell<HashMap<StateId, ComponentHandle>>>,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
     graph: ReactiveHandle,
     scope: EffectScope,
 }
 
-impl Ui {
-    #[cfg(test)]
+#[cfg(test)]
+impl Ui<()> {
     pub(crate) fn assemble(
         component: ComponentHandle,
         built: Built,
@@ -179,7 +180,7 @@ impl Ui {
                 structures,
                 capabilities: Vec::new(),
                 nested: Vec::new(),
-                states: Rc::new(RefCell::new(crate::States::default())),
+                app: Rc::new(()),
                 event_sink: None,
                 clipboard: None,
             },
@@ -187,13 +188,15 @@ impl Ui {
             true,
         )
     }
+}
 
+impl<A: 'static> Ui<A> {
     #[cfg(test)]
     pub(crate) fn assemble_with(
         component: ComponentHandle,
         built: Built,
         theme: ThemeIndex,
-        parts: AssemblyParts,
+        parts: AssemblyParts<A>,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
         scroll: bool,
     ) -> Self {
@@ -204,7 +207,7 @@ impl Ui {
         component: ComponentHandle,
         built: Built,
         theme: ThemeIndex,
-        parts: AssemblyParts,
+        parts: AssemblyParts<A>,
         commands: Rc<RefCell<Vec<WindowCommand>>>,
         scroll: bool,
     ) -> Self {
@@ -219,7 +222,7 @@ impl Ui {
             structures,
             capabilities,
             nested,
-            states,
+            app,
             event_sink,
             clipboard,
         } = parts;
@@ -232,6 +235,13 @@ impl Ui {
             .filter(|handler| handler.widget.is_none())
             .cloned()
             .collect();
+        let widget_owners = Rc::new(RefCell::new(HashMap::new()));
+        for hooks in &capabilities {
+            widget_owners.borrow_mut().insert(
+                hooks.state.for_target(&hooks.target),
+                Rc::clone(&hooks.component),
+            );
+        }
         let mut ui = Self {
             component: Rc::clone(&component),
             queue,
@@ -245,7 +255,8 @@ impl Ui {
             handler_index: HashMap::new(),
             commands,
             requests: Rc::new(RefCell::new(Vec::new())),
-            states,
+            app,
+            widget_owners,
             event_sink,
             clipboard,
             graph,
@@ -284,11 +295,11 @@ impl Ui {
         }
     }
 
-    fn context(&self) -> Context {
+    fn context(&self) -> Context<A> {
         Context {
             queue: self.queue.clone(),
             tree: Rc::clone(&self.tree),
-            states: Rc::clone(&self.states),
+            app: Rc::clone(&self.app),
             sink: self.event_sink.clone(),
             clipboard: self.clipboard.clone(),
             requests: Rc::clone(&self.requests),
@@ -296,7 +307,7 @@ impl Ui {
         }
     }
 
-    fn bind_all(&mut self, owners: Vec<ElementOwner>) {
+    fn bind_all(&mut self, owners: Vec<ElementOwner<A>>) {
         let ctx = self.context();
         self.owners.bind(&self.scope, &ctx, owners);
     }
@@ -316,7 +327,7 @@ impl Ui {
             });
     }
 
-    fn rebind(&mut self, staged: Staged) {
+    fn rebind(&mut self, staged: Staged<A>) {
         let Staged {
             owners: mut staged_owners,
             components,
@@ -350,6 +361,13 @@ impl Ui {
                 && let Some(rows) = carried.remove(&owner.structure.parent)
             {
                 owner.rows = rows;
+            }
+        }
+        for owner in &staged_owners {
+            if let ElementOwner::Capability(owner) = owner {
+                self.widget_owners
+                    .borrow_mut()
+                    .insert(owner.state, Rc::clone(&owner.hooks.component));
             }
         }
         self.bind_all(staged_owners);

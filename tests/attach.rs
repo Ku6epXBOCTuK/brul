@@ -2,8 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use brul::{
-    CapabilityContext, Component, ComponentHandle, Dispatch, Event, EventQueue, HookResult,
-    RawUiEvent, Services, SharedStates, StateId, States, UiEvent, ViewError,
+    AttachState, CapabilityContext, Component, ComponentHandle, Dispatch, Event, EventQueue,
+    HookResult, RawUiEvent, Services, StateId, UiEvent, ViewError,
 };
 
 thread_local! {
@@ -17,6 +17,24 @@ struct CounterState {
     label: String,
 }
 
+#[derive(Default)]
+struct TestApp {
+    counter: RefCell<Option<CounterState>>,
+    failing: RefCell<Option<FailingState>>,
+}
+
+impl AttachState<CounterState> for TestApp {
+    fn attach_cell(&self) -> &RefCell<Option<CounterState>> {
+        &self.counter
+    }
+}
+
+impl AttachState<FailingState> for TestApp {
+    fn attach_cell(&self) -> &RefCell<Option<FailingState>> {
+        &self.failing
+    }
+}
+
 #[brul::attach(
     events(Key),
     update = counter_update,
@@ -24,8 +42,8 @@ struct CounterState {
     raw_event = counter_raw_event,
     cleanup = counter_cleanup
 )]
-fn counter(
-    _ctx: &CapabilityContext,
+fn counter<A>(
+    _ctx: &CapabilityContext<A>,
     amount: f64,
     flag: bool,
     label: String,
@@ -38,9 +56,9 @@ fn counter(
     })
 }
 
-fn counter_update(
+fn counter_update<A>(
     state: &mut CounterState,
-    _ctx: &CapabilityContext,
+    _ctx: &CapabilityContext<A>,
     amount: f64,
     flag: bool,
     label: String,
@@ -52,9 +70,9 @@ fn counter_update(
     Ok(())
 }
 
-fn counter_event(
+fn counter_event<A>(
     _state: &mut CounterState,
-    _ctx: &CapabilityContext,
+    _ctx: &CapabilityContext<A>,
     event: &UiEvent,
 ) -> HookResult {
     Ok(if matches!(event.event, Event::Key { .. }) {
@@ -64,9 +82,9 @@ fn counter_event(
     })
 }
 
-fn counter_raw_event(
+fn counter_raw_event<A>(
     _state: &mut CounterState,
-    _ctx: &CapabilityContext,
+    _ctx: &CapabilityContext<A>,
     event: &RawUiEvent,
 ) -> HookResult {
     Ok(if matches!(event.event, brul::gui::RawEvent::Key { .. }) {
@@ -76,7 +94,7 @@ fn counter_raw_event(
     })
 }
 
-fn counter_cleanup(state: &mut CounterState, _ctx: &CapabilityContext) {
+fn counter_cleanup<A>(state: &mut CounterState, _ctx: &CapabilityContext<A>) {
     LOG.with(|log| log.borrow_mut().push(format!("cleanup:{}", state.amount)));
 }
 
@@ -90,12 +108,12 @@ fn attach_shims_create_update_event_and_cleanup_state() {
     let tree = Rc::new(RefCell::new(brul::gui::WidgetTree::new(
         brul::gui::Widget::text("root"),
     )));
-    let states: SharedStates = Rc::new(RefCell::new(States::default()));
     let state_id = StateId::source("test", "forty_two");
     let ctx = CapabilityContext::new(
         Services {
-            states: Rc::clone(&states),
-            ..Services::default()
+            app: Rc::new(TestApp::default()),
+            event_sink: None,
+            clipboard: None,
         },
         tree,
         brul::EventTarget::Widget(brul::gui::WidgetId::new(1)),
@@ -110,16 +128,18 @@ fn attach_shims_create_update_event_and_cleanup_state() {
     params(&ctx, 2.5, true, "second");
     __brul_attach_counter_apply(&ctx).expect("second apply");
 
-    let cell = ctx.get_state::<CounterState>().expect("state created");
-    assert_eq!(
-        *cell.borrow(),
-        CounterState {
-            amount: 2.5,
-            flag: true,
-            label: "second".to_owned(),
-        }
-    );
-    drop(cell);
+    {
+        let cell = ctx.app().counter.borrow();
+        let cell = cell.as_ref().expect("state created");
+        assert_eq!(
+            *cell,
+            CounterState {
+                amount: 2.5,
+                flag: true,
+                label: "second".to_owned(),
+            }
+        );
+    }
 
     let log = LOG.with(|log| log.borrow().clone());
     assert_eq!(
@@ -156,13 +176,13 @@ fn attach_shims_create_update_event_and_cleanup_state() {
     );
 
     __brul_attach_counter_cleanup(&ctx);
-    assert!(ctx.get_state::<CounterState>().is_none());
+    assert!(ctx.app().counter.borrow().is_none());
 
     let log = LOG.with(|log| log.borrow().clone());
     assert_eq!(log.last().map(String::as_str), Some("cleanup:2.5"));
 }
 
-fn counter_context() -> CapabilityContext {
+fn counter_context() -> CapabilityContext<TestApp> {
     let reactive = brul::Reactive::new();
     let graph = reactive.handle();
     let component: ComponentHandle = Rc::new(RefCell::new(Component::new(graph)));
@@ -171,8 +191,9 @@ fn counter_context() -> CapabilityContext {
     )));
     CapabilityContext::new(
         Services {
-            states: Rc::new(RefCell::new(States::default())),
-            ..Services::default()
+            app: Rc::new(TestApp::default()),
+            event_sink: None,
+            clipboard: None,
         },
         tree,
         brul::EventTarget::Widget(brul::gui::WidgetId::new(1)),
@@ -183,7 +204,7 @@ fn counter_context() -> CapabilityContext {
     )
 }
 
-fn params(ctx: &CapabilityContext, amount: f64, flag: bool, label: &str) {
+fn params<A>(ctx: &CapabilityContext<A>, amount: f64, flag: bool, label: &str) {
     let mut component = ctx.component().borrow_mut();
     component
         .slot::<f64>("amount", amount)
@@ -199,7 +220,7 @@ fn params(ctx: &CapabilityContext, amount: f64, flag: bool, label: &str) {
         .set(label.to_owned());
 }
 
-fn seed_counter(ctx: &CapabilityContext) {
+fn seed_counter(ctx: &CapabilityContext<TestApp>) {
     params(ctx, 1.0, false, "first");
     __brul_attach_counter_apply(ctx).expect("apply");
 }
@@ -208,8 +229,7 @@ fn seed_counter(ctx: &CapabilityContext) {
 fn apply_panics_when_state_is_already_borrowed() {
     let ctx = counter_context();
     seed_counter(&ctx);
-    let cell = ctx.get_state::<CounterState>().expect("state");
-    let guard = cell.borrow_mut();
+    let guard = ctx.app().counter.borrow_mut();
 
     params(&ctx, 2.0, true, "second");
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -218,7 +238,10 @@ fn apply_panics_when_state_is_already_borrowed() {
     drop(guard);
 
     assert!(result.is_err());
-    assert_eq!(cell.borrow().amount, 1.0);
+    assert_eq!(
+        ctx.app().counter.borrow().as_ref().expect("state").amount,
+        1.0
+    );
 }
 
 #[test]
@@ -226,8 +249,7 @@ fn apply_panics_when_state_is_already_borrowed() {
 fn event_panics_when_state_is_already_borrowed() {
     let ctx = counter_context();
     seed_counter(&ctx);
-    let cell = ctx.get_state::<CounterState>().expect("state");
-    let _guard = cell.borrow_mut();
+    let _guard = ctx.app().counter.borrow_mut();
     let key = UiEvent::widget(
         brul::gui::WidgetId::new(1),
         Event::key(
@@ -244,8 +266,7 @@ fn event_panics_when_state_is_already_borrowed() {
 fn raw_event_panics_when_state_is_already_borrowed() {
     let ctx = counter_context();
     seed_counter(&ctx);
-    let cell = ctx.get_state::<CounterState>().expect("state");
-    let _guard = cell.borrow_mut();
+    let _guard = ctx.app().counter.borrow_mut();
     let raw = RawUiEvent::widget(
         brul::gui::WidgetId::new(1),
         brul::gui::RawEvent::key(
@@ -261,8 +282,7 @@ fn raw_event_panics_when_state_is_already_borrowed() {
 fn cleanup_panics_and_keeps_state_when_state_is_already_borrowed() {
     let ctx = counter_context();
     seed_counter(&ctx);
-    let cell = ctx.get_state::<CounterState>().expect("state");
-    let guard = cell.borrow_mut();
+    let guard = ctx.app().counter.borrow_mut();
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         __brul_attach_counter_cleanup(&ctx);
@@ -270,20 +290,22 @@ fn cleanup_panics_and_keeps_state_when_state_is_already_borrowed() {
     drop(guard);
 
     assert!(result.is_err());
-    assert!(ctx.get_state::<CounterState>().is_some());
-    assert_eq!(cell.borrow().amount, 1.0);
+    assert_eq!(
+        ctx.app().counter.borrow().as_ref().expect("state").amount,
+        1.0
+    );
 }
 
 struct FailingState;
 
 #[brul::attach(raw_events(Key), raw_event = failing_raw)]
-fn failing(_ctx: &CapabilityContext) -> Result<FailingState, ViewError> {
+fn failing<A>(_ctx: &CapabilityContext<A>) -> Result<FailingState, ViewError> {
     Ok(FailingState)
 }
 
-fn failing_raw(
+fn failing_raw<A>(
     _state: &mut FailingState,
-    _ctx: &CapabilityContext,
+    _ctx: &CapabilityContext<A>,
     _event: &RawUiEvent,
 ) -> HookResult {
     Err(ViewError::UnknownValue {

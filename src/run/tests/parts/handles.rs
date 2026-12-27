@@ -1,5 +1,8 @@
 use super::*;
-use crate::FrameworkCommand;
+use crate::{
+    Capability, CapabilityContext, Dispatch, EventSet, EventTarget, FrameworkCommand, HookResult,
+    Hooks, RawEventSet, RawUiEvent, UiEvent,
+};
 
 #[test]
 pub(super) fn a_handle_message_reaches_the_component() {
@@ -93,13 +96,54 @@ pub(super) fn record_widget_event(_component: &mut Component) -> Result<(), Core
     Ok(())
 }
 
+#[derive(Default)]
+pub(super) struct HandleApp {
+    count: RefCell<Option<Rc<RefCell<i32>>>>,
+}
+
+impl crate::AttachState<Rc<RefCell<i32>>> for HandleApp {
+    fn attach_cell(&self) -> &RefCell<Option<Rc<RefCell<i32>>>> {
+        &self.count
+    }
+}
+
+fn noop_apply<A>(_ctx: &CapabilityContext<A>) -> Result<(), ViewError> {
+    Ok(())
+}
+
+fn noop_ui<A>(_ctx: &CapabilityContext<A>, _event: &UiEvent) -> HookResult {
+    Ok(Dispatch::CONTINUE)
+}
+
+fn noop_raw<A>(_ctx: &CapabilityContext<A>, _event: &RawUiEvent) -> HookResult {
+    Ok(Dispatch::CONTINUE)
+}
+
+fn noop_cleanup<A>(_ctx: &CapabilityContext<A>) {}
+
 pub(super) fn stateful_view(
     _theme: ThemeIndex,
-    build: &mut Build,
+    build: &mut Build<HandleApp>,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
-    let count = build.state(WIDGET_STATE, component, || Rc::new(RefCell::new(0)));
+    let cell = build.attach_cell::<Rc<RefCell<i32>>>();
+    let count = cell
+        .borrow_mut()
+        .get_or_insert_with(|| Rc::new(RefCell::new(0)))
+        .clone();
     *count.borrow_mut() += 1;
+    build.capability(Capability::hooks(Hooks {
+        target: EventTarget::Window,
+        state: WIDGET_STATE,
+        component: Rc::clone(component),
+        params: Vec::new(),
+        apply: noop_apply,
+        event: noop_ui,
+        raw_event: noop_raw,
+        cleanup: noop_cleanup,
+        events: EventSet::empty(),
+        raw_events: RawEventSet::empty(),
+    }))?;
     component
         .borrow_mut()
         .register_event_call("changed", record_widget_event);
@@ -123,11 +167,7 @@ fn a_widget_state_survives_a_theme_change() {
         TestTheme::Dark.into(),
     );
     runtime.create(WindowKey(0)).expect("window");
-    let states = Rc::clone(&runtime.uis[&WindowKey(0)].states);
-    let count = states
-        .borrow()
-        .get_cloned::<Rc<RefCell<i32>>>(WIDGET_STATE)
-        .expect("state");
+    let count = Rc::clone(runtime.app.count.borrow().as_ref().expect("state"));
     assert_eq!(*count.borrow(), 1);
 
     runtime.theme.set(TestTheme::Light);

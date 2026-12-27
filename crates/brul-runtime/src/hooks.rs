@@ -8,11 +8,11 @@ use brul_event::{EventSet, RawEventSet};
 use brul_gui::{CanvasPainter, Class, EventTarget, RawUiEvent, UiEvent, WidgetId, WidgetTree};
 
 pub type Param = fn(&mut Component) -> Result<(), CoreError>;
-pub type Apply = fn(&CapabilityContext) -> Result<(), ViewError>;
+pub type Apply<A = ()> = fn(&CapabilityContext<A>) -> Result<(), ViewError>;
 pub type HookResult = Result<Dispatch, ViewError>;
-pub type EventHook = fn(&CapabilityContext, &UiEvent) -> HookResult;
-pub type RawEventHook = fn(&CapabilityContext, &RawUiEvent) -> HookResult;
-pub type CleanupHook = fn(&CapabilityContext);
+pub type EventHook<A = ()> = fn(&CapabilityContext<A>, &UiEvent) -> HookResult;
+pub type RawEventHook<A = ()> = fn(&CapabilityContext<A>, &RawUiEvent) -> HookResult;
+pub type CleanupHook<A = ()> = fn(&CapabilityContext<A>);
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Dispatch {
@@ -98,30 +98,63 @@ impl BitOr for Dispatch {
 }
 
 #[derive(Clone, Copy)]
-pub struct Attachment {
+pub struct AttachmentSets {
     pub events: EventSet,
     pub raw_events: RawEventSet,
-    pub apply: Apply,
-    pub event: EventHook,
-    pub raw_event: RawEventHook,
-    pub cleanup: CleanupHook,
 }
 
-#[derive(Clone)]
-pub struct Hooks {
+pub struct Attachment<A = ()> {
+    pub events: EventSet,
+    pub raw_events: RawEventSet,
+    pub apply: Apply<A>,
+    pub event: EventHook<A>,
+    pub raw_event: RawEventHook<A>,
+    pub cleanup: CleanupHook<A>,
+}
+
+impl<A> Clone for Attachment<A> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<A> Copy for Attachment<A> {}
+
+pub struct Hooks<A = ()> {
     pub target: EventTarget,
     pub state: StateId,
     pub component: ComponentHandle,
     pub params: Vec<Param>,
-    pub apply: Apply,
-    pub event: EventHook,
-    pub raw_event: RawEventHook,
-    pub cleanup: CleanupHook,
+    pub apply: Apply<A>,
+    pub event: EventHook<A>,
+    pub raw_event: RawEventHook<A>,
+    pub cleanup: CleanupHook<A>,
     pub events: EventSet,
     pub raw_events: RawEventSet,
 }
 
-pub fn apply(context: &CapabilityContext, params: &[Param], apply: Apply) -> Result<(), ViewError> {
+impl<A> Clone for Hooks<A> {
+    fn clone(&self) -> Self {
+        Self {
+            target: self.target,
+            state: self.state,
+            component: Rc::clone(&self.component),
+            params: self.params.clone(),
+            apply: self.apply,
+            event: self.event,
+            raw_event: self.raw_event,
+            cleanup: self.cleanup,
+            events: self.events,
+            raw_events: self.raw_events,
+        }
+    }
+}
+
+pub fn apply<A>(
+    context: &CapabilityContext<A>,
+    params: &[Param],
+    apply: Apply<A>,
+) -> Result<(), ViewError> {
     for param in params {
         param(&mut context.component().borrow_mut())?;
     }

@@ -1,7 +1,10 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use brul_gui::{Texture, Widget};
-use brul_runtime::{Build, Built, ComponentHandle, ViewError};
+
+use brul_runtime::{AttachState, Build, Built, ComponentHandle, ViewError};
 
 use crate::decoder::{DecodeError, Decoder, Frame, Frames, Gif};
 use crate::player::Player;
@@ -20,9 +23,20 @@ fn decoder(source: &str) -> Result<(Box<dyn Decoder>, Frame), DecodeError> {
     Ok((Box::new(frames), first))
 }
 
-pub fn view(
+#[derive(Default)]
+pub struct VideoStates {
+    player: RefCell<Option<Rc<Player>>>,
+}
+
+impl AttachState<Rc<Player>> for VideoStates {
+    fn attach_cell(&self) -> &RefCell<Option<Rc<Player>>> {
+        &self.player
+    }
+}
+
+pub fn view<A: AttachState<Rc<Player>>>(
     _theme: Option<&str>,
-    build: &mut Build,
+    build: &mut Build<A>,
     component: &ComponentHandle,
 ) -> Result<Built, ViewError> {
     let source = component
@@ -33,11 +47,14 @@ pub fn view(
     let (decoder, first) = decoder(&source)?;
     let sink = build.event_sink();
     let id = build.state_id();
-    let player = build.state(id, component, || Player::new(id, decoder, first, sink));
+    let cell = build.attach_cell::<Rc<Player>>();
+    let mut slot = cell.borrow_mut();
+    let player = slot.get_or_insert_with(|| Rc::new(Player::new(id, decoder, first, sink)));
     player.set_playing(playing);
     let width = player.width();
     let height = player.height();
-    let texture = Texture::external(width, height, player.clone())?;
+    let external: Rc<dyn brul_gui::ExternalTexture> = (*player).clone();
+    let texture = Texture::external(width, height, external)?;
     Ok(Built {
         widget: Widget::image(texture),
         bindings: Vec::new(),

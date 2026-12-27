@@ -13,14 +13,13 @@ use brul_reactive::Reactive;
 
 use super::apply_prop;
 use crate::{
-    Binding, ComponentHandle, EventSink, Handler, Hooks, PropBinding, RowInfo, SharedStates,
-    StateId, Structure,
+    Binding, ComponentHandle, EventSink, Handler, Hooks, PropBinding, RowInfo, StateId, Structure,
 };
 
-pub(super) struct Context {
+pub(super) struct Context<A = ()> {
     pub(super) queue: EventQueue,
     pub(super) tree: Rc<RefCell<WidgetTree>>,
-    pub(super) states: SharedStates,
+    pub(super) app: Rc<A>,
     pub(super) sink: Option<Arc<dyn EventSink>>,
     pub(super) clipboard: Option<Rc<dyn Clipboard>>,
     pub(super) requests: Rc<RefCell<Vec<WidgetId>>>,
@@ -32,36 +31,36 @@ pub(super) struct PropOwner {
     pub(super) components: Vec<ComponentHandle>,
 }
 
-pub(super) struct StructureOwner {
-    pub(super) structure: Structure,
+pub(super) struct StructureOwner<A = ()> {
+    pub(super) structure: Structure<A>,
     pub(super) components: Vec<ComponentHandle>,
     pub(super) rows: Vec<RowInfo>,
 }
 
-pub(super) struct CapabilityOwner {
-    pub(super) hooks: Hooks,
+pub(super) struct CapabilityOwner<A = ()> {
+    pub(super) hooks: Hooks<A>,
     pub(super) state: StateId,
 }
 
-pub(super) enum ElementOwner {
+pub(super) enum ElementOwner<A = ()> {
     Binding(Binding),
     Prop(PropOwner),
-    Structure(StructureOwner),
-    Capability(CapabilityOwner),
+    Structure(StructureOwner<A>),
+    Capability(CapabilityOwner<A>),
     Handler(Handler),
 }
 
-pub(super) trait Owner: Sized {
+pub(super) trait Owner<A>: Sized {
     fn widget(&self) -> Option<WidgetId>;
     fn components(&self) -> &[ComponentHandle];
     fn replaced(&self, staged: &[Self]) -> bool {
         let widget = self.widget();
         staged.iter().any(|owner| owner.widget() == widget)
     }
-    fn attach(&self, scope: &EffectScope, ctx: &Context);
+    fn attach(&self, scope: &EffectScope, ctx: &Context<A>);
 }
 
-impl Owner for ElementOwner {
+impl<A: 'static> Owner<A> for ElementOwner<A> {
     fn widget(&self) -> Option<WidgetId> {
         match self {
             Self::Binding(binding) => Some(binding.widget),
@@ -93,7 +92,7 @@ impl Owner for ElementOwner {
             .any(|owner| std::mem::discriminant(owner) == kind && owner.widget() == widget)
     }
 
-    fn attach(&self, scope: &EffectScope, ctx: &Context) {
+    fn attach(&self, scope: &EffectScope, ctx: &Context<A>) {
         match self {
             Self::Binding(binding) => attach_binding(binding, scope, ctx),
             Self::Prop(owner) => attach_prop(owner, scope, ctx),
@@ -109,25 +108,27 @@ struct Entry<O> {
     _scope: EffectScope,
 }
 
-pub(super) struct Registry<O: Owner> {
+pub(super) struct Registry<O, A = ()> {
     entries: Vec<Entry<O>>,
     by_widget: HashMap<Option<WidgetId>, Vec<usize>>,
+    _app: std::marker::PhantomData<A>,
 }
 
-impl<O: Owner> Default for Registry<O> {
+impl<O, A> Default for Registry<O, A> {
     fn default() -> Self {
         Self {
             entries: Vec::new(),
             by_widget: HashMap::new(),
+            _app: std::marker::PhantomData,
         }
     }
 }
 
-impl<O: Owner> Registry<O> {
+impl<O: Owner<A>, A: 'static> Registry<O, A> {
     pub(super) fn bind(
         &mut self,
         parent: &EffectScope,
-        ctx: &Context,
+        ctx: &Context<A>,
         owners: impl IntoIterator<Item = O>,
     ) {
         for owner in owners {
@@ -175,11 +176,11 @@ impl<O: Owner> Registry<O> {
     }
 }
 
-impl Registry<ElementOwner> {
+impl<A> Registry<ElementOwner<A>, A> {
     pub(super) fn capabilities(
         &self,
         target: &EventTarget,
-    ) -> impl Iterator<Item = &CapabilityOwner> {
+    ) -> impl Iterator<Item = &CapabilityOwner<A>> {
         self.by_widget
             .get(&target.widget())
             .into_iter()
@@ -197,14 +198,14 @@ impl Registry<ElementOwner> {
         })
     }
 
-    pub(super) fn structures(&self) -> impl Iterator<Item = &StructureOwner> {
+    pub(super) fn structures(&self) -> impl Iterator<Item = &StructureOwner<A>> {
         self.entries.iter().filter_map(|entry| match &entry.owner {
             ElementOwner::Structure(owner) => Some(owner),
             _ => None,
         })
     }
 
-    pub(super) fn structure_mut(&mut self, parent: WidgetId) -> Option<&mut StructureOwner> {
+    pub(super) fn structure_mut(&mut self, parent: WidgetId) -> Option<&mut StructureOwner<A>> {
         self.entries
             .iter_mut()
             .find_map(|entry| match &mut entry.owner {
@@ -214,13 +215,13 @@ impl Registry<ElementOwner> {
     }
 }
 
-pub(super) fn owners(
+pub(super) fn owners<A>(
     bindings: Vec<Binding>,
     props: Vec<PropBinding>,
-    structures: Vec<Structure>,
-    capabilities: Vec<Hooks>,
+    structures: Vec<Structure<A>>,
+    capabilities: Vec<Hooks<A>>,
     handlers: Vec<Handler>,
-) -> Vec<ElementOwner> {
+) -> Vec<ElementOwner<A>> {
     let mut owners = Vec::with_capacity(
         bindings.len() + props.len() + structures.len() + capabilities.len() + handlers.len(),
     );
@@ -248,16 +249,16 @@ pub(super) fn owners(
     owners
 }
 
-pub(super) fn capability_context(
-    ctx: &Context,
+pub(super) fn capability_context<A>(
+    ctx: &Context<A>,
     target: EventTarget,
     state: StateId,
     component: ComponentHandle,
     handled: Option<Rc<Cell<bool>>>,
-) -> CapabilityContext {
+) -> CapabilityContext<A> {
     CapabilityContext::new(
         Services {
-            states: Rc::clone(&ctx.states),
+            app: Rc::clone(&ctx.app),
             event_sink: ctx.sink.clone(),
             clipboard: ctx.clipboard.clone(),
         },
@@ -270,7 +271,7 @@ pub(super) fn capability_context(
     )
 }
 
-fn attach_binding(binding: &Binding, scope: &EffectScope, ctx: &Context) {
+fn attach_binding<A>(binding: &Binding, scope: &EffectScope, ctx: &Context<A>) {
     let binding = binding.clone();
     let tree = Rc::clone(&ctx.tree);
     let graph = ctx.graph.clone();
@@ -282,13 +283,13 @@ fn attach_binding(binding: &Binding, scope: &EffectScope, ctx: &Context) {
     });
 }
 
-fn attach_prop(owner: &PropOwner, scope: &EffectScope, ctx: &Context) {
+fn attach_prop<A>(owner: &PropOwner, scope: &EffectScope, ctx: &Context<A>) {
     let prop = owner.binding.clone();
     let graph = ctx.graph.clone();
     scope.run(|| graph.effect(move || apply_prop(&prop)));
 }
 
-fn attach_structure(owner: &StructureOwner, scope: &EffectScope, ctx: &Context) {
+fn attach_structure<A>(owner: &StructureOwner<A>, scope: &EffectScope, ctx: &Context<A>) {
     let structure = owner.structure.clone();
     let requests = Rc::clone(&ctx.requests);
     let initialized = Rc::new(Cell::new(false));
@@ -324,11 +325,11 @@ fn attach_structure(owner: &StructureOwner, scope: &EffectScope, ctx: &Context) 
     });
 }
 
-fn owned_context(ctx: &Context) -> Context {
+fn owned_context<A>(ctx: &Context<A>) -> Context<A> {
     Context {
         queue: ctx.queue.clone(),
         tree: Rc::clone(&ctx.tree),
-        states: Rc::clone(&ctx.states),
+        app: Rc::clone(&ctx.app),
         sink: ctx.sink.clone(),
         clipboard: ctx.clipboard.clone(),
         requests: Rc::clone(&ctx.requests),
@@ -336,7 +337,11 @@ fn owned_context(ctx: &Context) -> Context {
     }
 }
 
-fn attach_capability(owner: &CapabilityOwner, scope: &EffectScope, ctx: &Context) {
+fn attach_capability<A: 'static>(
+    owner: &CapabilityOwner<A>,
+    scope: &EffectScope,
+    ctx: &Context<A>,
+) {
     let target = owner.hooks.target;
     let state = owner.state;
     let component = Rc::clone(&owner.hooks.component);
@@ -381,7 +386,7 @@ mod tests {
         log: Rc<RefCell<Vec<&'static str>>>,
     }
 
-    impl Owner for Probe {
+    impl Owner<()> for Probe {
         fn widget(&self) -> Option<WidgetId> {
             self.widget
         }
@@ -403,7 +408,7 @@ mod tests {
         Context {
             queue: EventQueue::default(),
             tree: Rc::clone(tree),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             sink: None,
             clipboard: None,
             requests: Rc::new(RefCell::new(Vec::new())),
@@ -419,7 +424,7 @@ mod tests {
         let tree = Rc::new(RefCell::new(WidgetTree::new(root)));
         let log = Rc::new(RefCell::new(Vec::new()));
         let parent = Reactive::new().handle().scope();
-        let mut registry = Registry::default();
+        let mut registry = Registry::<Probe>::default();
         registry.bind(
             &parent,
             &context(&tree),

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use brul::gui::{
@@ -56,21 +57,42 @@ pub struct TableApp {
     bound_cells: Option<CellsKey>,
 }
 
-pub fn attach(context: &CapabilityContext) -> Result<(), ViewError> {
+#[derive(Default)]
+pub struct TableAppState {
+    policy: brul::policy::PolicyStates,
+    table: RefCell<Option<TableApp>>,
+}
+
+brul::impl_policy_attach_state!(TableAppState, policy);
+
+impl brul::AttachState<TableApp> for TableAppState {
+    fn attach_cell(&self) -> &RefCell<Option<TableApp>> {
+        &self.table
+    }
+}
+
+pub fn attach<A>(context: &CapabilityContext<A>) -> Result<(), ViewError>
+where
+    A: brul::AttachState<TableApp>,
+{
     let rows = context
         .component()
         .borrow_mut()
         .slot::<usize>("rows", 100_000)?
         .get();
-    let app = TableApp::new(rows, context.scale());
-    context.set_state(app);
-    let Some(state) = context.get_state::<TableApp>() else {
-        return Ok(());
-    };
-    state.borrow_mut().project(context)
+    let cell = context.attach_cell::<TableApp>();
+    if cell.borrow().is_none() {
+        let app = TableApp::new(rows, context.scale());
+        *cell.borrow_mut() = Some(app);
+    }
+    let mut slot = cell.borrow_mut();
+    slot.as_mut().expect("table app state").project(context)
 }
 
-pub fn raw_event(context: &CapabilityContext, event: &RawUiEvent) -> HookResult {
+pub fn raw_event<A>(context: &CapabilityContext<A>, event: &RawUiEvent) -> HookResult
+where
+    A: brul::AttachState<TableApp>,
+{
     let forward = matches!(
         event.event,
         RawEvent::PointerEnter {}
@@ -78,8 +100,9 @@ pub fn raw_event(context: &CapabilityContext, event: &RawUiEvent) -> HookResult 
             | RawEvent::PointerMove { .. }
             | RawEvent::Wheel { .. }
     );
-    if let Some(state) = context.get_state::<TableApp>() {
-        state.borrow_mut().handle(context, event);
+    let cell = context.attach_cell::<TableApp>();
+    if let Some(state) = cell.borrow_mut().as_mut() {
+        state.handle(context, event);
     }
     Ok(if forward {
         Dispatch::CONTINUE
@@ -88,8 +111,11 @@ pub fn raw_event(context: &CapabilityContext, event: &RawUiEvent) -> HookResult 
     })
 }
 
-pub fn cleanup(context: &CapabilityContext) {
-    context.remove_state();
+pub fn cleanup<A>(context: &CapabilityContext<A>)
+where
+    A: brul::AttachState<TableApp>,
+{
+    *context.attach_cell::<TableApp>().borrow_mut() = None;
 }
 
 impl TableApp {
@@ -192,7 +218,7 @@ impl TableApp {
         }
     }
 
-    fn body_scroll(context: &CapabilityContext) -> i32 {
+    fn body_scroll<A>(context: &CapabilityContext<A>) -> i32 {
         context.element_for(ID_BODY).expect("body").scroll_offset()
     }
 
@@ -271,7 +297,7 @@ impl TableApp {
         }
     }
 
-    fn move_focus(&mut self, context: &CapabilityContext, forward: bool) {
+    fn move_focus<A>(&mut self, context: &CapabilityContext<A>, forward: bool) {
         self.commit_editor();
         let order = self.focus_order(Self::body_scroll(context));
         let current = order
@@ -286,7 +312,7 @@ impl TableApp {
         self.set_focus(order[next]);
     }
 
-    fn move_cell_focus(&mut self, context: &CapabilityContext, key: &KeyCode) -> bool {
+    fn move_cell_focus<A>(&mut self, context: &CapabilityContext<A>, key: &KeyCode) -> bool {
         let Focus::Cell { row, column } = self.focus else {
             return false;
         };
@@ -319,7 +345,7 @@ impl TableApp {
         true
     }
 
-    fn scroll_row_into_view(&self, context: &CapabilityContext, row: RowId) {
+    fn scroll_row_into_view<A>(&self, context: &CapabilityContext<A>, row: RowId) {
         let Some(view) = self.model.view_index(row) else {
             return;
         };
@@ -338,7 +364,7 @@ impl TableApp {
         body.scroll_by(delta);
     }
 
-    fn activate_button(&mut self, context: &CapabilityContext, button: Button) {
+    fn activate_button<A>(&mut self, context: &CapabilityContext<A>, button: Button) {
         if !self.button_enabled(button) {
             return;
         }
@@ -432,7 +458,7 @@ impl TableApp {
         }
     }
 
-    fn handle(&mut self, context: &CapabilityContext, event: &RawUiEvent) {
+    fn handle<A>(&mut self, context: &CapabilityContext<A>, event: &RawUiEvent) {
         let scroll = Self::body_scroll(context);
         match &event.event {
             RawEvent::Press { x, y, .. } => {
@@ -506,9 +532,9 @@ impl TableApp {
         let _ = self.project(context);
     }
 
-    fn control_at(
+    fn control_at<A>(
         &self,
-        context: &CapabilityContext,
+        context: &CapabilityContext<A>,
         scroll: i32,
         x: i32,
         y: i32,
@@ -524,7 +550,7 @@ impl TableApp {
         Some(control_for(id, Self::first_row(scroll), &self.model))
     }
 
-    fn pointer_caret(&mut self, context: &CapabilityContext, x: i32, y: i32) {
+    fn pointer_caret<A>(&mut self, context: &CapabilityContext<A>, x: i32, y: i32) {
         let Some((origin, align)) = self.text_origin() else {
             return;
         };
@@ -558,7 +584,12 @@ impl TableApp {
             .set_pointer_caret(local_x - origin.0, local_y - origin.1 - dy);
     }
 
-    fn handle_key(&mut self, context: &CapabilityContext, key: &KeyPress, modifiers: KeyModifiers) {
+    fn handle_key<A>(
+        &mut self,
+        context: &CapabilityContext<A>,
+        key: &KeyPress,
+        modifiers: KeyModifiers,
+    ) {
         if matches!(key.code, KeyCode::Named(NamedKey::Tab)) && !modifiers.control {
             self.move_focus(context, !modifiers.shift);
             return;
@@ -620,9 +651,9 @@ impl TableApp {
         }
     }
 
-    fn handle_editor_event(
+    fn handle_editor_event<A>(
         &mut self,
-        context: &CapabilityContext,
+        context: &CapabilityContext<A>,
         event: &RawEvent,
     ) -> InputChange {
         if self.active_editor().is_none() {
@@ -632,7 +663,11 @@ impl TableApp {
         self.editor_input(context, &raw)
     }
 
-    fn editor_input(&mut self, context: &CapabilityContext, event: &RawUiEvent) -> InputChange {
+    fn editor_input<A>(
+        &mut self,
+        context: &CapabilityContext<A>,
+        event: &RawUiEvent,
+    ) -> InputChange {
         let kind = self.active_editor().map(|(_, kind)| kind).expect("editor");
         self.last_editor = kind;
         let Some(editor) = self.active_editor_mut() else {
@@ -659,7 +694,11 @@ impl TableApp {
         change
     }
 
-    fn assign_state(&self, context: &CapabilityContext, scroll: i32) -> Result<(), ViewError> {
+    fn assign_state<A>(
+        &self,
+        context: &CapabilityContext<A>,
+        scroll: i32,
+    ) -> Result<(), ViewError> {
         let mut component = context.component().borrow_mut();
         component
             .slot::<usize>("rows", 100_000)?
@@ -697,7 +736,7 @@ impl TableApp {
         }
     }
 
-    pub fn project(&mut self, context: &CapabilityContext) -> Result<(), ViewError> {
+    pub fn project<A>(&mut self, context: &CapabilityContext<A>) -> Result<(), ViewError> {
         let extent = (self.model.row_count() as u64 * ROW_HEIGHT as u64
             + GRID_VERTICAL_BORDER as u64)
             .min(u32::MAX as u64) as u32;
@@ -820,8 +859,8 @@ impl TableApp {
         self.assign_state(context, scroll)
     }
 
-    fn set_painter(
-        context: &CapabilityContext,
+    fn set_painter<A>(
+        context: &CapabilityContext<A>,
         id: WidgetId,
         slot: &mut Option<PainterSlot>,
         painter: TextPainter,
@@ -845,7 +884,7 @@ impl TableApp {
         });
     }
 
-    fn sync_ime(&mut self, context: &CapabilityContext) {
+    fn sync_ime<A>(&mut self, context: &CapabilityContext<A>) {
         let scroll = Self::body_scroll(context);
         let Some(id) = self.focus_widget(scroll) else {
             return;

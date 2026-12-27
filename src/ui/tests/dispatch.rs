@@ -108,28 +108,46 @@ pub(super) struct ProbeState {
     applied: Vec<String>,
 }
 
+#[derive(Default)]
+pub(super) struct ProbeApp {
+    probe: RefCell<Option<ProbeState>>,
+}
+
+impl brul::AttachState<ProbeState> for ProbeApp {
+    fn attach_cell(&self) -> &RefCell<Option<ProbeState>> {
+        &self.probe
+    }
+}
+
 pub(super) fn probe_param(component: &mut Component) -> Result<(), CoreError> {
     let value = PROBE_VALUE.with(|cell| cell.borrow().as_ref().expect("probe value").get());
     component.slot::<String>("param", String::new())?.set(value);
     Ok(())
 }
 
-pub(super) fn probe_apply(ctx: &CapabilityContext) -> Result<(), ViewError> {
-    if ctx.get_state::<ProbeState>().is_none() {
-        ctx.set_state(ProbeState::default());
+pub(super) fn noop_apply<A>(_ctx: &CapabilityContext<A>) -> Result<(), ViewError> {
+    Ok(())
+}
+
+pub(super) fn probe_apply<A: brul::AttachState<ProbeState>>(
+    ctx: &CapabilityContext<A>,
+) -> Result<(), ViewError> {
+    let cell = ctx.attach_cell::<ProbeState>();
+    if cell.borrow().is_none() {
+        *cell.borrow_mut() = Some(ProbeState::default());
     }
     let value = ctx
         .component()
         .borrow_mut()
         .slot::<String>("param", String::new())?
         .get();
-    if let Some(probe) = ctx.get_state::<ProbeState>() {
-        probe.borrow_mut().applied.push(value);
+    if let Some(probe) = cell.borrow_mut().as_mut() {
+        probe.applied.push(value);
     }
     Ok(())
 }
 
-pub(super) fn probe_event(ctx: &CapabilityContext, event: &UiEvent) -> HookResult {
+pub(super) fn probe_event<A>(ctx: &CapabilityContext<A>, event: &UiEvent) -> HookResult {
     if matches!(event.event, Event::Click { .. }) {
         ctx.component()
             .borrow_mut()
@@ -141,11 +159,11 @@ pub(super) fn probe_event(ctx: &CapabilityContext, event: &UiEvent) -> HookResul
     }
 }
 
-pub(super) fn ignore_raw_event(_ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
+pub(super) fn ignore_raw_event<A>(_ctx: &CapabilityContext<A>, _event: &RawUiEvent) -> HookResult {
     Ok(Dispatch::CONTINUE)
 }
 
-pub(super) fn probe_cleanup(ctx: &CapabilityContext) {
+pub(super) fn probe_cleanup<A>(ctx: &CapabilityContext<A>) {
     ctx.component()
         .borrow_mut()
         .slot::<bool>("cleaned", false)
@@ -153,7 +171,7 @@ pub(super) fn probe_cleanup(ctx: &CapabilityContext) {
         .set(true);
 }
 
-pub(super) fn window_raw_key(ctx: &CapabilityContext, _event: &RawUiEvent) -> HookResult {
+pub(super) fn window_raw_key<A>(ctx: &CapabilityContext<A>, _event: &RawUiEvent) -> HookResult {
     typed_set_flag(ctx.component(), "attach", true);
     ctx.emit_event(UiEvent::window(Event::key(
         brul_gui::KeyPress::from("Enter"),
@@ -255,7 +273,7 @@ pub(super) fn a_capability_gets_the_clipboard_from_the_ui() {
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: Some(Rc::new(MemoryClipboard)),
         },
@@ -315,7 +333,7 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
         )],
         props: Vec::new(),
     };
-    let mut ui: Ui = Ui::assemble_with(
+    let mut ui: Ui<ProbeApp> = Ui::assemble_with(
         Rc::clone(&component),
         built,
         ThemeIndex::new(0),
@@ -324,7 +342,7 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(ProbeApp::default()),
             event_sink: None,
             clipboard: None,
         },
@@ -332,13 +350,16 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
         false,
     );
     ui.settle().expect("settle");
-    let state = StateId::source("test", "seven").for_widget(id);
-    let probe = ui
-        .states
-        .borrow()
-        .get_cloned::<RefCell<ProbeState>>(state)
-        .expect("probe state");
-    assert_eq!(probe.borrow().applied, ["first".to_owned()]);
+    let app = Rc::clone(&ui.app);
+    let applied = || {
+        app.probe
+            .borrow()
+            .as_ref()
+            .expect("probe state")
+            .applied
+            .clone()
+    };
+    assert_eq!(applied(), ["first".to_owned()]);
 
     PROBE_VALUE.with(|cell| {
         cell.borrow()
@@ -348,10 +369,7 @@ pub(super) fn attachment_reruns_vetoes_events_and_cleans_up() {
     });
     reactive.flush();
     ui.settle().expect("settle");
-    assert_eq!(
-        probe.borrow().applied,
-        ["first".to_owned(), "second".to_owned()]
-    );
+    assert_eq!(applied(), ["first".to_owned(), "second".to_owned()]);
 
     ui.dispatch(&[DispatchEvent::semantic(id, Event::click())])
         .expect("dispatch");
@@ -390,7 +408,7 @@ pub(super) fn dispatch_passes_the_key_code() {
         state: StateId::source("test", "key-code"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: typed_record_key_code,
         raw_event: ignore_raw_event,
         cleanup: |_| {},
@@ -411,7 +429,7 @@ pub(super) fn dispatch_passes_the_key_code() {
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },
@@ -439,7 +457,7 @@ pub(super) fn dispatch_passes_a_key_to_the_widget_then_the_window() {
         state: StateId::source("test", "widget-key"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: typed_record_widget_target,
         raw_event: ignore_raw_event,
         cleanup: |_| {},
@@ -466,7 +484,7 @@ pub(super) fn dispatch_passes_a_key_to_the_widget_then_the_window() {
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },
@@ -533,7 +551,7 @@ pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
         state: StateId::source("test", "seven"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: ignore_ui_event,
         raw_event: typed_record_raw_target,
         cleanup: probe_cleanup,
@@ -549,7 +567,7 @@ pub(super) fn a_raw_noop_key_reaches_the_capability_only() {
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },
@@ -594,7 +612,7 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
         state: StateId::source("test", "seven"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: ignore_ui_event,
         raw_event: typed_emit_raw_on_key,
         cleanup: probe_cleanup,
@@ -606,7 +624,7 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
         state: StateId::source("test", "eight"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: ignore_ui_event,
         raw_event: typed_record_raw_paste,
         cleanup: probe_cleanup,
@@ -622,7 +640,7 @@ pub(super) fn a_capability_can_emit_a_raw_event_to_other_capabilities() {
             structures: Vec::new(),
             capabilities: vec![emitter, observer],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },
@@ -678,7 +696,7 @@ pub(super) fn window_raw_capability_runs_once_per_physical_input() {
         state: StateId::source("test", "window-raw-counter"),
         component: Rc::clone(&component),
         params: Vec::new(),
-        apply: probe_apply,
+        apply: noop_apply,
         event: ignore_ui_event,
         raw_event: count_window,
         cleanup: |_| {},
@@ -699,7 +717,7 @@ pub(super) fn window_raw_capability_runs_once_per_physical_input() {
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },

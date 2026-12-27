@@ -10,38 +10,47 @@ use super::{ElementOwner, Registry};
 use crate::each::apply_each;
 use crate::{
     Build, BuildParts, Built, Clipboard, ComponentHandle, EventQueue, EventSink, Hooks, RowInfo,
-    RunError, Services, SharedStates, Structure, ViewError,
+    RunError, Services, Structure, ViewError,
 };
 
-#[derive(Default)]
-pub(super) struct Staged {
-    pub(super) owners: Vec<ElementOwner>,
+pub(super) struct Staged<A = ()> {
+    pub(super) owners: Vec<ElementOwner<A>>,
     pub(super) components: Vec<(WidgetId, ComponentHandle)>,
     pub(super) rebuilt: Vec<WidgetId>,
 }
 
-struct Rebuilt {
+impl<A> Default for Staged<A> {
+    fn default() -> Self {
+        Self {
+            owners: Vec::new(),
+            components: Vec::new(),
+            rebuilt: Vec::new(),
+        }
+    }
+}
+
+struct Rebuilt<A> {
     built: Built,
     rows: Vec<RowInfo>,
-    structures: Vec<Structure>,
-    capabilities: Vec<Hooks>,
+    structures: Vec<Structure<A>>,
+    capabilities: Vec<Hooks<A>>,
     components: Vec<ComponentHandle>,
 }
 
-pub(super) struct Pending {
-    pub(super) owners: Registry<ElementOwner>,
-    by_parent: HashMap<WidgetId, Structure>,
-    states: SharedStates,
+pub(super) struct Pending<A = ()> {
+    pub(super) owners: Registry<ElementOwner<A>, A>,
+    by_parent: HashMap<WidgetId, Structure<A>>,
+    app: Rc<A>,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
     queue: EventQueue,
-    pub(super) staged: Staged,
+    pub(super) staged: Staged<A>,
 }
 
-impl Pending {
+impl<A> Pending<A> {
     pub(super) fn new(
-        owners: Registry<ElementOwner>,
-        states: SharedStates,
+        owners: Registry<ElementOwner<A>, A>,
+        app: Rc<A>,
         event_sink: Option<Arc<dyn EventSink>>,
         clipboard: Option<Rc<dyn Clipboard>>,
         queue: EventQueue,
@@ -53,7 +62,7 @@ impl Pending {
         Self {
             owners,
             by_parent,
-            states,
+            app,
             event_sink,
             clipboard,
             queue,
@@ -82,7 +91,7 @@ impl Pending {
             &structure,
             theme,
             &old_rows,
-            Rc::clone(&self.states),
+            Rc::clone(&self.app),
             self.event_sink.clone(),
             self.clipboard.clone(),
             self.queue.clone(),
@@ -134,22 +143,22 @@ impl Pending {
     }
 }
 
-fn rebuild_structure(
-    structure: &Structure,
+fn rebuild_structure<A>(
+    structure: &Structure<A>,
     theme: ThemeIndex,
     old_rows: &[RowInfo],
-    states: SharedStates,
+    app: Rc<A>,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
     queue: EventQueue,
-) -> Result<Rebuilt, ViewError> {
+) -> Result<Rebuilt<A>, ViewError> {
     let component = Rc::clone(&structure.component);
     let previous = *component.borrow().scope();
     component.borrow_mut().set_scope(structure.scope);
     let mut build = Build::with_slots_and_queue(
         structure.slots.clone(),
         Services {
-            states,
+            app,
             event_sink,
             clipboard,
         },

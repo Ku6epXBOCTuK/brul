@@ -4,4 +4,4 @@ mod view;
 
 pub use decoder::{DecodeError, Decoder, Frame, FrameData, Frames, Gif};
 pub use player::Player;
-pub use view::view;
+pub use view::{VideoStates, view};

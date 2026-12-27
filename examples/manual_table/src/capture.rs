@@ -7,7 +7,9 @@ use crate::view;
 pub struct Scene;
 
 impl DisplayCase for Scene {
-    fn window() -> brul::WindowDef {
+    type App = crate::app::TableAppState;
+
+    fn window() -> brul::WindowDef<Self::App> {
         view::window()
     }
 

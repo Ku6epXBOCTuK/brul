@@ -179,7 +179,7 @@ impl Scenario {
 }
 
 struct Probe {
-    runtime: Runtime,
+    runtime: Runtime<manual_table::app::TableAppState>,
     tree: Rc<RefCell<WidgetTree>>,
     headless: Headless,
 }

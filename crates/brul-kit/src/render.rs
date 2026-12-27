@@ -192,7 +192,10 @@ pub struct CanvasEditor {
     update = canvas_editor_update,
     raw_event = canvas_editor_raw
 )]
-pub fn canvas_editor(build: &CapabilityContext, value: String) -> Result<CanvasEditor, ViewError> {
+pub fn canvas_editor<A>(
+    build: &CapabilityContext<A>,
+    value: String,
+) -> Result<CanvasEditor, ViewError> {
     let mut state = InputState::default().with_scale(build.scale());
     state.set_value(&value);
     let element = build.element();
@@ -209,9 +212,9 @@ pub fn canvas_editor(build: &CapabilityContext, value: String) -> Result<CanvasE
     })
 }
 
-fn canvas_editor_update(
+fn canvas_editor_update<A>(
     editor: &mut CanvasEditor,
-    build: &CapabilityContext,
+    build: &CapabilityContext<A>,
     value: String,
 ) -> Result<(), ViewError> {
     editor.state.set_value(&value);
@@ -219,7 +222,7 @@ fn canvas_editor_update(
     Ok(())
 }
 
-fn repaint(editor: &mut CanvasEditor, build: &CapabilityContext) {
+fn repaint<A>(editor: &mut CanvasEditor, build: &CapabilityContext<A>) {
     let focused = build.focused() == Some(build.element().id());
     editor.snapshot = InputSnapshot::new(&mut editor.state, focused);
     editor.guard = build
@@ -231,9 +234,9 @@ fn repaint(editor: &mut CanvasEditor, build: &CapabilityContext) {
     build.element().invalidate();
 }
 
-fn canvas_editor_raw(
+fn canvas_editor_raw<A>(
     editor: &mut CanvasEditor,
-    build: &CapabilityContext,
+    build: &CapabilityContext<A>,
     event: &RawUiEvent,
 ) -> HookResult {
     if build.handled() || build.focused() != Some(build.element().id()) {
@@ -302,7 +305,7 @@ fn canvas_editor_raw(
     }
 }
 
-fn emit_component_key(build: &CapabilityContext, _key: &KeyPress, _modifiers: KeyModifiers) {
+fn emit_component_key<A>(build: &CapabilityContext<A>, _key: &KeyPress, _modifiers: KeyModifiers) {
     build.emit("key");
 }
 

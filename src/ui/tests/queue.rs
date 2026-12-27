@@ -33,7 +33,7 @@ fn ui_with_click_handler(state: &'static str) -> (Ui, ComponentHandle) {
             structures: Vec::new(),
             capabilities: vec![hooks],
             nested: Vec::new(),
-            states: Rc::new(RefCell::new(crate::States::default())),
+            app: Rc::new(()),
             event_sink: None,
             clipboard: None,
         },

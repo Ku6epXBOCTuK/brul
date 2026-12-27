@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -5,66 +6,82 @@ use super::ComponentHandle;
 use super::event::EventQueue;
 use super::hooks::Hooks;
 use super::slot::Slots;
-use super::state::{SharedStates, StateId};
+use super::state::{AttachState, StateId};
 use super::structure::Structure;
 use super::{Built, Capability, Clipboard, EventSink, ViewError};
 
-#[derive(Clone, Default)]
-pub struct Services {
-    pub states: SharedStates,
+#[derive(Clone)]
+pub struct Services<A = ()> {
+    pub app: Rc<A>,
     pub event_sink: Option<Arc<dyn EventSink>>,
     pub clipboard: Option<Rc<dyn Clipboard>>,
 }
 
-pub struct BuildParts {
-    pub queue: EventQueue,
-    pub structures: Vec<Structure>,
-    pub components: Vec<ComponentHandle>,
-    pub capabilities: Vec<Hooks>,
+impl Default for Services<()> {
+    fn default() -> Self {
+        Self {
+            app: Rc::new(()),
+            event_sink: None,
+            clipboard: None,
+        }
+    }
 }
 
-pub struct Build {
-    slots: Option<Rc<Slots>>,
+pub struct BuildParts<A = ()> {
+    pub queue: EventQueue,
+    pub structures: Vec<Structure<A>>,
+    pub components: Vec<ComponentHandle>,
+    pub capabilities: Vec<Hooks<A>>,
+}
+
+pub struct Build<A = ()> {
+    slots: Option<Rc<Slots<A>>>,
     queue: EventQueue,
-    states: SharedStates,
+    app: Rc<A>,
     event_sink: Option<Arc<dyn EventSink>>,
-    structures: Vec<Structure>,
+    structures: Vec<Structure<A>>,
     components: Vec<ComponentHandle>,
-    capabilities: Vec<Hooks>,
+    capabilities: Vec<Hooks<A>>,
     state: Option<StateId>,
 }
 
-impl Build {
-    pub fn new(services: Services) -> Self {
+impl<A> Build<A> {
+    pub fn new(services: Services<A>) -> Self {
         Self::with_slots(None, services)
     }
 
-    pub fn with_queue(services: Services, queue: EventQueue) -> Self {
+    pub fn with_queue(services: Services<A>, queue: EventQueue) -> Self {
         Self::with_slots_and_queue(None, services, queue)
     }
 
-    pub fn with_slots(slots: Option<Rc<Slots>>, services: Services) -> Self {
+    pub fn with_slots(slots: Option<Rc<Slots<A>>>, services: Services<A>) -> Self {
         Self::with_slots_and_queue(slots, services, EventQueue::default())
     }
 
     pub fn with_slots_and_queue(
-        slots: Option<Rc<Slots>>,
-        services: Services,
+        slots: Option<Rc<Slots<A>>>,
+        services: Services<A>,
         queue: EventQueue,
     ) -> Self {
         let Services {
-            states, event_sink, ..
+            app,
+            event_sink,
+            clipboard: _,
         } = services;
         Self {
             slots,
             queue,
-            states,
+            app,
             event_sink,
             structures: Vec::new(),
             components: Vec::new(),
             capabilities: Vec::new(),
             state: None,
         }
+    }
+
+    pub fn app(&self) -> &A {
+        &self.app
     }
 
     pub fn event_sink(&self) -> Option<Arc<dyn EventSink>> {
@@ -75,7 +92,10 @@ impl Build {
         self.state.expect("view capability state")
     }
 
-    pub fn capability(&mut self, capability: Capability<'_>) -> Result<Option<Built>, ViewError> {
+    pub fn capability(
+        &mut self,
+        capability: Capability<'_, A>,
+    ) -> Result<Option<Built>, ViewError> {
         match capability {
             Capability::View {
                 state,
@@ -94,24 +114,22 @@ impl Build {
         }
     }
 
-    pub fn state<T: 'static>(
-        &self,
-        id: StateId,
-        owner: &ComponentHandle,
-        make: impl FnOnce() -> T,
-    ) -> Rc<T> {
-        self.states.borrow_mut().get(id, owner, make)
+    pub fn attach_cell<T: 'static>(&self) -> &RefCell<Option<T>>
+    where
+        A: AttachState<T>,
+    {
+        self.app.attach_cell()
     }
 
-    pub fn slots(&self) -> Option<Rc<Slots>> {
+    pub fn slots(&self) -> Option<Rc<Slots<A>>> {
         self.slots.clone()
     }
 
-    pub(crate) fn replace_slots(&mut self, slots: Option<Rc<Slots>>) -> Option<Rc<Slots>> {
+    pub(crate) fn replace_slots(&mut self, slots: Option<Rc<Slots<A>>>) -> Option<Rc<Slots<A>>> {
         std::mem::replace(&mut self.slots, slots)
     }
 
-    pub fn register(&mut self, structure: Structure) {
+    pub fn register(&mut self, structure: Structure<A>) {
         self.structures.push(structure);
     }
 
@@ -123,7 +141,7 @@ impl Build {
         self.components.last()
     }
 
-    pub fn finish(self) -> BuildParts {
+    pub fn finish(self) -> BuildParts<A> {
         BuildParts {
             queue: self.queue,
             structures: self.structures,
