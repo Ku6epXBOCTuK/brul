@@ -246,7 +246,9 @@ fn a_handler_failure_is_reported_with_the_app_error_type() {
     );
 
     let events = vec![DispatchEvent::from(RawUiEvent::window(RawEvent::drag(
-        0, 0,
+        0,
+        0,
+        KeyModifiers::default(),
     )))];
     assert_eq!(app.dispatch(&surface, Ok(events)), Step::Exit);
     assert!(matches!(error.take(), Some(AppError("handler"))));
@@ -369,7 +371,7 @@ fn a_drag_is_recorded_before_the_frame_that_waits_for_input() {
     let widget = Widget::text("x").id();
     app.dispatch_events(
         &surface,
-        vec![RawUiEvent::widget(widget, RawEvent::drag(1, 1)).into()],
+        vec![RawUiEvent::widget(widget, RawEvent::drag(1, 1, KeyModifiers::default())).into()],
     );
     app.redraw_pending = true;
 
@@ -459,7 +461,7 @@ fn a_drag_event_captures_the_pointer() {
 
     let step = app.dispatch_events(
         &surface,
-        vec![RawUiEvent::widget(widget, RawEvent::drag(0, 0)).into()],
+        vec![RawUiEvent::widget(widget, RawEvent::drag(0, 0, KeyModifiers::default())).into()],
     );
     assert_eq!(step, Step::Continue);
     assert_eq!(surface.captures.get(), 1);
@@ -473,7 +475,7 @@ fn pointer_moves_drag_the_window_and_release_ends_the_drag() {
     assert_eq!(app.handle(&surface, Input::Moved(2.0, 2.0)), Step::Continue);
     app.dispatch_events(
         &surface,
-        vec![RawUiEvent::widget(widget, RawEvent::drag(2, 2)).into()],
+        vec![RawUiEvent::widget(widget, RawEvent::drag(2, 2, KeyModifiers::default())).into()],
     );
     assert_eq!(app.handle(&surface, Input::Moved(5.0, 6.0)), Step::Continue);
     assert_eq!(*surface.position.borrow(), (13, 24));

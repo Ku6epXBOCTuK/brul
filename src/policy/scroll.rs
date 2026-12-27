@@ -18,7 +18,7 @@ fn scroll_raw<A>(
     if build.handled() {
         return Ok(Dispatch::CONTINUE);
     }
-    let RawEvent::Wheel { delta } = event.event else {
+    let RawEvent::Wheel { delta, .. } = event.event else {
         return Ok(Dispatch::CONTINUE);
     };
     if delta == 0 {

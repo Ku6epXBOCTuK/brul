@@ -235,7 +235,14 @@ event_family! {
         (x: i32, y: i32, modifiers: KeyModifiers),
         0
     ),
-    (Drag, "drag", "Drag", drag, (x: i32, y: i32), 0),
+    (
+        Drag,
+        "drag",
+        "Drag",
+        drag,
+        (x: i32, y: i32, modifiers: KeyModifiers),
+        0
+    ),
     (Key, "key", "Key", key, (key: KeyPress, modifiers: KeyModifiers), 0),
     (
         KeyNoop,
@@ -247,7 +254,14 @@ event_family! {
     ),
     (Ime, "ime", "Ime", ime, (kind: ImeKind), 0),
     (Paste, "paste", "Paste", paste, (text: String), 0),
-    (Wheel, "wheel", "Wheel", wheel, (delta: i32), 0),
+    (
+        Wheel,
+        "wheel",
+        "Wheel",
+        wheel,
+        (x: i32, y: i32, delta: i32, modifiers: KeyModifiers),
+        0
+    ),
 }
 
 event_family! {

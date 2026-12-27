@@ -199,7 +199,11 @@ pub(super) fn dispatch_ignores_events_without_a_handler() {
     let other = Widget::text("other").id();
     assert!(
         ui.dispatch(&[
-            RawUiEvent::widget(id, brul_gui::RawEvent::drag(0, 0)).into(),
+            RawUiEvent::widget(
+                id,
+                brul_gui::RawEvent::drag(0, 0, brul_gui::KeyModifiers::default())
+            )
+            .into(),
             DispatchEvent::semantic(other, Event::click()),
         ])
         .expect("dispatch")

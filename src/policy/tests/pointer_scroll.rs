@@ -205,8 +205,11 @@ pub(super) fn wheel_scrolls_the_nearest_scrollable_ancestor() {
         },
     );
 
-    ui.dispatch_raw(&[raw(first_id, RawEvent::wheel(40))])
-        .expect("dispatch");
+    ui.dispatch_raw(&[raw(
+        first_id,
+        RawEvent::wheel(0, 0, 40, KeyModifiers::default()),
+    )])
+    .expect("dispatch");
 
     {
         let mut tree = ui.tree.borrow_mut();
@@ -246,8 +249,11 @@ pub(super) fn wheel_inside_a_modal_does_not_scroll_the_content_below() {
         },
     );
 
-    ui.dispatch_raw(&[raw(card_id, RawEvent::wheel(40))])
-        .expect("dispatch");
+    ui.dispatch_raw(&[raw(
+        card_id,
+        RawEvent::wheel(0, 0, 40, KeyModifiers::default()),
+    )])
+    .expect("dispatch");
 
     let mut tree = ui.tree.borrow_mut();
     let snapshot = tree.snapshot().expect("snapshot");
@@ -272,8 +278,11 @@ pub(super) fn wheel_scrolls_the_root_when_root_scrolling_is_enabled() {
     );
     ui.tree.borrow_mut().set_root_scroll(true);
 
-    ui.dispatch_raw(&[raw(child_id, RawEvent::wheel(30))])
-        .expect("dispatch");
+    ui.dispatch_raw(&[raw(
+        child_id,
+        RawEvent::wheel(0, 0, 30, KeyModifiers::default()),
+    )])
+    .expect("dispatch");
 
     {
         let mut tree = ui.tree.borrow_mut();
@@ -375,8 +384,11 @@ pub(super) fn an_inner_scroll_container_wins_over_the_root() {
     );
     ui.tree.borrow_mut().set_root_scroll(true);
 
-    ui.dispatch_raw(&[raw(first_id, RawEvent::wheel(40))])
-        .expect("dispatch");
+    ui.dispatch_raw(&[raw(
+        first_id,
+        RawEvent::wheel(0, 0, 40, KeyModifiers::default()),
+    )])
+    .expect("dispatch");
 
     ui.tree
         .borrow_mut()
@@ -413,8 +425,11 @@ pub(super) fn a_list_inside_a_modal_layer_still_scrolls() {
         },
     );
 
-    ui.dispatch_raw(&[raw(first_id, RawEvent::wheel(40))])
-        .expect("dispatch");
+    ui.dispatch_raw(&[raw(
+        first_id,
+        RawEvent::wheel(0, 0, 40, KeyModifiers::default()),
+    )])
+    .expect("dispatch");
 
     ui.tree
         .borrow_mut()
@@ -456,8 +471,11 @@ pub(super) fn wheel_reaches_content_through_a_plain_layer() {
         .hit(60, 60)
         .expect("hit")
         .map_or(EventTarget::Window, EventTarget::Widget);
-    ui.dispatch_raw(&[RawUiEvent::at(target, RawEvent::wheel(40))])
-        .expect("dispatch");
+    ui.dispatch_raw(&[RawUiEvent::at(
+        target,
+        RawEvent::wheel(0, 0, 40, KeyModifiers::default()),
+    )])
+    .expect("dispatch");
 
     ui.tree
         .borrow_mut()

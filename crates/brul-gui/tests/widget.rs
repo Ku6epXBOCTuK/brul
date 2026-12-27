@@ -149,7 +149,10 @@ fn draggable_widget_reports_a_drag_on_press() {
     .expect("layout");
 
     let events = tree.pointer_raw_down(5, 5).expect("down");
-    assert!(events.contains(&DispatchEvent::raw(text_id, RawEvent::drag(5, 5))));
+    assert!(events.contains(&DispatchEvent::raw(
+        text_id,
+        RawEvent::drag(5, 5, KeyModifiers::default())
+    )));
 }
 
 #[test]
@@ -187,7 +190,48 @@ fn a_no_drag_child_blocks_the_drag_region() {
         .any(|event| matches!(event, DispatchEvent::Raw(raw) if matches!(raw.event, RawEvent::Drag { .. }))));
 
     let events = tree.pointer_raw_down(5, 5).expect("down on place");
-    assert!(events.contains(&DispatchEvent::raw(header_id, RawEvent::drag(5, 5))));
+    assert!(events.contains(&DispatchEvent::raw(
+        header_id,
+        RawEvent::drag(5, 5, KeyModifiers::default())
+    )));
+}
+
+#[test]
+fn drag_and_wheel_keep_the_active_modifiers() {
+    let header = Widget::column(vec![Widget::text("place").with_layout(fixed(40, 10))])
+        .with_layout(fixed(100, 30))
+        .drag_region(DragRegion::Drag);
+    let header_id = header.id();
+    let mut tree = WidgetTree::new(Widget::column(vec![header]).with_layout(fixed(100, 100)));
+    tree.layout(
+        &mut TextEngine::new(),
+        Size {
+            width: 100,
+            height: 100,
+        },
+        1.0,
+    )
+    .expect("layout");
+
+    let modifiers = KeyModifiers {
+        control: true,
+        ..KeyModifiers::default()
+    };
+    tree.set_modifiers(modifiers);
+
+    let down = tree.pointer_raw_down(5, 7).expect("down");
+    assert!(down.contains(&DispatchEvent::raw(
+        header_id,
+        RawEvent::drag(5, 7, modifiers)
+    )));
+
+    let wheel = tree.raw_wheel(150, 160, -3);
+    assert_eq!(
+        wheel,
+        vec![DispatchEvent::Raw(brul_gui::RawUiEvent::window(
+            RawEvent::wheel(150, 160, -3, modifiers)
+        ))]
+    );
 }
 
 #[test]

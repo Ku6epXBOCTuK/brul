@@ -16,7 +16,7 @@ impl WidgetTree {
             .map_or(EventTarget::Window, EventTarget::Widget);
         vec![DispatchEvent::Raw(RawUiEvent::at(
             target,
-            RawEvent::wheel(dy),
+            RawEvent::wheel(x, y, dy, self.modifiers),
         ))]
     }
 
@@ -130,7 +130,7 @@ impl WidgetTree {
             }
             match region {
                 DragRegion::Drag => {
-                    events.push(DispatchEvent::raw(id, RawEvent::drag(x, y)));
+                    events.push(DispatchEvent::raw(id, RawEvent::drag(x, y, modifiers)));
                     dragging = true;
                 }
                 DragRegion::NoDrag => blocked = true,
