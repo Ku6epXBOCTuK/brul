@@ -259,6 +259,24 @@ impl WidgetTree {
         self.apply_class_inner(id, class.cloned())
     }
 
+    pub fn set_layout(&mut self, id: WidgetId, patch: LayoutPatch) -> bool {
+        let Some(slot) = self.arena.slot(id) else {
+            return false;
+        };
+        let previous = self.arena.layout_style(slot).clone();
+        self.arena.update(slot, |_, cold| {
+            cold.layout.apply(&patch);
+            cold.resolved_layout = Arena::resolve_layout(&cold.layout, cold.class.as_ref());
+        });
+        if self.arena.layout_style(slot) == &previous {
+            return false;
+        }
+        self.stale.insert(slot);
+        self.texts.remove(&id);
+        self.invalidate_layout();
+        true
+    }
+
     fn apply_class_inner(&mut self, id: WidgetId, dynamic: Option<Class>) -> bool {
         let Some(slot) = self.arena.slot(id) else {
             return false;

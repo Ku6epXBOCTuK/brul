@@ -2276,6 +2276,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "manual_video"
+version = "0.1.0"
+dependencies = [
+ "brul",
+ "brul-app-test",
+ "brul-display-test",
+ "brul-window",
+ "criterion",
+ "image",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

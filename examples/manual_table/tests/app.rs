@@ -171,7 +171,7 @@ fn setup() -> (Runtime<TableAppState>, Rc<RefCell<WidgetTree>>, Headless) {
     .expect("headless");
     let mut runtime = Runtime::from_defs(
         vec![Scene::window()],
-        Scene::seeds,
+        |component| Scene::seeds(component, &()),
         ThemeChannel::new(ThemeIndex::new(0)),
         Arc::new(NoopPlatformBackendFactory),
         Some(headless.gpu().clone()),

@@ -33,6 +33,7 @@ pub enum Action {
     Wheel(i32, i32, i32),
     Checked(WidgetId, bool),
     Advance(u64),
+    Tick,
     Shot(String),
 }
 
@@ -67,6 +68,7 @@ pub fn apply_action(
             tree.advance(Duration::from_millis(*milliseconds));
             Ok(Vec::new())
         }
+        Action::Tick => Ok(Vec::new()),
         Action::Shot(_) => Ok(Vec::new()),
     }
 }
@@ -169,6 +171,7 @@ impl Meta {
                         .parse()
                         .map_err(|_| number(index, "milliseconds"))?,
                 ),
+                "tick" => Action::Tick,
                 "shot" => {
                     Action::Shot(parts.next().ok_or_else(|| missing(index, verb))?.to_owned())
                 }
@@ -405,6 +408,24 @@ pub fn compare_rgba(
     actual: &[u8],
     expected_png: &[u8],
 ) -> Result<(), String> {
+    compare_rgba_with(
+        name,
+        actual_size,
+        actual,
+        expected_png,
+        CHANNEL_TOLERANCE,
+        BLOCKS_PER_ALLOWED,
+    )
+}
+
+pub fn compare_rgba_with(
+    name: &str,
+    actual_size: Size,
+    actual: &[u8],
+    expected_png: &[u8],
+    tolerance: u8,
+    blocks_per_allowed: usize,
+) -> Result<(), String> {
     let actual = RgbaImage::from_raw(actual_size.width, actual_size.height, actual.to_vec())
         .ok_or_else(|| format!("{name}: invalid actual frame size"))?;
     let expected = image::load_from_memory_with_format(expected_png, ImageFormat::Png)
@@ -439,7 +460,7 @@ pub fn compare_rgba(
                 .fold(0u8, |max, (a, b)| max.max(a.abs_diff(*b)));
             total += 1;
             max_channel = max_channel.max(distance);
-            if distance > CHANNEL_TOLERANCE {
+            if distance > tolerance {
                 differing += 1;
                 first_difference.get_or_insert((left, top, distance));
             }
@@ -447,7 +468,7 @@ pub fn compare_rgba(
         }
         top += BLOCK_SIZE;
     }
-    let allowed = (total / BLOCKS_PER_ALLOWED).max(1);
+    let allowed = (total / blocks_per_allowed.max(1)).max(1);
     if differing <= allowed {
         return Ok(());
     }
@@ -504,6 +525,14 @@ mod tests {
     fn meta_keeps_the_theme() {
         let meta = Meta::parse("theme light\nshot base\n").expect("meta");
         assert_eq!(meta.theme.as_deref(), Some("light"));
+    }
+
+    #[test]
+    fn meta_parses_tick_as_a_distinct_frame_clock_action() {
+        use super::Action;
+
+        let meta = Meta::parse("tick\nadvance 16\n").expect("meta");
+        assert_eq!(meta.actions, [Action::Tick, Action::Advance(16)]);
     }
 
     #[test]

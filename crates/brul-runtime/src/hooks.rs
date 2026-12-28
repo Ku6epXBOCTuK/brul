@@ -225,6 +225,10 @@ impl Element<'_> {
         self.tree.borrow_mut().set_offset(self.id, x, y)
     }
 
+    pub fn set_layout(&self, patch: brul_gui::LayoutPatch) -> bool {
+        self.tree.borrow_mut().set_layout(self.id, patch)
+    }
+
     pub fn invalidate(&self) -> bool {
         if !self.alive() {
             return false;

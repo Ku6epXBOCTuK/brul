@@ -7,6 +7,9 @@ pub struct Scene;
 
 impl DisplayCase for Scene {
     type App = view::EmptyApp;
+    type Scene = ();
+
+    fn scene(_: &'static str) {}
 
     fn window() -> brul::WindowDef<Self::App> {
         view::window()

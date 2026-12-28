@@ -662,3 +662,44 @@ fn a_theme_switch_restyles_without_replacing_widget_ids() {
     );
     assert_eq!(node.id, id);
 }
+
+#[test]
+fn set_layout_changes_the_painted_width_of_an_existing_widget() {
+    let bar = Widget::column(Vec::new()).with_layout(fixed(10, 10));
+    let id = bar.id();
+    let mut tree = WidgetTree::new(bar);
+    let mut engine = TextEngine::new();
+    let size = Size {
+        width: 100,
+        height: 100,
+    };
+    tree.layout(&mut engine, size, 1.0).expect("layout");
+    assert_eq!(
+        tree.snapshot()
+            .expect("snapshot")
+            .item(id)
+            .expect("bar")
+            .width,
+        10
+    );
+
+    assert!(tree.set_layout(
+        id,
+        LayoutPatch {
+            width: Some(Dimension::Px(40)),
+            ..LayoutPatch::DEFAULT
+        }
+    ));
+
+    assert!(tree.layout_dirty());
+    tree.relayout(&mut engine).expect("relayout");
+    let snapshot = tree.snapshot().expect("snapshot");
+    assert_eq!(snapshot.item(id).expect("bar").width, 40);
+    assert!(!tree.set_layout(
+        id,
+        LayoutPatch {
+            width: Some(Dimension::Px(40)),
+            ..LayoutPatch::DEFAULT
+        }
+    ));
+}

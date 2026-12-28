@@ -7,12 +7,15 @@ pub struct Scene;
 
 impl DisplayCase for Scene {
     type App = brul::policy::PolicyStates;
+    type Scene = ();
+
+    fn scene(_: &'static str) {}
 
     fn window() -> brul::WindowDef<Self::App> {
         view::window()
     }
 
-    fn seeds(component: &mut brul::Component) -> Result<(), brul::CoreError> {
+    fn seeds(component: &mut brul::Component, _: &()) -> Result<(), brul::CoreError> {
         view::seeds(component)
     }
 

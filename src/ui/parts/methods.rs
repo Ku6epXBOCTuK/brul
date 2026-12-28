@@ -67,6 +67,7 @@ impl<A: 'static> Ui<A> {
                                 handler_call.call(&mut component.borrow_mut())?;
                             }
                         }
+                        self.dispatch_event(semantic)?;
                     }
                     Event::Close { .. } => self.close()?,
                     _ => self.dispatch_event(semantic)?,

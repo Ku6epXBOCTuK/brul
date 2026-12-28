@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use brul::headless::{Headless, RawHeadless};
 use brul::{
-    Backend, Component, CoreError, RawDraw, RawRuntime, RawWindowDef, Runtime, ThemeChannel,
-    ThemeIndex, WindowDef, WindowKey,
+    Backend, Component, CoreError, DispatchEvent, Event, FunctionName, RawDraw, RawRuntime,
+    RawWindowDef, Runtime, ThemeChannel, ThemeIndex, TimerOwner, UiEvent, WindowDef, WindowKey,
 };
 use brul_display_test::{Action, Meta, apply_action, bless_enabled, compare_rgba, png_bytes};
 use brul_gui::{Size, WidgetTree};
@@ -41,17 +41,24 @@ pub enum DisplayError {
 
 pub trait DisplayCase {
     type App: Default + 'static;
+    type Scene: 'static;
+
+    fn scene(name: &'static str) -> Self::Scene;
 
     fn window() -> WindowDef<Self::App>;
 
-    fn seeds(component: &mut Component) -> Result<(), CoreError> {
-        let _ = component;
+    fn seeds(component: &mut Component, scene: &Self::Scene) -> Result<(), CoreError> {
+        let _ = (component, scene);
         Ok(())
     }
 
     fn scenarios() -> Vec<(&'static str, &'static str)>;
 
     fn expected(name: &str) -> &'static [u8];
+
+    fn compare(name: &str, size: Size, actual: &[u8], expected: &[u8]) -> Result<(), String> {
+        compare_rgba(name, size, actual, expected)
+    }
 
     fn theme() -> ThemeChannel {
         ThemeChannel::new(ThemeIndex::new(0))
@@ -102,6 +109,7 @@ impl<A: Default + 'static> Content<A> {
         size: Size,
     ) -> Result<(Meta, Self), DisplayError> {
         let key = WindowKey(0);
+        let scene = S::scene(scenario);
         match window.content {
             brul::WindowContent::Tree { .. } => {
                 let meta = Meta::parse(source)
@@ -110,7 +118,7 @@ impl<A: Default + 'static> Content<A> {
                 let mut headless = Box::new(Headless::new(config, size)?);
                 let mut runtime = Runtime::<A>::from_defs(
                     vec![window],
-                    S::seeds,
+                    move |component| S::seeds(component, &scene),
                     S::theme(),
                     Arc::new(NoopPlatformBackendFactory),
                     Some(headless.gpu().clone()),
@@ -211,7 +219,7 @@ pub fn run<S: DisplayCase>(output: Option<&Path>) -> Result<Vec<Capture>, Displa
                     std::fs::create_dir_all(&dir)?;
                     std::fs::write(dir.join(format!("{scenario}.png")), &png)?;
                 } else {
-                    compare_rgba(scenario, frame_size, &frame, S::expected(scenario))
+                    S::compare(scenario, frame_size, &frame, S::expected(scenario))
                         .map_err(DisplayError::Fixture)?;
                 }
             }
@@ -239,6 +247,16 @@ fn step_tree<A: 'static>(
         runtime.flush()?;
         headless.render(&mut tree.borrow_mut(), Duration::from_millis(16))?;
         frame.extend_from_slice(&headless.pixels().ok_or(DisplayError::Readback)?);
+        return Ok(());
+    }
+    if let Action::Tick = action {
+        let event = DispatchEvent::Semantic(UiEvent::window(Event::timer(
+            TimerOwner::new(0),
+            FunctionName::from("tick"),
+        )));
+        runtime.dispatch(key, &[event])?;
+        runtime.flush()?;
+        headless.sync(&mut tree.borrow_mut(), Duration::ZERO)?;
         return Ok(());
     }
     let events = apply_action(&mut tree.borrow_mut(), action)?;
