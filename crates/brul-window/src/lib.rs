@@ -56,7 +56,7 @@ pub use platform::{
     StatefulPlatformBackend,
 };
 pub use window::{
-    ColorScheme, GpuFrame, RawDraw, ScopedCommand, TimerCommand, Waker, WindowCommand,
-    WindowConfig, WindowContent, WindowError, WindowKey, WindowSpec, run, run_tree,
-    run_tree_themed, run_windows,
+    ColorScheme, GpuFrame, RawDraw, ScopedCommand, TimerCommand, Waker, WindowBody, WindowCommand,
+    WindowConfig, WindowContent, WindowError, WindowKey, run, run_tree, run_tree_themed,
+    run_windows,
 };

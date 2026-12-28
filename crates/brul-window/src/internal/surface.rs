@@ -5,6 +5,7 @@ use std::sync::Arc;
 #[cfg(windows)]
 use std::ffi::c_void;
 
+use brul_frame::GpuContext;
 use brul_gpu::effect::{EffectClock, Effects};
 use brul_gui::{Color, Cursor, Dirty, Scene, TextEngine};
 #[cfg(windows)]
@@ -185,6 +186,16 @@ pub(crate) trait TestRenderer {
 }
 
 impl Renderer {
+    pub(crate) fn gpu(&self) -> Option<&GpuContext> {
+        match self {
+            Self::Gpu(gpu) => Some(gpu.target.context()),
+            Self::RawGpu(target) => Some(target.context()),
+            Self::Software(_) => None,
+            #[cfg(test)]
+            Self::Test(_) => None,
+        }
+    }
+
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
         match self {
             Self::Gpu(gpu) => gpu.resize(width, height),
@@ -281,17 +292,44 @@ impl Renderer {
 #[derive(Clone, Default)]
 pub(crate) struct RendererContext(Rc<RefCell<Option<Rc<GpuDevice>>>>);
 
+pub(crate) struct PreparedGpu {
+    shared: Rc<GpuDevice>,
+    surface: wgpu::Surface<'static>,
+}
+
+impl PreparedGpu {
+    pub(crate) fn context(&self) -> &GpuContext {
+        &self.shared.context
+    }
+}
+
 impl RendererContext {
+    pub(crate) fn prepare(
+        &self,
+        backend: Backend,
+        window: &Arc<dyn Window>,
+    ) -> Result<Option<PreparedGpu>, WindowError> {
+        if backend == Backend::Software {
+            return Ok(None);
+        }
+        let (shared, surface) = self.gpu_surface(window)?;
+        Ok(Some(PreparedGpu { shared, surface }))
+    }
+
     pub(crate) fn create(
         &self,
         backend: Backend,
         window: &Arc<dyn Window>,
         background: Color,
+        prepared: Option<PreparedGpu>,
     ) -> Result<Renderer, WindowError> {
         match backend {
             Backend::Software => SoftwareRenderer::new(window, background).map(Renderer::Software),
             Backend::Gpu => {
-                let (shared, surface) = self.gpu_surface(window)?;
+                let (shared, surface) = match prepared {
+                    Some(prepared) => (prepared.shared, prepared.surface),
+                    None => self.gpu_surface(window)?,
+                };
                 Gpu::surface(&shared, surface, surface_size(window), background)
                     .map(|gpu| Renderer::Gpu(Box::new(gpu)))
             }
@@ -303,11 +341,15 @@ impl RendererContext {
         backend: Backend,
         window: &Arc<dyn Window>,
         background: Color,
+        prepared: Option<PreparedGpu>,
     ) -> Result<Renderer, WindowError> {
         if backend != Backend::Gpu {
             return Err(WindowError::RawBackend);
         }
-        let (shared, surface) = self.gpu_surface(window)?;
+        let (shared, surface) = match prepared {
+            Some(prepared) => (prepared.shared, prepared.surface),
+            None => self.gpu_surface(window)?,
+        };
         GpuTarget::surface(&shared, surface, surface_size(window), background).map(Renderer::RawGpu)
     }
 
@@ -316,23 +358,22 @@ impl RendererContext {
         window: &Arc<dyn Window>,
     ) -> Result<(Rc<GpuDevice>, wgpu::Surface<'static>), WindowError> {
         let current = self.0.borrow().clone();
-        let shared = match current {
-            Some(shared) => shared,
+        match current {
+            Some(shared) => {
+                let surface = shared.instance.create_surface(Arc::clone(window))?;
+                if !shared.adapter.is_surface_supported(&surface) {
+                    return Err(WindowError::GpuAdapterMismatch);
+                }
+                Ok((shared, surface))
+            }
             None => {
                 let instance = GpuDevice::instance();
                 let surface = instance.create_surface(Arc::clone(window))?;
                 let shared = Rc::new(GpuDevice::new(instance, Some(&surface))?);
                 *self.0.borrow_mut() = Some(Rc::clone(&shared));
-                return Ok((shared, surface));
+                Ok((shared, surface))
             }
-        };
-        let surface = shared.instance.create_surface(Arc::clone(window))?;
-        if !shared.adapter.is_surface_supported(&surface) {
-            let replacement = Rc::new(GpuDevice::new(shared.instance.clone(), Some(&surface))?);
-            *self.0.borrow_mut() = Some(Rc::clone(&replacement));
-            return Ok((replacement, surface));
         }
-        Ok((shared, surface))
     }
 }
 

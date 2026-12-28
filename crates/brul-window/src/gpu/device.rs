@@ -4,6 +4,7 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 
+use brul_frame::GpuContext;
 use brul_gpu::effect::{EFFECT_FRAME_SIZE, EFFECT_INSTANCE_SIZE};
 use brul_gui::Color;
 
@@ -103,8 +104,7 @@ impl GpuDevice {
         crate::perf::gpu_device(adapter_ms, started.elapsed().as_secs_f64() * 1000.0);
         Ok(Self {
             adapter,
-            device,
-            queue,
+            context: GpuContext::new(device, queue),
             instance,
         })
     }
@@ -131,7 +131,7 @@ impl Gpu {
 
     fn ui(target: GpuTarget) -> Result<Self, WindowError> {
         let effects_enabled = target.effects_enabled;
-        let device = &target.device;
+        let device = target.device();
         let config = &target.config;
 
         let nearest_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -593,7 +593,7 @@ impl Gpu {
         let width = self.target.config.width;
         let height = self.target.config.height;
         let targets = effects::targets(
-            &self.target.device,
+            self.target.device(),
             width,
             height,
             self.target.config.format,

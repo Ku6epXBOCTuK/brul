@@ -198,12 +198,13 @@ resizable. Every presented frame fills the surface with the configured
 background. Header drag works on any window. System close closes the window.
 
 winit is hidden in `brul-window`. The rest of the code sees `WindowConfig`,
-`WindowKey`, `WindowSpec`, and `WindowError`.
+`WindowKey`, `WindowBody`, `GpuContext`, and `WindowError`.
 
 One `EventLoop` holds several windows. `run_windows` takes a start key, a window
-content factory, and an event handler by key. Each window has its own surface,
-renderer, text engine, timers, and cursor. The loop, the wgpu device, and the
-system theme stay shared.
+config factory, a content factory with `Option<&GpuContext>`, and an event
+handler by key. The window and its renderer are created before the content
+factory runs. Each window has its own surface, renderer, text engine, timers,
+and cursor. The loop, the wgpu device, and the system theme stay shared.
 
 `Open(key)` and `Close` commands from the handler create and close windows.
 Closing the last window ends the loop. `run_tree` and `run_tree_themed` are

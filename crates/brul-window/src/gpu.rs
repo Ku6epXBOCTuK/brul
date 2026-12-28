@@ -7,6 +7,7 @@ mod textures;
 
 use std::collections::HashMap;
 
+use brul_frame::GpuContext;
 use brul_gpu::video::VideoPipelineKind;
 
 use crate::gpu_frame::FrameCache;
@@ -17,8 +18,7 @@ use textures::Textures;
 
 pub(crate) struct GpuDevice {
     pub(crate) adapter: wgpu::Adapter,
-    pub(crate) device: wgpu::Device,
-    pub(crate) queue: wgpu::Queue,
+    pub(crate) context: GpuContext,
     pub(crate) instance: wgpu::Instance,
 }
 

@@ -4,12 +4,13 @@ use std::process::{ExitCode, Termination};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use brul_frame::GpuContext;
 use brul_gui::{DispatchEvent, PlatformViewId, WidgetTree};
 use brul_reactive::{Reactive, ReactiveHandle};
 use brul_window::{
     Backend, GpuFrame, NoopPlatformBackendFactory, PlatformBackendFactory, PlatformMessageHandler,
-    PlatformSpec, RawDraw, ScopedCommand, Waker, WindowCommand,
-    WindowContent as NativeWindowContent, WindowError, WindowKey, WindowSpec, run_windows,
+    PlatformSpec, RawDraw, ScopedCommand, Waker, WindowBody, WindowCommand,
+    WindowContent as NativeWindowContent, WindowError, WindowKey, run_windows,
 };
 
 use crate::handle::{Handle, Message, ScopedMessage, take};
@@ -372,7 +373,11 @@ pub fn run_raw_with_platform<A: 'static>(
     let closed = Rc::clone(&runtime);
     run_windows(
         WindowKey(0),
-        move |key, _| creator.borrow_mut().create(key),
+        {
+            let creator = Rc::clone(&creator);
+            move |key, _| creator.borrow().config(key)
+        },
+        move |key, _, _| creator.borrow_mut().create(key),
         move |key, events| handler.borrow_mut().dispatch(key, events),
         move |key| closed.borrow_mut().close(key),
         |_| {},
@@ -402,7 +407,15 @@ impl<A: 'static> RawRuntime<A> {
         })
     }
 
-    pub fn create(&mut self, key: WindowKey) -> Result<WindowSpec, RunError> {
+    pub fn config(&self, key: WindowKey) -> Result<WindowConfig, RunError> {
+        let index = usize::try_from(key.0)
+            .ok()
+            .filter(|index| *index < self.defs.len())
+            .ok_or(RunError::UnknownWindow(key))?;
+        Ok(self.defs[index].config.clone())
+    }
+
+    pub fn create(&mut self, key: WindowKey) -> Result<WindowBody, RunError> {
         let index = usize::try_from(key.0)
             .ok()
             .filter(|index| *index < self.defs.len())
@@ -413,8 +426,7 @@ impl<A: 'static> RawRuntime<A> {
         let inner = Rc::clone(&handlers.inner);
         let draw = Box::new(move |frame: &GpuFrame<'_>| (inner.borrow_mut().draw)(frame, &*app));
         self.raw.insert(key, handlers);
-        Ok(WindowSpec {
-            config: def.config.clone(),
+        Ok(WindowBody {
             content: NativeWindowContent::Raw(draw),
             commands: std::mem::take(&mut self.pending),
             platform: None,
@@ -430,11 +442,12 @@ impl<A: 'static> RawRuntime<A> {
             .filter(|index| *index < self.defs.len())
             .ok_or(RunError::UnknownWindow(key))?;
         let name = self.defs[index].name;
-        let spec = self.create(key)?;
-        let NativeWindowContent::Raw(draw) = spec.content else {
+        let config = self.config(key)?;
+        let body = self.create(key)?;
+        let NativeWindowContent::Raw(draw) = body.content else {
             return Err(RunError::TreeExpected(name));
         };
-        Ok((spec.config, draw))
+        Ok((config, draw))
     }
 
     pub fn dispatch(
@@ -485,7 +498,7 @@ pub fn run_generated_with_platform<A: 'static>(
         brul_window::configure_capture(true, Arc::clone(&plan.saved));
     }
 
-    let runtime = Runtime::with_app(windows, seeds, theme, factory, app)?;
+    let runtime = Runtime::with_app(windows, seeds, theme, factory, None, app)?;
     #[cfg(debug_assertions)]
     let mut runtime = runtime;
     #[cfg(debug_assertions)]
@@ -540,7 +553,11 @@ pub fn run_generated_with_platform<A: 'static>(
     }
     let result = run_windows(
         WindowKey(0),
-        move |key, _| creator.borrow_mut().create(key),
+        {
+            let creator = Rc::clone(&creator);
+            move |key, _| creator.borrow().config(key)
+        },
+        move |key, _, gpu| creator.borrow_mut().create(key, gpu),
         move |key, events| handler.borrow_mut().dispatch(key, events),
         move |key| closed.borrow_mut().close(key),
         move |waker| {
@@ -607,6 +624,7 @@ pub struct Runtime<A = ()> {
     sink: Option<Box<dyn CommandSink>>,
     handle: Option<Handle>,
     platform: Arc<dyn PlatformBackendFactory>,
+    gpu: Option<GpuContext>,
     #[cfg(debug_assertions)]
     state_captures: Vec<StateCapture>,
 }
@@ -617,11 +635,12 @@ impl<A: 'static> Runtime<A> {
         seeds: impl Fn(&mut Component) -> Result<(), CoreError>,
         theme: ThemeChannel,
         platform: Arc<dyn PlatformBackendFactory>,
+        gpu: Option<GpuContext>,
     ) -> Result<Self, RunError>
     where
         A: Default,
     {
-        Self::with_app(windows, seeds, theme, platform, Rc::new(A::default()))
+        Self::with_app(windows, seeds, theme, platform, gpu, Rc::new(A::default()))
     }
 
     pub fn with_app(
@@ -629,6 +648,7 @@ impl<A: 'static> Runtime<A> {
         seeds: impl Fn(&mut Component) -> Result<(), CoreError>,
         theme: ThemeChannel,
         platform: Arc<dyn PlatformBackendFactory>,
+        gpu: Option<GpuContext>,
         app: Rc<A>,
     ) -> Result<Self, RunError> {
         if windows.is_empty() {
@@ -649,9 +669,23 @@ impl<A: 'static> Runtime<A> {
                 host.borrow_mut().framework_call(command)
             }));
         let pending = std::mem::take(&mut *commands.borrow_mut());
-        let mut runtime = Self::new(windows, reactive, component, commands, theme, pending, app);
-        runtime.platform = platform;
-        Ok(runtime)
+        Ok(Self {
+            defs: windows,
+            reactive,
+            component,
+            uis: HashMap::new(),
+            raw: HashMap::new(),
+            app,
+            commands,
+            theme,
+            pending,
+            sink: None,
+            handle: None,
+            platform,
+            gpu,
+            #[cfg(debug_assertions)]
+            state_captures: Vec::new(),
+        })
     }
 
     pub fn create_tree(
@@ -663,11 +697,13 @@ impl<A: 'static> Runtime<A> {
             .filter(|index| *index < self.defs.len())
             .ok_or(RunError::UnknownWindow(key))?;
         let name = self.defs[index].name;
-        let spec = self.create(key)?;
-        let NativeWindowContent::Tree(tree) = spec.content else {
+        let config = self.config(key)?;
+        let gpu = self.gpu.clone();
+        let body = self.create(key, gpu.as_ref())?;
+        let NativeWindowContent::Tree(tree) = body.content else {
             return Err(RunError::RawExpected(name));
         };
-        Ok((spec.config, tree))
+        Ok((config, tree))
     }
 
     pub fn component(&self) -> &ComponentHandle {
@@ -688,33 +724,6 @@ impl<A: 'static> Runtime<A> {
 
     pub fn flush(&mut self) -> Result<(), RunError> {
         self.frame(Vec::new())
-    }
-
-    fn new(
-        defs: Vec<WindowDef<A>>,
-        reactive: Reactive,
-        component: ComponentHandle,
-        commands: Rc<RefCell<Vec<WindowCommand>>>,
-        theme: ThemeChannel,
-        pending: Vec<WindowCommand>,
-        app: Rc<A>,
-    ) -> Self {
-        Self {
-            defs,
-            reactive,
-            component,
-            uis: HashMap::new(),
-            raw: HashMap::new(),
-            app,
-            commands,
-            theme,
-            pending,
-            sink: None,
-            handle: None,
-            platform: Arc::new(NoopPlatformBackendFactory),
-            #[cfg(debug_assertions)]
-            state_captures: Vec::new(),
-        }
     }
 
     fn frame(&mut self, messages: Vec<ScopedMessage>) -> Result<(), RunError> {
@@ -769,15 +778,25 @@ impl<A: 'static> Runtime<A> {
         Ok(())
     }
 
-    pub fn create(&mut self, key: WindowKey) -> Result<WindowSpec, RunError> {
+    pub fn config(&self, key: WindowKey) -> Result<WindowConfig, RunError> {
         let index = usize::try_from(key.0)
             .ok()
             .filter(|index| *index < self.defs.len())
             .ok_or(RunError::UnknownWindow(key))?;
-        let (config, content) = {
-            let def = &self.defs[index];
-            (def.config.clone(), def.content.clone())
-        };
+        Ok(self.defs[index].config.clone())
+    }
+
+    pub fn create(
+        &mut self,
+        key: WindowKey,
+        gpu: Option<&GpuContext>,
+    ) -> Result<WindowBody, RunError> {
+        let index = usize::try_from(key.0)
+            .ok()
+            .filter(|index| *index < self.defs.len())
+            .ok_or(RunError::UnknownWindow(key))?;
+        let config = self.defs[index].config.clone();
+        let content = self.defs[index].content.clone();
         let (view, setup) = match content {
             WindowContent::Tree { view, setup } => (view, setup),
             WindowContent::Raw(handlers) => {
@@ -786,8 +805,7 @@ impl<A: 'static> Runtime<A> {
                 let draw =
                     Box::new(move |frame: &GpuFrame<'_>| (inner.borrow_mut().draw)(frame, &*app));
                 self.raw.insert(key, handlers);
-                return Ok(WindowSpec {
-                    config,
+                return Ok(WindowBody {
                     content: NativeWindowContent::Raw(draw),
                     commands: std::mem::take(&mut self.pending),
                     platform: None,
@@ -806,8 +824,7 @@ impl<A: 'static> Runtime<A> {
             ui.set_theme(theme);
             self.component.borrow_mut().touch();
             ui.settle()?;
-            return Ok(WindowSpec {
-                config,
+            return Ok(WindowBody {
                 content: NativeWindowContent::Tree(Rc::clone(&ui.tree)),
                 commands: Vec::new(),
                 platform: Some(PlatformSpec {
@@ -818,6 +835,8 @@ impl<A: 'static> Runtime<A> {
         }
 
         log::info!("creating window: {key}, theme={}", theme.get());
+        let gpu = gpu.cloned();
+        self.gpu = gpu.clone();
         let event_sink = self
             .handle
             .clone()
@@ -828,6 +847,7 @@ impl<A: 'static> Runtime<A> {
                 app: Rc::clone(&self.app),
                 event_sink: event_sink.clone(),
                 clipboard: None,
+                gpu: gpu.clone(),
             },
             queue.clone(),
         );
@@ -850,6 +870,7 @@ impl<A: 'static> Runtime<A> {
                 app: Rc::clone(&self.app),
                 event_sink,
                 clipboard: None,
+                gpu,
             },
             Rc::clone(&self.commands),
             config.settings.scroll,
@@ -859,8 +880,7 @@ impl<A: 'static> Runtime<A> {
         commands.extend(ui.dispatch(&[])?);
         let tree = Rc::clone(&ui.tree);
         self.uis.insert(key, ui);
-        Ok(WindowSpec {
-            config,
+        Ok(WindowBody {
             content: NativeWindowContent::Tree(tree),
             commands,
             platform: Some(PlatformSpec {

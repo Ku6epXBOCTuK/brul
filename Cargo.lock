@@ -499,6 +499,7 @@ name = "brul-runtime"
 version = "0.1.0"
 dependencies = [
  "brul-event",
+ "brul-frame",
  "brul-gpu",
  "brul-gui",
  "brul-ident",

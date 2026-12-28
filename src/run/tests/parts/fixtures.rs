@@ -58,6 +58,7 @@ pub(super) fn runtime_with_theme<A: Default + 'static>(
         seed_name,
         ThemeChannel::new(theme),
         Arc::new(NoopPlatformBackendFactory),
+        None,
     )
     .expect("runtime")
 }

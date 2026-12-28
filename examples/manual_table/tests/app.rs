@@ -161,24 +161,25 @@ fn step(
 }
 
 fn setup() -> (Runtime<TableAppState>, Rc<RefCell<WidgetTree>>, Headless) {
-    let mut runtime = Runtime::from_defs(
-        vec![Scene::window()],
-        Scene::seeds,
-        ThemeChannel::new(ThemeIndex::new(0)),
-        Arc::new(NoopPlatformBackendFactory),
-    )
-    .expect("runtime");
-    let spec = runtime.create(WindowKey(0)).expect("window");
-    drop(spec.commands);
     let mut headless = Headless::new(
-        spec.config,
+        Scene::window().config,
         Size {
             width: WIDTH,
             height: HEIGHT,
         },
     )
     .expect("headless");
-    let brul::NativeWindowContent::Tree(tree) = spec.content else {
+    let mut runtime = Runtime::from_defs(
+        vec![Scene::window()],
+        Scene::seeds,
+        ThemeChannel::new(ThemeIndex::new(0)),
+        Arc::new(NoopPlatformBackendFactory),
+        Some(headless.gpu().clone()),
+    )
+    .expect("runtime");
+    let body = runtime.create(WindowKey(0), None).expect("window");
+    drop(body.commands);
+    let brul::NativeWindowContent::Tree(tree) = body.content else {
         panic!("display test requires a widget tree");
     };
     headless.layout(&mut tree.borrow_mut()).expect("layout");

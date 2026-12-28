@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use brul_frame::GpuContext;
 use brul_gui::{CaretArea, Cursor, DispatchEvent, Size, TextEngine, WidgetTree};
 use log::{error, info};
 use raw_window_handle::HasWindowHandle;
@@ -22,7 +23,7 @@ use crate::input::system_scheme;
 use crate::platform::{
     PlatformBackendFactory, PlatformMessageHandler, PlatformSpec, PlatformViews, PlatformWindow,
 };
-use crate::surface::{DragState, Renderer, RendererContext, Surface};
+use crate::surface::{DragState, PreparedGpu, Renderer, RendererContext, Surface};
 use crate::window::{
     ColorScheme, WindowCommand, WindowConfig, WindowError, WindowKey, create_window,
 };
@@ -70,14 +71,23 @@ where
         }
     }
 
+    pub(crate) fn gpu_context(&self) -> Option<GpuContext> {
+        match self {
+            Self::Tree(app) => app.renderer.as_ref().and_then(Renderer::gpu).cloned(),
+            Self::Raw(app) => app.gpu_context(),
+        }
+    }
+
     pub(crate) fn open(
         &mut self,
         event_loop: &dyn ActiveEventLoop,
         tree: Option<Rc<RefCell<WidgetTree>>>,
+        window: Option<Arc<dyn Window>>,
+        prepared: Option<PreparedGpu>,
     ) -> Step {
         match self {
-            Self::Tree(app) => app.open(event_loop, tree),
-            Self::Raw(app) => app.open(event_loop),
+            Self::Tree(app) => app.open(event_loop, tree, window, prepared),
+            Self::Raw(app) => app.open(event_loop, window, prepared),
         }
     }
 
@@ -236,7 +246,7 @@ where
     E: From<WindowError> + std::fmt::Display + 'static,
 {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-        let step = self.open(event_loop, None);
+        let step = self.open(event_loop, None, None, None);
         self.finish(event_loop, step);
     }
 
@@ -366,14 +376,19 @@ where
         &mut self,
         event_loop: &dyn ActiveEventLoop,
         tree: Option<Rc<RefCell<WidgetTree>>>,
+        window: Option<Arc<dyn Window>>,
+        prepared: Option<PreparedGpu>,
     ) -> Step {
         if self.window.is_some() {
             return Step::Continue;
         }
 
-        let window = match create_window(event_loop, &self.config) {
-            Ok(window) => window,
-            Err(error) => return self.fail(error.into()),
+        let window = match window {
+            Some(window) => window,
+            None => match create_window(event_loop, &self.config) {
+                Ok(window) => window,
+                Err(error) => return self.fail(error.into()),
+            },
         };
         if let Some(factory) = &self.platform_factory {
             let handle = match window.window_handle() {
@@ -392,6 +407,7 @@ where
             self.config.settings.backend,
             &window,
             self.config.background(),
+            prepared,
         ) {
             Ok(renderer) => renderer,
             Err(error) => return self.fail(error.into()),

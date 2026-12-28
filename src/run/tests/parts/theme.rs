@@ -9,7 +9,7 @@ pub(super) fn a_theme_switch_rereads_the_active_view() {
     }];
     let mut runtime = runtime_with_theme(defs, TestTheme::Dark.into());
 
-    runtime.create(WindowKey(0)).expect("window");
+    runtime.create(WindowKey(0), None).expect("window");
     runtime.frame(Vec::new()).expect("frame");
     assert_eq!(
         VIEW_THEMES.with(|seen| seen.borrow().last().copied()),

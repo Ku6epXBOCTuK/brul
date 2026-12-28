@@ -215,6 +215,7 @@ impl ApplicationHandler for App {
             self.config.settings.backend,
             &window,
             self.config.background(),
+            None,
         ) {
             Ok(renderer) => renderer,
             Err(error) => return self.fail(event_loop, error),

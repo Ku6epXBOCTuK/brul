@@ -100,7 +100,7 @@ impl Gpu {
                 || grown[Buffer::Instance as usize]
                 || grown[Buffer::ShapeIndex as usize]
             {
-                self.shape_bind_group = Some(self.target.device.create_bind_group(
+                self.shape_bind_group = Some(self.target.device().create_bind_group(
                     &wgpu::BindGroupDescriptor {
                         label: Some("brul-shape-bind-group"),
                         layout: &self.shape_layout,
@@ -146,7 +146,7 @@ impl Gpu {
             let viewport = [w[0], w[1], w[2], w[3], h[0], h[1], h[2], h[3]];
             if self.viewport != viewport {
                 self.target
-                    .queue
+                    .queue()
                     .write_buffer(&self.viewport_buffer, 0, &viewport);
                 self.viewport = viewport;
             }
@@ -154,8 +154,8 @@ impl Gpu {
                 self.effect_cache.update(snapshot, dirty, context.effects);
                 let effect_capacity = self.effect_capacity;
                 let mut writer = super::effects::EffectWriter::new(
-                    &self.target.device,
-                    &self.target.queue,
+                    self.target.device(),
+                    self.target.queue(),
                     &self.effect_uniform_buffer,
                     &mut self.effect_buffer,
                     &mut self.effect_capacity,
@@ -177,7 +177,7 @@ impl Gpu {
                         return true;
                     }
                     match super::effects::pipeline(
-                        &self.target.device,
+                        self.target.device(),
                         &self.effect_empty_layout,
                         &self.effect_layout,
                         def,
@@ -316,8 +316,8 @@ impl Gpu {
         } = scratch;
         self.textures.tick();
         let res = Resources {
-            device: &self.target.device,
-            queue: &self.target.queue,
+            device: self.target.device(),
+            queue: self.target.queue(),
             viewport: &self.viewport_buffer,
             clips: &self.clip_buffer,
             instances: &self.quad_buffer,
@@ -352,7 +352,7 @@ impl Gpu {
                     wgpu::CurrentSurfaceTexture::Success(frame)
                     | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
                     wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                        target.configure(&self.target.device, &self.target.config);
+                        target.configure(self.target.device(), &self.target.config);
                         surface.redraw();
                         return false;
                     }
@@ -387,7 +387,7 @@ impl Gpu {
         for (at, group) in effect_bind_groups.iter_mut().enumerate() {
             if group.is_none() {
                 *group = Some(super::effects::bind_group(
-                    &self.target.device,
+                    self.target.device(),
                     &self.effect_layout,
                     &self.effect_uniform_buffer,
                     &self.effect_buffer,
@@ -407,7 +407,7 @@ impl Gpu {
         };
         let mut encoder =
             self.target
-                .device
+                .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("brul-present"),
                 });
@@ -542,11 +542,11 @@ impl Gpu {
             self.effect_history_write = write;
         }
 
-        self.target.queue.submit(Some(encoder.finish()));
+        self.target.queue().submit(Some(encoder.finish()));
         if self.target.capture && self.target.captured.is_none() {
             self.target.captured = self.target.readback(texture, width, height);
         }
-        target_frame.present(surface, &self.target.queue);
+        target_frame.present(surface, self.target.queue());
         true
     }
 
@@ -575,7 +575,7 @@ impl Gpu {
             ),
         };
         ensure_buffer(
-            &self.target.device,
+            self.target.device(),
             target,
             capacity,
             self.frame.length(buffer),
@@ -591,7 +591,9 @@ impl Gpu {
             Buffer::ShapeIndex => &self.shape_index_buffer,
             Buffer::QuadIndex => &self.quad_index_buffer,
         };
-        self.target.queue.write_buffer(target, offset as u64, bytes);
+        self.target
+            .queue()
+            .write_buffer(target, offset as u64, bytes);
     }
 }
 

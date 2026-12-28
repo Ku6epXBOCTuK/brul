@@ -4,7 +4,7 @@ use crate::FrameworkCommand;
 #[test]
 fn closing_a_window_drops_its_ui() {
     let mut runtime = runtime(ThemeIndex::new(0));
-    runtime.create(WindowKey(0)).expect("first window");
+    runtime.create(WindowKey(0), None).expect("first window");
     runtime.close(WindowKey(0));
     assert!(runtime.uis.is_empty());
 }
@@ -56,8 +56,8 @@ fn a_key_closes_only_the_window_that_received_it() {
             content: WindowContent::tree(settings_view, |_| {}),
         },
     ]);
-    runtime.create(WindowKey(0)).expect("picker");
-    runtime.create(WindowKey(1)).expect("settings");
+    runtime.create(WindowKey(0), None).expect("picker");
+    runtime.create(WindowKey(1), None).expect("settings");
 
     let commands = runtime
         .dispatch(

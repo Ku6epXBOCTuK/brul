@@ -191,6 +191,7 @@ impl Probe {
             width: WIDTH,
             height: HEIGHT,
         };
+        let mut headless = Headless::new(window.config.clone(), size).expect("headless GPU");
         let mut runtime = Runtime::from_defs(
             vec![window],
             move |component| {
@@ -202,15 +203,15 @@ impl Probe {
             },
             ThemeChannel::new(ThemeIndex::new(0)),
             Arc::new(NoopPlatformBackendFactory),
+            Some(headless.gpu().clone()),
         )
         .expect("runtime");
         let key = WindowKey(0);
-        let spec = runtime.create(key).expect("window spec");
-        drop(spec.commands);
-        let brul::NativeWindowContent::Tree(tree) = spec.content else {
+        let body = runtime.create(key, None).expect("window body");
+        drop(body.commands);
+        let brul::NativeWindowContent::Tree(tree) = body.content else {
             panic!("benchmark requires a widget tree");
         };
-        let mut headless = Headless::new(spec.config, size).expect("headless GPU");
         headless.layout(&mut tree.borrow_mut()).expect("layout");
         runtime.flush().expect("flush");
         Self {

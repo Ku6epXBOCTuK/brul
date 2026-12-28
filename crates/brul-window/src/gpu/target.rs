@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use brul_frame::GpuContext;
 use brul_gpu::GpuColor;
 use brul_gui::Color;
 
@@ -73,8 +74,7 @@ impl FrameTarget<'_> {
 pub(crate) struct GpuTarget {
     pub(crate) background: Color,
     pub(crate) target: Target,
-    pub(crate) device: wgpu::Device,
-    pub(crate) queue: wgpu::Queue,
+    pub(crate) context: GpuContext,
     _instance: wgpu::Instance,
     pub(crate) config: wgpu::SurfaceConfiguration,
     #[cfg(debug_assertions)]
@@ -87,6 +87,18 @@ pub(crate) struct GpuTarget {
 }
 
 impl GpuTarget {
+    pub(crate) fn context(&self) -> &GpuContext {
+        &self.context
+    }
+
+    pub(crate) fn device(&self) -> &wgpu::Device {
+        self.context.device()
+    }
+
+    pub(crate) fn queue(&self) -> &wgpu::Queue {
+        self.context.queue()
+    }
+
     pub(crate) fn surface(
         shared: &GpuDevice,
         surface: wgpu::Surface<'static>,
@@ -121,7 +133,7 @@ impl GpuTarget {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST;
-        let offscreen = OffscreenTarget::new(&shared.device, width, height, format, usage);
+        let offscreen = OffscreenTarget::new(shared.context.device(), width, height, format, usage);
         let config = wgpu::SurfaceConfiguration {
             usage,
             format,
@@ -170,14 +182,13 @@ impl GpuTarget {
             || config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied;
         if let Target::Surface(surface) = &target {
             let started = Instant::now();
-            surface.configure(&shared.device, &config);
+            surface.configure(shared.context.device(), &config);
             crate::perf::gpu_window(started.elapsed().as_secs_f64() * 1000.0);
         }
         Ok(Self {
             background,
             target,
-            device: shared.device.clone(),
-            queue: shared.queue.clone(),
+            context: shared.context.clone(),
             _instance: shared.instance.clone(),
             config,
             #[cfg(debug_assertions)]
@@ -199,10 +210,10 @@ impl GpuTarget {
         self.config.width = width;
         self.config.height = height;
         if let Target::Surface(surface) = &self.target {
-            surface.configure(&self.device, &self.config);
+            surface.configure(self.device(), &self.config);
         } else {
             self.target = Target::Offscreen(OffscreenTarget::new(
-                &self.device,
+                self.device(),
                 width,
                 height,
                 self.config.format,
@@ -219,7 +230,7 @@ impl GpuTarget {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                target.configure(&self.device, &self.config);
+                target.configure(self.device(), &self.config);
                 surface.redraw();
                 return false;
             }
@@ -230,7 +241,7 @@ impl GpuTarget {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self
-            .device
+            .device()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("brul-window"),
             });
@@ -253,9 +264,9 @@ impl GpuTarget {
             });
         }
 
-        self.queue.submit(Some(encoder.finish()));
+        self.queue().submit(Some(encoder.finish()));
         surface.pre_present_notify();
-        self.queue.present(frame);
+        self.queue().present(frame);
         true
     }
 
@@ -270,7 +281,7 @@ impl GpuTarget {
                 wgpu::CurrentSurfaceTexture::Success(frame)
                 | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => FrameTarget::Surface(frame),
                 wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                    target.configure(&self.device, &self.config);
+                    target.configure(self.device(), &self.config);
                     surface.redraw();
                     return Ok(());
                 }
@@ -282,8 +293,8 @@ impl GpuTarget {
         let view = target_frame.view();
         {
             let frame = crate::window::GpuFrame {
-                device: &self.device,
-                queue: &self.queue,
+                device: self.device(),
+                queue: self.queue(),
                 texture,
                 view: &view,
                 format: self.config.format,
@@ -297,7 +308,7 @@ impl GpuTarget {
         if self.capture && self.captured.is_none() {
             self.captured = self.readback(texture, self.config.width, self.config.height);
         }
-        target_frame.present(surface, &self.queue);
+        target_frame.present(surface, self.queue());
         Ok(())
     }
 
@@ -336,14 +347,14 @@ impl GpuTarget {
     ) -> Option<Vec<u8>> {
         let stride = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
             * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = self.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("brul-frame-readback"),
             size: u64::from(stride) * u64::from(height),
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let mut encoder = self
-            .device
+            .device()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("brul-frame-readback"),
             });
@@ -368,14 +379,14 @@ impl GpuTarget {
                 depth_or_array_layers: 1,
             },
         );
-        self.queue.submit(Some(encoder.finish()));
+        self.queue().submit(Some(encoder.finish()));
         let done = Arc::new(AtomicBool::new(false));
         buffer.map_async(wgpu::MapMode::Read, 0..buffer.size(), {
             let done = Arc::clone(&done);
             move |_| done.store(true, Ordering::SeqCst)
         });
         while !done.load(Ordering::SeqCst) {
-            let _ = self.device.poll(wgpu::PollType::Wait {
+            let _ = self.device().poll(wgpu::PollType::Wait {
                 submission_index: None,
                 timeout: None,
             });

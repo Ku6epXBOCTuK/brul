@@ -106,14 +106,16 @@ impl<A: Default + 'static> Content<A> {
             brul::WindowContent::Tree { .. } => {
                 let meta = Meta::parse(source)
                     .map_err(|message| DisplayError::Meta { scenario, message })?;
+                let config = window.config.clone();
+                let mut headless = Box::new(Headless::new(config, size)?);
                 let mut runtime = Runtime::<A>::from_defs(
                     vec![window],
                     S::seeds,
                     S::theme(),
                     Arc::new(NoopPlatformBackendFactory),
+                    Some(headless.gpu().clone()),
                 )?;
-                let (config, tree) = runtime.create_tree(key)?;
-                let mut headless = Box::new(Headless::new(config, size)?);
+                let (_, tree) = runtime.create_tree(key)?;
                 headless.layout(&mut tree.borrow_mut())?;
                 Ok((
                     meta,

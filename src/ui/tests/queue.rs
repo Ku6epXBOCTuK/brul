@@ -36,6 +36,7 @@ fn ui_with_click_handler(state: &'static str) -> (Ui, ComponentHandle) {
             app: Rc::new(()),
             event_sink: None,
             clipboard: None,
+            gpu: None,
         },
         Rc::new(RefCell::new(Vec::new())),
         false,

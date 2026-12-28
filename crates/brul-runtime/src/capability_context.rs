@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use brul_frame::GpuContext;
 use brul_gui::{ClipboardData, EventTarget, RawUiEvent, UiEvent, WidgetId, WidgetTree};
 
 use super::ComponentHandle;
@@ -16,6 +17,7 @@ pub struct CapabilityContext<A = ()> {
     app: Rc<A>,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
+    gpu: Option<GpuContext>,
     target: EventTarget,
     state: StateId,
     component: ComponentHandle,
@@ -37,12 +39,14 @@ impl<A> CapabilityContext<A> {
             app,
             event_sink,
             clipboard,
+            gpu,
         } = services;
         Self {
             tree,
             app,
             event_sink,
             clipboard,
+            gpu,
             target,
             state,
             component,
@@ -73,6 +77,10 @@ impl<A> CapabilityContext<A> {
         if let Some(clipboard) = &self.clipboard {
             clipboard.write(data);
         }
+    }
+
+    pub fn gpu(&self) -> Option<GpuContext> {
+        self.gpu.clone()
     }
 
     pub fn handled(&self) -> bool {

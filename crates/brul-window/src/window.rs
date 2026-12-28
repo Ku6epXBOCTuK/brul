@@ -25,6 +25,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::icon::{Icon, RgbaIcon};
 use winit::window::{Window, WindowAttributes, WindowId};
 
+use brul_frame::GpuContext;
 use brul_gpu::effect::Effects;
 use brul_gui::{Color, DispatchEvent, Image, WidgetTree};
 use brul_ident::{FunctionName, TimerId, TimerKind, TimerOwner};
@@ -165,8 +166,7 @@ pub enum WindowContent {
     Raw(Box<dyn RawDraw>),
 }
 
-pub struct WindowSpec {
-    pub config: WindowConfig,
+pub struct WindowBody {
     pub content: WindowContent,
     pub commands: Vec<WindowCommand>,
     pub platform: Option<PlatformSpec>,
@@ -209,6 +209,8 @@ pub enum WindowError {
     GpuSurface(#[from] wgpu::CreateSurfaceError),
     #[error("gpu device: {0}")]
     GpuDevice(#[from] wgpu::RequestDeviceError),
+    #[error("gpu adapter does not support the window surface")]
+    GpuAdapterMismatch,
     #[error(transparent)]
     Platform(#[from] PlatformError),
     #[error("widgets: {0}")]
@@ -331,7 +333,8 @@ pub fn run_tree_themed(
 
 pub fn run_windows<E>(
     initial: WindowKey,
-    create: impl FnMut(WindowKey, ColorScheme) -> Result<WindowSpec, E> + 'static,
+    config: impl FnMut(WindowKey, ColorScheme) -> Result<WindowConfig, E> + 'static,
+    create: impl FnMut(WindowKey, ColorScheme, Option<&GpuContext>) -> Result<WindowBody, E> + 'static,
     handler: impl FnMut(WindowKey, &[DispatchEvent]) -> Result<Vec<WindowCommand>, E> + 'static,
     closed: impl FnMut(WindowKey) + 'static,
     ready: impl FnOnce(Waker) + 'static,
@@ -341,5 +344,5 @@ where
     E: From<WindowError> + std::fmt::Display + 'static,
 {
     crate::perf::start();
-    crate::windows::run(initial, create, handler, closed, ready, frame)
+    crate::windows::run(initial, config, create, handler, closed, ready, frame)
 }

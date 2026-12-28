@@ -19,8 +19,10 @@ pub(super) fn generated_launch_declares_seeds() {
 #[test]
 pub(super) fn a_window_is_built_once_and_reused() {
     let mut runtime = runtime(ThemeIndex::new(0));
-    let first = runtime.create(WindowKey(1)).expect("second window");
-    let again = runtime.create(WindowKey(1)).expect("second window again");
+    let first = runtime.create(WindowKey(1), None).expect("second window");
+    let again = runtime
+        .create(WindowKey(1), None)
+        .expect("second window again");
 
     let (brul::NativeWindowContent::Tree(first_tree), brul::NativeWindowContent::Tree(again_tree)) =
         (first.content, again.content)
@@ -28,13 +30,16 @@ pub(super) fn a_window_is_built_once_and_reused() {
         panic!("window has no tree");
     };
     assert!(Rc::ptr_eq(&first_tree, &again_tree));
-    assert_eq!(first.config.settings.title, again.config.settings.title);
+    assert_eq!(
+        runtime.config(WindowKey(1)).unwrap().settings.title,
+        WindowConfig::default().settings.title
+    );
 }
 
 #[test]
 pub(super) fn an_unknown_key_is_an_error() {
     let mut runtime = runtime(ThemeIndex::new(0));
-    let error = match runtime.create(WindowKey(7)) {
+    let error = match runtime.create(WindowKey(7), None) {
         Ok(_) => panic!("unknown window was created"),
         Err(error) => error,
     };
@@ -47,8 +52,8 @@ pub(super) fn an_unknown_key_is_an_error() {
 #[test]
 pub(super) fn a_theme_switch_reaches_every_open_window() {
     let mut runtime = runtime(TestTheme::Dark.into());
-    runtime.create(WindowKey(0)).expect("first window");
-    runtime.create(WindowKey(1)).expect("second window");
+    runtime.create(WindowKey(0), None).expect("first window");
+    runtime.create(WindowKey(1), None).expect("second window");
 
     runtime.theme.set(TestTheme::Light);
     runtime.frame(Vec::new()).expect("frame");

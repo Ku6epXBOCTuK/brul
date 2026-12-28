@@ -18,6 +18,7 @@ mod run;
 mod ui;
 
 pub use brul_frame as frame;
+pub use brul_frame::GpuContext;
 pub use brul_gpu::effect;
 pub use brul_gui as gui;
 pub use brul_gui::{

@@ -189,6 +189,7 @@ fn assemble(
             app: Rc::new(crate::policy::PolicyStates::default()),
             event_sink: None,
             clipboard: None,
+            gpu: None,
         },
         Rc::new(RefCell::new(Vec::new())),
         false,

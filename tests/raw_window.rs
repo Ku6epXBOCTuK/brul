@@ -58,9 +58,10 @@ fn runtime() -> RawRuntime<()> {
 #[test]
 fn raw_window_renders_the_float_clear_color_without_a_widget_tree() {
     let mut runtime = runtime();
-    let spec = runtime.create(WindowKey(0)).expect("raw window spec");
-    assert!(spec.platform.is_none());
-    let NativeWindowContent::Raw(mut draw) = spec.content else {
+    let config = runtime.config(WindowKey(0)).expect("raw window config");
+    let body = runtime.create(WindowKey(0)).expect("raw window body");
+    assert!(body.platform.is_none());
+    let NativeWindowContent::Raw(mut draw) = body.content else {
         panic!("raw content was replaced by a widget tree");
     };
 
@@ -68,7 +69,7 @@ fn raw_window_renders_the_float_clear_color_without_a_widget_tree() {
         width: 4,
         height: 2,
     };
-    let mut headless = RawHeadless::new(spec.config, size).expect("headless raw GPU");
+    let mut headless = RawHeadless::new(config, size).expect("headless raw GPU");
     headless.render_raw(&mut *draw).expect("raw frame");
     let pixels = headless.pixels().expect("frame readback");
     assert_eq!(pixels.len(), 4 * 2 * 4);

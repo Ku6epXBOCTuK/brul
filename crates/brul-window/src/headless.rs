@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use brul_frame::GpuContext;
 use brul_gpu::effect::{EffectClock, Effects};
 use brul_gui::{Cursor, Size, TextEngine, WidgetTree};
 use wgpu::DeviceType;
@@ -17,6 +18,7 @@ pub struct Headless {
     size: Size,
     engine: TextEngine,
     surface: HeadlessSurface,
+    gpu: GpuContext,
     renderer: Renderer,
     frame: FrameBuffers,
     present: PresentState,
@@ -58,6 +60,7 @@ impl Headless {
             size,
             engine: TextEngine::new(),
             surface: HeadlessSurface { width, height },
+            gpu: shared.context.clone(),
             renderer: Renderer::Gpu(Box::new(gpu)),
             frame: FrameBuffers::default(),
             present: PresentState::default(),
@@ -65,6 +68,10 @@ impl Headless {
             effects: config.effects,
             elapsed: Duration::ZERO,
         })
+    }
+
+    pub fn gpu(&self) -> &GpuContext {
+        &self.gpu
     }
 
     pub fn layout(&mut self, tree: &mut WidgetTree) -> Result<(), WindowError> {

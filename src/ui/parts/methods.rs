@@ -248,6 +248,7 @@ impl<A: 'static> Ui<A> {
             Rc::clone(&self.app),
             self.event_sink.clone(),
             self.clipboard.clone(),
+            self.gpu.clone(),
             self.queue.clone(),
         );
         let mut changed = false;

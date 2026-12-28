@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use brul_frame::GpuContext;
 use brul_gui::{ThemeIndex, WidgetId, WidgetTree};
 
 use super::registry::owners;
@@ -43,6 +44,7 @@ pub(super) struct Pending<A = ()> {
     app: Rc<A>,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
+    gpu: Option<GpuContext>,
     queue: EventQueue,
     pub(super) staged: Staged<A>,
 }
@@ -53,6 +55,7 @@ impl<A> Pending<A> {
         app: Rc<A>,
         event_sink: Option<Arc<dyn EventSink>>,
         clipboard: Option<Rc<dyn Clipboard>>,
+        gpu: Option<GpuContext>,
         queue: EventQueue,
     ) -> Self {
         let by_parent = owners
@@ -65,6 +68,7 @@ impl<A> Pending<A> {
             app,
             event_sink,
             clipboard,
+            gpu,
             queue,
             staged: Staged::default(),
         }
@@ -91,9 +95,12 @@ impl<A> Pending<A> {
             &structure,
             theme,
             &old_rows,
-            Rc::clone(&self.app),
-            self.event_sink.clone(),
-            self.clipboard.clone(),
+            Services {
+                app: Rc::clone(&self.app),
+                event_sink: self.event_sink.clone(),
+                clipboard: self.clipboard.clone(),
+                gpu: self.gpu.clone(),
+            },
             self.queue.clone(),
         );
 
@@ -147,23 +154,13 @@ fn rebuild_structure<A>(
     structure: &Structure<A>,
     theme: ThemeIndex,
     old_rows: &[RowInfo],
-    app: Rc<A>,
-    event_sink: Option<Arc<dyn EventSink>>,
-    clipboard: Option<Rc<dyn Clipboard>>,
+    services: Services<A>,
     queue: EventQueue,
 ) -> Result<Rebuilt<A>, ViewError> {
     let component = Rc::clone(&structure.component);
     let previous = *component.borrow().scope();
     component.borrow_mut().set_scope(structure.scope);
-    let mut build = Build::with_slots_and_queue(
-        structure.slots.clone(),
-        Services {
-            app,
-            event_sink,
-            clipboard,
-        },
-        queue,
-    );
+    let mut build = Build::with_slots_and_queue(structure.slots.clone(), services, queue);
     let rebuilt = (structure.rebuild)(theme, &mut build, &component, old_rows);
     let BuildParts {
         queue: _,

@@ -12,7 +12,7 @@ pub(super) fn a_handle_message_reaches_the_component() {
         content: WindowContent::tree(seeded_view, |_| {}),
     }];
     let mut runtime = runtime_with(defs);
-    runtime.create(WindowKey(0)).expect("window");
+    runtime.create(WindowKey(0), None).expect("window");
     let id = LAST_ID
         .with(|slot| slot.borrow_mut().take())
         .expect("widget");
@@ -39,7 +39,7 @@ pub(super) fn a_handle_call_reaches_the_command_host() {
         content: WindowContent::tree(seeded_view, |_| {}),
     }];
     let mut runtime = runtime_with(defs);
-    runtime.create(WindowKey(0)).expect("window");
+    runtime.create(WindowKey(0), None).expect("window");
     let sent = Rc::new(RefCell::new(Vec::new()));
     runtime.sink = Some(Box::new(Recorder(Rc::clone(&sent))));
 
@@ -162,7 +162,7 @@ fn a_widget_state_survives_a_theme_change() {
         }],
         TestTheme::Dark.into(),
     );
-    runtime.create(WindowKey(0)).expect("window");
+    runtime.create(WindowKey(0), None).expect("window");
     let count = Rc::clone(runtime.app.count.borrow().as_ref().expect("state"));
     assert_eq!(*count.borrow(), 1);
 
@@ -178,7 +178,7 @@ fn a_widget_event_reaches_the_state_owner() {
         config: WindowConfig::default(),
         content: WindowContent::tree(stateful_view, |_| {}),
     }]);
-    runtime.create(WindowKey(0)).expect("window");
+    runtime.create(WindowKey(0), None).expect("window");
 
     runtime
         .update(
@@ -272,8 +272,8 @@ fn a_handle_call_targets_its_window() {
         },
     ]);
     runtime.sink = Some(Box::new(Recorder(Rc::clone(&recorded))));
-    runtime.create(WindowKey(0)).expect("main window");
-    runtime.create(WindowKey(1)).expect("other window");
+    runtime.create(WindowKey(0), None).expect("main window");
+    runtime.create(WindowKey(1), None).expect("other window");
 
     runtime
         .update(

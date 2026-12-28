@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
+use brul_frame::GpuContext;
 use brul_gui::{DispatchEvent, KeyModifiers, RawEvent, RawUiEvent};
 use log::error;
 use winit::application::ApplicationHandler;
@@ -18,7 +19,7 @@ use winit::window::{Window, WindowId};
 
 use crate::frame::FrameStages;
 use crate::input::{Input, event_input, window_input};
-use crate::surface::{Renderer, RendererContext, Surface};
+use crate::surface::{PreparedGpu, Renderer, RendererContext, Surface};
 use crate::window::{
     RawDraw, TimerCommand, WindowCommand, WindowConfig, WindowError, create_window,
 };
@@ -111,7 +112,7 @@ where
     E: From<WindowError> + std::fmt::Display + 'static,
 {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
-        let step = self.open(event_loop);
+        let step = self.open(event_loop, None, None);
         self.finish(event_loop, step);
     }
 
@@ -151,18 +152,31 @@ where
         self
     }
 
-    pub(crate) fn open(&mut self, event_loop: &dyn ActiveEventLoop) -> Step {
+    pub(crate) fn gpu_context(&self) -> Option<GpuContext> {
+        self.renderer.as_ref().and_then(Renderer::gpu).cloned()
+    }
+
+    pub(crate) fn open(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        window: Option<Arc<dyn Window>>,
+        prepared: Option<PreparedGpu>,
+    ) -> Step {
         if self.window.is_some() {
             return Step::Continue;
         }
-        let window = match create_window(event_loop, &self.config) {
-            Ok(window) => window,
-            Err(error) => return self.fail(error.into()),
+        let window = match window {
+            Some(window) => window,
+            None => match create_window(event_loop, &self.config) {
+                Ok(window) => window,
+                Err(error) => return self.fail(error.into()),
+            },
         };
         let renderer = match self.renderer_context.create_raw(
             self.config.settings.backend,
             &window,
             self.config.background(),
+            prepared,
         ) {
             Ok(renderer) => renderer,
             Err(error) => return self.fail(error.into()),

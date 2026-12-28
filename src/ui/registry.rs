@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use brul_frame::GpuContext;
 use brul_gui::{EventTarget, WidgetId, WidgetTree};
 use brul_reactive::{EffectScope, ReactiveHandle};
 use brul_runtime as runtime;
@@ -22,6 +23,7 @@ pub(super) struct Context<A = ()> {
     pub(super) app: Rc<A>,
     pub(super) sink: Option<Arc<dyn EventSink>>,
     pub(super) clipboard: Option<Rc<dyn Clipboard>>,
+    pub(super) gpu: Option<GpuContext>,
     pub(super) requests: Rc<RefCell<Vec<WidgetId>>>,
     pub(super) graph: ReactiveHandle,
 }
@@ -261,6 +263,7 @@ pub(super) fn capability_context<A>(
             app: Rc::clone(&ctx.app),
             event_sink: ctx.sink.clone(),
             clipboard: ctx.clipboard.clone(),
+            gpu: ctx.gpu.clone(),
         },
         Rc::clone(&ctx.tree),
         target,
@@ -332,6 +335,7 @@ fn owned_context<A>(ctx: &Context<A>) -> Context<A> {
         app: Rc::clone(&ctx.app),
         sink: ctx.sink.clone(),
         clipboard: ctx.clipboard.clone(),
+        gpu: ctx.gpu.clone(),
         requests: Rc::clone(&ctx.requests),
         graph: ctx.graph.clone(),
     }
@@ -411,6 +415,7 @@ mod tests {
             app: Rc::new(()),
             sink: None,
             clipboard: None,
+            gpu: None,
             requests: Rc::new(RefCell::new(Vec::new())),
             graph,
         }

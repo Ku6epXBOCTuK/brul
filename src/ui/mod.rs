@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use brul_frame::GpuContext;
 use brul_gui::{
     DispatchEvent, EventTarget, RawUiEvent, ThemeIndex, TimerOwner, UiEvent, WidgetId, WidgetTree,
 };
@@ -77,6 +78,7 @@ pub(crate) struct AssemblyParts<A = ()> {
     pub(crate) app: Rc<A>,
     pub(crate) event_sink: Option<Arc<dyn EventSink>>,
     pub(crate) clipboard: Option<Rc<dyn Clipboard>>,
+    pub(crate) gpu: Option<GpuContext>,
 }
 
 fn timer_command(request: TimerRequest, owner: TimerOwner) -> Option<WindowCommand> {
@@ -157,6 +159,7 @@ pub struct Ui<A = ()> {
     pub(crate) widget_owners: Rc<RefCell<HashMap<StateId, ComponentHandle>>>,
     event_sink: Option<Arc<dyn EventSink>>,
     clipboard: Option<Rc<dyn Clipboard>>,
+    gpu: Option<GpuContext>,
     graph: ReactiveHandle,
     scope: EffectScope,
 }
@@ -183,6 +186,7 @@ impl Ui<()> {
                 app: Rc::new(()),
                 event_sink: None,
                 clipboard: None,
+                gpu: None,
             },
             commands,
             true,
@@ -225,6 +229,7 @@ impl<A: 'static> Ui<A> {
             app,
             event_sink,
             clipboard,
+            gpu,
         } = parts;
         let tree = Rc::new(RefCell::new(WidgetTree::with_theme(widget, theme)));
         tree.borrow_mut().set_root_scroll(scroll);
@@ -259,6 +264,7 @@ impl<A: 'static> Ui<A> {
             widget_owners,
             event_sink,
             clipboard,
+            gpu,
             graph,
             scope,
         };
@@ -302,6 +308,7 @@ impl<A: 'static> Ui<A> {
             app: Rc::clone(&self.app),
             sink: self.event_sink.clone(),
             clipboard: self.clipboard.clone(),
+            gpu: self.gpu.clone(),
             requests: Rc::clone(&self.requests),
             graph: self.graph.clone(),
         }

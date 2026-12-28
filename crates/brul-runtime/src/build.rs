@@ -2,6 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use brul_frame::GpuContext;
+
 use super::ComponentHandle;
 use super::event::EventQueue;
 use super::hooks::Hooks;
@@ -15,6 +17,7 @@ pub struct Services<A = ()> {
     pub app: Rc<A>,
     pub event_sink: Option<Arc<dyn EventSink>>,
     pub clipboard: Option<Rc<dyn Clipboard>>,
+    pub gpu: Option<GpuContext>,
 }
 
 impl Default for Services<()> {
@@ -23,6 +26,7 @@ impl Default for Services<()> {
             app: Rc::new(()),
             event_sink: None,
             clipboard: None,
+            gpu: None,
         }
     }
 }
@@ -39,6 +43,7 @@ pub struct Build<A = ()> {
     queue: EventQueue,
     app: Rc<A>,
     event_sink: Option<Arc<dyn EventSink>>,
+    gpu: Option<GpuContext>,
     structures: Vec<Structure<A>>,
     components: Vec<ComponentHandle>,
     capabilities: Vec<Hooks<A>>,
@@ -67,12 +72,14 @@ impl<A> Build<A> {
             app,
             event_sink,
             clipboard: _,
+            gpu,
         } = services;
         Self {
             slots,
             queue,
             app,
             event_sink,
+            gpu,
             structures: Vec::new(),
             components: Vec::new(),
             capabilities: Vec::new(),
@@ -86,6 +93,10 @@ impl<A> Build<A> {
 
     pub fn event_sink(&self) -> Option<Arc<dyn EventSink>> {
         self.event_sink.clone()
+    }
+
+    pub fn gpu(&self) -> Option<GpuContext> {
+        self.gpu.clone()
     }
 
     pub fn state_id(&self) -> StateId {
