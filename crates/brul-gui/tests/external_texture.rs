@@ -25,7 +25,8 @@ impl ExternalTexture for Frames {
 
 fn tree_with(frames: Rc<Frames>) -> WidgetTree {
     let texture = Rc::new(
-        Texture::external(1, 1, Rc::clone(&frames) as Rc<dyn ExternalTexture>).expect("texture"),
+        Texture::from_external(1, 1, Rc::clone(&frames) as Rc<dyn ExternalTexture>)
+            .expect("texture"),
     );
     WidgetTree::new(Widget::image(texture))
 }
@@ -58,7 +59,8 @@ fn a_shared_external_texture_advances_once_per_frame() {
         advances: Cell::new(0),
     });
     let texture = Rc::new(
-        Texture::external(1, 1, Rc::clone(&frames) as Rc<dyn ExternalTexture>).expect("texture"),
+        Texture::from_external(1, 1, Rc::clone(&frames) as Rc<dyn ExternalTexture>)
+            .expect("texture"),
     );
     let mut tree = WidgetTree::new(Widget::structure(vec![
         Widget::image(Rc::clone(&texture)),
@@ -76,7 +78,8 @@ fn replacing_an_external_image_stops_advancing_the_source() {
         advances: Cell::new(0),
     });
     let texture = Rc::new(
-        Texture::external(1, 1, Rc::clone(&frames) as Rc<dyn ExternalTexture>).expect("texture"),
+        Texture::from_external(1, 1, Rc::clone(&frames) as Rc<dyn ExternalTexture>)
+            .expect("texture"),
     );
     let id = brul_gui::WidgetId::new(3);
     let mut tree = WidgetTree::new(Widget::image(texture).with_id(id));

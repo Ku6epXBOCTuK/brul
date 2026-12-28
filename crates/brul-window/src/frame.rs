@@ -143,7 +143,7 @@ impl PresentState {
         engine: &mut TextEngine,
         backend: Backend,
         stages: Option<&mut FrameStages>,
-    ) {
+    ) -> Result<(), WindowError> {
         let context = FrameContext {
             clock: frame.clock,
             effects: frame.effects,
@@ -157,10 +157,11 @@ impl PresentState {
             frame.paint,
             context,
             stages,
-        );
+        )?;
         perf::raster(backend, started.elapsed());
         self.presented = presented;
         self.frames += 1;
+        Ok(())
     }
 }
 

@@ -129,7 +129,7 @@ impl Headless {
             &mut self.engine,
             Backend::Gpu,
             Some(&mut self.stages),
-        );
+        )?;
         perf::startup(Backend::Gpu, 1.0, self.size.width, self.size.height);
         Ok(true)
     }

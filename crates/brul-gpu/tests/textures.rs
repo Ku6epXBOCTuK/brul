@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use brul_gpu::{
@@ -258,12 +259,20 @@ struct ExternalYuv;
 
 impl ExternalTexture for ExternalYuv {
     fn snapshot(&self) -> Rc<TextureSnapshot> {
-        Rc::new(TextureSnapshot::yuv420(
+        let frame = brul_frame::VideoFrame::from_cpu(
+            brul_frame::CpuPlanes::I420 {
+                y: Arc::from(vec![81; 4]),
+                u: Arc::from(vec![128]),
+                v: Arc::from(vec![128]),
+                strides: [2, 1, 1],
+            },
+            (2, 2),
+            brul_frame::YuvColor::BT709_LIMITED,
+        )
+        .expect("video frame");
+        Rc::new(TextureSnapshot::video(
             Revision::START,
-            vec![81; 4],
-            vec![128],
-            vec![128],
-            [2, 1, 1],
+            Some(std::sync::Arc::new(frame)),
         ))
     }
 
@@ -275,7 +284,7 @@ impl ExternalTexture for ExternalYuv {
 #[test]
 fn an_external_rgba_frame_keeps_the_sample_mode() {
     let texture =
-        Rc::new(Texture::external(2, 2, Rc::new(ExternalRgba)).expect("external texture"));
+        Rc::new(Texture::from_external(2, 2, Rc::new(ExternalRgba)).expect("external texture"));
     let image = Widget::image(texture).with_layout(fixed(16, 16));
     let (engine, snapshot) = layout(image);
 
@@ -285,12 +294,16 @@ fn an_external_rgba_frame_keeps_the_sample_mode() {
 }
 
 #[test]
-fn an_external_yuv_frame_uses_the_conversion_mode() {
-    let texture = Rc::new(Texture::external(2, 2, Rc::new(ExternalYuv)).expect("external texture"));
+fn an_external_video_frame_keeps_its_typed_color() {
+    let texture =
+        Rc::new(Texture::from_external(2, 2, Rc::new(ExternalYuv)).expect("external texture"));
     let image = Widget::image(texture).with_layout(fixed(16, 16));
     let (engine, snapshot) = layout(image);
 
     let batches = batches(&draw(&snapshot, &Dirty::all()), engine.atlas());
 
-    assert_eq!(batches.images[0].instances[0].params[0], 2.0);
+    assert_eq!(batches.images[0].instances[0].params[0], 1.0);
+    let frame = batches.images[0].video_frame().expect("video frame");
+    assert_eq!(frame.color(), brul_frame::YuvColor::BT709_LIMITED);
+    assert_eq!(frame.format(), brul_frame::VideoFormat::I420);
 }

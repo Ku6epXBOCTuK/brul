@@ -7,6 +7,8 @@ mod textures;
 
 use std::collections::HashMap;
 
+use brul_gpu::video::VideoPipelineKind;
+
 use crate::gpu_frame::FrameCache;
 
 use effects::{EffectPipeline, EffectUploadCache};
@@ -34,6 +36,7 @@ pub(crate) struct Gpu {
     shape_index_buffer: wgpu::Buffer,
     shape_index_capacity: usize,
     quad_pipeline: wgpu::RenderPipeline,
+    video_pipelines: HashMap<VideoPipelineKind, wgpu::RenderPipeline>,
     quad_buffer: wgpu::Buffer,
     quad_capacity: usize,
     quad_index_buffer: wgpu::Buffer,

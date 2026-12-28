@@ -96,6 +96,7 @@ use brul_layout as layout;
 pub use animation::{Track, Tween, ease_out};
 pub use atlas::{Atlas, AtlasFormat, AtlasSlot};
 pub use border::{Border, BorderArrays};
+pub use brul_frame::{PixelFilter, VideoFrame, VideoSurface};
 pub use canvas::{
     CanvasPainter, CanvasSpec, PaintCommand, PaintCtx, PaintGlyph, PaintImage, PaintRect,
     PaintShape,

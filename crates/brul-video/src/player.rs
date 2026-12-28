@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use brul_frame::{CpuPlanes, VideoFrame, YuvColor};
 use brul_gui::{Advance, ExternalTexture, Revision, TextureFrame, TextureSnapshot};
 use brul_runtime::{EventSink, StateId, emit_widget_event};
 
@@ -37,7 +38,11 @@ impl Player {
         Self {
             state,
             sink,
-            snapshot: RefCell::new(snapshot(Revision::START.next(), first.data)),
+            snapshot: RefCell::new(snapshot(
+                Revision::START.next(),
+                (width, height),
+                first.data,
+            )),
             width: Cell::new(width),
             height: Cell::new(height),
             inner: RefCell::new(Inner {
@@ -84,16 +89,18 @@ impl ExternalTexture for Player {
                 emit_widget_event(&self.sink, self.state, "ended");
                 break;
             };
-            let width = frame.width;
-            let height = frame.height;
+            if frame.width != self.width.get() || frame.height != self.height.get() {
+                inner.playing = false;
+                emit_widget_event(&self.sink, self.state, "ended");
+                break;
+            }
             let next = frame.duration;
             let due = inner.next;
             inner.elapsed -= due;
             inner.next = next;
             let revision = self.snapshot.borrow().revision.next();
-            *self.snapshot.borrow_mut() = snapshot(revision, frame.data);
-            self.width.set(width);
-            self.height.set(height);
+            *self.snapshot.borrow_mut() =
+                snapshot(revision, (self.width.get(), self.height.get()), frame.data);
             changed = true;
         }
         Advance {
@@ -103,15 +110,23 @@ impl ExternalTexture for Player {
     }
 }
 
-fn snapshot(revision: Revision, data: FrameData) -> Rc<TextureSnapshot> {
+fn snapshot(revision: Revision, size: (u32, u32), data: FrameData) -> Rc<TextureSnapshot> {
     let frame = match data {
         FrameData::Rgba(pixels) => TextureFrame::Rgba(Rc::from(pixels)),
-        FrameData::Yuv420 { y, u, v, strides } => TextureFrame::Yuv420 {
-            y: Rc::from(y),
-            u: Rc::from(u),
-            v: Rc::from(v),
-            strides,
-        },
+        FrameData::Yuv420 { y, u, v, strides } => {
+            let video = VideoFrame::from_cpu(
+                CpuPlanes::I420 {
+                    y: Arc::from(y),
+                    u: Arc::from(u),
+                    v: Arc::from(v),
+                    strides,
+                },
+                size,
+                YuvColor::BT709_LIMITED,
+            )
+            .expect("decoder video frame");
+            TextureFrame::Video(Some(Arc::new(video)))
+        }
     };
     Rc::new(TextureSnapshot { revision, frame })
 }

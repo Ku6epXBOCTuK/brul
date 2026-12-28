@@ -1,9 +1,11 @@
 use std::rc::Rc;
 
-use brul_gui::{Atlas, ClipRect, Color, DrawCommand, Gradient, Paint, Texture};
+use brul_frame::{PixelFilter, VideoFrame};
+use brul_gui::{Atlas, ClipRect, Color, DrawCommand, Gradient, Paint, Texture, TextureSnapshot};
 use bytemuck::{Pod, Zeroable};
 
 pub mod effect;
+pub mod video;
 
 pub use brul_gui::ClipRange;
 
@@ -58,7 +60,18 @@ pub struct TextureInstance {
 
 pub struct TextureBatch {
     pub texture: Rc<Texture>,
+    pub snapshot: Rc<TextureSnapshot>,
+    pub filter: PixelFilter,
     pub instances: Vec<TextureInstance>,
+}
+
+impl TextureBatch {
+    pub fn video_frame(&self) -> Option<&VideoFrame> {
+        match &self.snapshot.frame {
+            brul_gui::TextureFrame::Video(Some(frame)) => Some(frame),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -196,17 +209,18 @@ pub fn texture_instances(commands: &[DrawCommand], atlas: &Atlas, out: &mut Text
                     None => {
                         out.images.push(TextureBatch {
                             texture: Rc::clone(&image.texture),
+                            snapshot: image.texture.snapshot(),
+                            filter: image.texture.filter(),
                             instances: Vec::new(),
                         });
                         out.images.last_mut().expect("batch")
                     }
                 };
-                let mode = if image.texture.is_yuv() { 2.0 } else { 1.0 };
                 batch.instances.push(TextureInstance {
                     bounds: image.rect.map(|value| value as f32),
                     uv: [0.0, 0.0, 1.0, 1.0],
                     tint: image.tint.map(rgba).unwrap_or([1.0; 4]),
-                    params: [mode, image.opacity, clip.offset as f32, clip.count as f32],
+                    params: [1.0, image.opacity, clip.offset as f32, clip.count as f32],
                 });
             }
             DrawCommand::Shape(_) | DrawCommand::Rect(_) => {}

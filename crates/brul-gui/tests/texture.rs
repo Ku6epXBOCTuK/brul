@@ -85,7 +85,7 @@ fn out_of_bounds_pixel_is_none() {
 #[test]
 fn update_region_changes_only_the_given_pixels_and_reports_one_dirty_rect() {
     let texture = Texture::from_rgba(4, 3, &[0; 48]).expect("texture");
-    let before = texture.revision();
+    let before = texture.snapshot().revision;
 
     texture
         .update_region(
@@ -100,14 +100,14 @@ fn update_region_changes_only_the_given_pixels_and_reports_one_dirty_rect() {
         )
         .expect("update region");
 
-    assert_eq!(texture.revision(), before.next().next());
+    assert_eq!(texture.snapshot().revision, before.next().next());
     assert_eq!(texture.color_at(1, 1), Some(Color::rgba(1, 2, 3, 4)));
     assert_eq!(texture.color_at(2, 0), Some(Color::rgba(20, 21, 22, 23)));
     assert_eq!(texture.color_at(0, 0), Some(Color::rgba(0, 0, 0, 0)));
     assert_eq!(texture.color_at(3, 2), Some(Color::rgba(0, 0, 0, 0)));
 
     let (revision, region, pixels) = texture.take_dirty().expect("dirty region");
-    assert_eq!(revision, texture.revision());
+    assert_eq!(revision, texture.snapshot().revision);
     assert_eq!(region, TextureRegion::new(1, 0, 2, 3));
     assert_eq!(pixels.len(), 24);
     assert_eq!(&pixels[4..8], &[20, 21, 22, 23]);
@@ -128,11 +128,14 @@ fn update_region_rejects_out_of_bounds_and_external_textures() {
         Err(TextureError::InvalidRgba)
     ));
     assert_eq!(
-        texture.revision(),
-        Texture::from_rgba(2, 2, &[0; 16]).unwrap().revision()
+        texture.snapshot().revision,
+        Texture::from_rgba(2, 2, &[0; 16])
+            .unwrap()
+            .snapshot()
+            .revision
     );
 
-    let external = Texture::external(1, 1, Rc::new(External)).expect("external texture");
+    let external = Texture::from_external(1, 1, Rc::new(External)).expect("external texture");
     assert!(matches!(
         external.update_region(TextureRegion::new(0, 0, 1, 1), &[0; 4]),
         Err(TextureError::ExternalSource)

@@ -316,6 +316,115 @@ impl Gpu {
             multiview_mask: None,
             cache: None,
         });
+        let video_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("brul-video-layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let video_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("brul-video-pipeline-layout"),
+                bind_group_layouts: &[Some(&quad_layout), Some(&video_layout)],
+                immediate_size: 0,
+            });
+        let video_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("brul-video-sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let video_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("brul-video-shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                format!("{}\n{}", brul_gpu::SHADER, brul_gpu::video::VIDEO_SHADER).into(),
+            ),
+        });
+        let video_pipelines = [
+            brul_gpu::video::VideoPipelineKind::I420Linear,
+            brul_gpu::video::VideoPipelineKind::I420Nearest,
+            brul_gpu::video::VideoPipelineKind::Nv12Linear,
+            brul_gpu::video::VideoPipelineKind::Nv12Nearest,
+        ]
+        .into_iter()
+        .map(|kind| {
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("brul-video-pipeline"),
+                layout: Some(&video_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &video_shader,
+                    entry_point: Some("vs_quad"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &video_shader,
+                    entry_point: Some(kind.entry_point()),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: Some(premultiplied_blend()),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            (kind, pipeline)
+        })
+        .collect();
         let viewport_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("brul-shape-viewport"),
             size: 8,
@@ -426,6 +535,13 @@ impl Gpu {
             mapped_at_creation: false,
         });
         let effect_targets = effects::targets(device, config.width, config.height, config.format);
+        let textures = Textures::new(
+            quad_layout,
+            video_layout,
+            nearest_sampler.clone(),
+            video_sampler,
+            device,
+        );
 
         Ok(Self {
             target,
@@ -441,11 +557,12 @@ impl Gpu {
             shape_index_buffer,
             shape_index_capacity: size_of::<u32>(),
             quad_pipeline,
+            video_pipelines,
             quad_buffer,
             quad_capacity: brul_gpu::TEXTURE_INSTANCE_SIZE as usize,
             quad_index_buffer,
             quad_index_capacity: size_of::<u32>(),
-            textures: Textures::new(quad_layout, nearest_sampler.clone()),
+            textures,
             frame: FrameCache::default(),
             effects_enabled,
             effect_pipelines: HashMap::new(),

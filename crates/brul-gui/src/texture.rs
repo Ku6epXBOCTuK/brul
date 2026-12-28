@@ -1,7 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
+use brul_frame::{PixelFilter, VideoFrame, VideoSurface};
 use resvg::usvg;
 
 use crate::Color;
@@ -77,12 +79,7 @@ impl Revision {
 #[derive(Clone, Debug)]
 pub enum TextureFrame {
     Rgba(Rc<[u8]>),
-    Yuv420 {
-        y: Rc<[u8]>,
-        u: Rc<[u8]>,
-        v: Rc<[u8]>,
-        strides: [usize; 3],
-    },
+    Video(Option<Arc<VideoFrame>>),
 }
 
 #[derive(Clone, Debug)]
@@ -99,21 +96,32 @@ impl TextureSnapshot {
         }
     }
 
-    pub fn yuv420(
-        revision: Revision,
-        y: Vec<u8>,
-        u: Vec<u8>,
-        v: Vec<u8>,
-        strides: [usize; 3],
-    ) -> Self {
+    pub fn video(revision: Revision, frame: Option<Arc<VideoFrame>>) -> Self {
         Self {
             revision,
-            frame: TextureFrame::Yuv420 {
-                y: Rc::from(y),
-                u: Rc::from(u),
-                v: Rc::from(v),
-                strides,
-            },
+            frame: TextureFrame::Video(frame),
+        }
+    }
+
+    pub fn color_at(&self, (width, height): (u32, u32), x: u32, y: u32) -> Option<Color> {
+        match &self.frame {
+            TextureFrame::Rgba(pixels) => {
+                if x >= width || y >= height {
+                    return None;
+                }
+                let index = ((y * width + x) * 4) as usize;
+                Some(Color::rgba(
+                    pixels[index],
+                    pixels[index + 1],
+                    pixels[index + 2],
+                    pixels[index + 3],
+                ))
+            }
+            TextureFrame::Video(Some(frame)) => {
+                let (r, g, b) = frame.cpu_rgb(x, y)?;
+                Some(Color::rgb(r, g, b))
+            }
+            TextureFrame::Video(None) => None,
         }
     }
 }
@@ -145,6 +153,55 @@ impl RgbaSource {
     }
 }
 
+struct VideoSource {
+    surface: VideoSurface,
+    cached: RefCell<(u64, Rc<TextureSnapshot>)>,
+    seen_generation: Cell<u64>,
+    revision: Cell<Revision>,
+}
+
+impl VideoSource {
+    fn new(surface: &VideoSurface) -> Self {
+        let generation = surface.generation();
+        let snapshot = Rc::new(TextureSnapshot {
+            revision: Revision::START,
+            frame: TextureFrame::Video(surface.current()),
+        });
+        Self {
+            surface: surface.clone(),
+            cached: RefCell::new((generation, snapshot)),
+            seen_generation: Cell::new(generation),
+            revision: Cell::new(Revision::START),
+        }
+    }
+}
+
+impl ExternalTexture for VideoSource {
+    fn snapshot(&self) -> Rc<TextureSnapshot> {
+        let generation = self.surface.generation();
+        let mut cached = self.cached.borrow_mut();
+        if cached.0 != generation {
+            let revision = self.revision.get().next();
+            self.revision.set(revision);
+            *cached = (
+                generation,
+                Rc::new(TextureSnapshot::video(revision, self.surface.current())),
+            );
+        }
+        Rc::clone(&cached.1)
+    }
+
+    fn advance(&self, _delta: Duration) -> Advance {
+        let generation = self.surface.generation();
+        let changed = generation != self.seen_generation.get();
+        self.seen_generation.set(generation);
+        Advance {
+            changed,
+            animating: false,
+        }
+    }
+}
+
 enum Source {
     Rgba(Rc<RgbaSource>),
     External(Rc<dyn ExternalTexture>),
@@ -155,6 +212,7 @@ pub struct Texture {
     height: u32,
     source: Source,
     tint: Option<Color>,
+    filter: PixelFilter,
 }
 
 impl Texture {
@@ -167,6 +225,7 @@ impl Texture {
             height,
             source: Source::Rgba(Rc::new(RgbaSource::new(image.into_raw()))),
             tint: None,
+            filter: PixelFilter::default(),
         })
     }
 
@@ -176,6 +235,7 @@ impl Texture {
             height: 1,
             source: Source::Rgba(Rc::new(RgbaSource::new(vec![0, 0, 0, 0]))),
             tint: None,
+            filter: PixelFilter::default(),
         }
     }
 
@@ -196,10 +256,11 @@ impl Texture {
             height,
             source: Source::Rgba(Rc::new(RgbaSource::new(pixels.to_vec()))),
             tint: None,
+            filter: PixelFilter::default(),
         })
     }
 
-    pub fn external(
+    pub fn from_external(
         width: u32,
         height: u32,
         source: Rc<dyn ExternalTexture>,
@@ -213,7 +274,19 @@ impl Texture {
             height,
             source: Source::External(source),
             tint: None,
+            filter: PixelFilter::default(),
         })
+    }
+
+    pub fn from_video(surface: &VideoSurface) -> Self {
+        let (width, height) = surface.size();
+        Self {
+            width,
+            height,
+            source: Source::External(Rc::new(VideoSource::new(surface))),
+            tint: None,
+            filter: PixelFilter::Linear,
+        }
     }
 
     pub fn width(&self) -> u32 {
@@ -222,6 +295,15 @@ impl Texture {
 
     pub fn height(&self) -> u32 {
         self.height
+    }
+
+    pub fn filter(&self) -> PixelFilter {
+        self.filter
+    }
+
+    pub fn with_filter(mut self, filter: PixelFilter) -> Self {
+        self.filter = filter;
+        self
     }
 
     pub fn rgba(&self) -> Option<Rc<[u8]>> {
@@ -297,29 +379,11 @@ impl Texture {
         }
     }
 
-    pub fn revision(&self) -> Revision {
-        match &self.source {
-            Source::Rgba(source) => source.revision.get(),
-            Source::External(source) => source.snapshot().revision,
-        }
-    }
-
-    pub fn frame(&self) -> TextureFrame {
-        match &self.source {
-            Source::Rgba(source) => TextureFrame::Rgba(Rc::clone(&source.pixels.borrow())),
-            Source::External(source) => source.snapshot().frame.clone(),
-        }
-    }
-
     pub fn advance(&self, delta: Duration) -> Advance {
         match &self.source {
             Source::Rgba(_) => Advance::default(),
             Source::External(source) => source.advance(delta),
         }
-    }
-
-    pub fn is_yuv(&self) -> bool {
-        matches!(self.frame(), TextureFrame::Yuv420 { .. })
     }
 
     pub fn tint(&self) -> Option<Color> {
@@ -337,50 +401,13 @@ impl Texture {
     }
 
     pub fn color_at(&self, x: u32, y: u32) -> Option<Color> {
-        if x >= self.width || y >= self.height {
-            return None;
-        }
-
-        let color = match self.frame() {
-            TextureFrame::Rgba(pixels) => {
-                let index = ((y * self.width + x) * 4) as usize;
-                Color::rgba(
-                    pixels[index],
-                    pixels[index + 1],
-                    pixels[index + 2],
-                    pixels[index + 3],
-                )
-            }
-            TextureFrame::Yuv420 {
-                y: plane,
-                u,
-                v,
-                strides,
-            } => {
-                let luma = plane[y as usize * strides[0] + x as usize];
-                let chroma_x = (x / 2) as usize;
-                let chroma_y = (y / 2) as usize;
-                let blue = u[chroma_y * strides[1] + chroma_x];
-                let red = v[chroma_y * strides[2] + chroma_x];
-                yuv_to_color(luma, blue, red)
-            }
-        };
-
-        Some(match self.tint {
-            Some(tint) => color.multiply(tint),
-            None => color,
-        })
+        self.snapshot()
+            .color_at((self.width, self.height), x, y)
+            .map(|color| match self.tint {
+                Some(tint) => color.multiply(tint),
+                None => color,
+            })
     }
-}
-
-fn yuv_to_color(luma: u8, blue: u8, red: u8) -> Color {
-    let luma = (f32::from(luma) - 16.0) * (255.0 / 219.0);
-    let blue = (f32::from(blue) - 128.0) * (255.0 / 224.0);
-    let red = (f32::from(red) - 128.0) * (255.0 / 224.0);
-    let r = (luma + red * 1.5748).clamp(0.0, 255.0) as u8;
-    let g = (luma - blue * 0.1873 - red * 0.4681).clamp(0.0, 255.0) as u8;
-    let b = (luma + blue * 1.8556).clamp(0.0, 255.0) as u8;
-    Color::rgba(r, g, b, 255)
 }
 
 #[cfg(test)]
@@ -388,7 +415,12 @@ mod tests {
     use std::cell::Cell;
     use std::error::Error as _;
     use std::rc::Rc;
+    use std::sync::Arc;
     use std::time::Duration;
+
+    use brul_frame::{CpuPlanes, VideoFrame, VideoSurface, YuvColor};
+
+    use crate::Color;
 
     use super::{
         Advance, ExternalTexture, Revision, Texture, TextureError, TextureFrame, TextureSnapshot,
@@ -401,12 +433,20 @@ mod tests {
 
     impl ExternalTexture for Source {
         fn snapshot(&self) -> Rc<TextureSnapshot> {
-            Rc::new(TextureSnapshot::yuv420(
+            let frame = brul_frame::VideoFrame::from_cpu(
+                CpuPlanes::I420 {
+                    y: Arc::from(vec![16, 16, 16, 16]),
+                    u: Arc::from(vec![128]),
+                    v: Arc::from(vec![128]),
+                    strides: [2, 1, 1],
+                },
+                (2, 2),
+                YuvColor::BT709_LIMITED,
+            )
+            .expect("video frame");
+            Rc::new(TextureSnapshot::video(
                 self.revision.get(),
-                vec![16, 16, 16, 16],
-                vec![128],
-                vec![128],
-                [2, 1, 1],
+                Some(Arc::new(frame)),
             ))
         }
 
@@ -443,17 +483,20 @@ mod tests {
             revision: Cell::new(Revision::START),
             advances: Cell::new(0),
         });
-        let texture = Texture::external(2, 2, Rc::clone(&source) as Rc<dyn ExternalTexture>)
+        let texture = Texture::from_external(2, 2, Rc::clone(&source) as Rc<dyn ExternalTexture>)
             .expect("external texture");
 
         assert!(texture.rgba().is_none());
-        assert_eq!(texture.revision(), Revision::START);
-        assert!(matches!(texture.frame(), TextureFrame::Yuv420 { .. }));
+        assert_eq!(texture.snapshot().revision, Revision::START);
+        assert!(matches!(
+            texture.snapshot().frame,
+            TextureFrame::Video(Some(_))
+        ));
         let color = texture.color_at(0, 0).expect("pixel");
         assert!(color.r < 10 && color.g < 10 && color.b < 10);
 
         source.revision.set(Revision::START.next());
-        assert_eq!(texture.revision(), Revision::START.next());
+        assert_eq!(texture.snapshot().revision, Revision::START.next());
     }
 
     #[test]
@@ -462,19 +505,50 @@ mod tests {
             revision: Cell::new(Revision::START),
             advances: Cell::new(0),
         });
-        let texture = Texture::external(2, 2, Rc::clone(&source) as Rc<dyn ExternalTexture>)
+        let texture = Texture::from_external(2, 2, Rc::clone(&source) as Rc<dyn ExternalTexture>)
             .expect("external texture");
 
         let first = texture.snapshot();
         for _ in 0..4 {
             let snapshot = texture.snapshot();
             assert_eq!(snapshot.revision, first.revision);
-            assert!(matches!(snapshot.frame, TextureFrame::Yuv420 { .. }));
+            assert!(matches!(snapshot.frame, TextureFrame::Video(Some(_))));
         }
         assert_eq!(source.advances.get(), 0);
 
         assert!(texture.advance(Duration::from_millis(1)).changed);
         assert_eq!(source.advances.get(), 1);
-        assert_eq!(texture.revision(), first.revision.next());
+        assert_eq!(texture.snapshot().revision, first.revision.next());
+    }
+
+    #[test]
+    fn video_surface_snapshot_is_cached_per_generation() {
+        let surface = VideoSurface::new((2, 2)).expect("surface");
+        let texture = Texture::from_video(&surface);
+        let empty = texture.snapshot();
+        assert!(matches!(empty.frame, TextureFrame::Video(None)));
+        assert!(Rc::ptr_eq(&empty, &texture.snapshot()));
+        assert!(!texture.advance(Duration::ZERO).changed);
+
+        let frame = Arc::new(
+            VideoFrame::from_cpu(
+                CpuPlanes::I420 {
+                    y: Arc::from(vec![235, 235, 235, 235]),
+                    u: Arc::from(vec![128]),
+                    v: Arc::from(vec![128]),
+                    strides: [2, 1, 1],
+                },
+                (2, 2),
+                YuvColor::BT709_LIMITED,
+            )
+            .expect("frame"),
+        );
+        surface.publish(Arc::clone(&frame)).expect("publish");
+        assert!(texture.advance(Duration::ZERO).changed);
+        let updated = texture.snapshot();
+        assert_eq!(updated.revision, empty.revision.next());
+        assert!(Rc::ptr_eq(&updated, &texture.snapshot()));
+        assert_eq!(updated.color_at((2, 2), 0, 0), Some(Color::WHITE));
+        assert!(!texture.advance(Duration::ZERO).changed);
     }
 }

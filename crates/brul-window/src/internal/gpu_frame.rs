@@ -3,11 +3,14 @@ use std::marker::PhantomData;
 use std::ops::Range;
 use std::rc::Rc;
 
+use brul_frame::PixelFilter;
 use brul_gpu::{
     CLIP_INSTANCE_SIZE, ClipInstance, INSTANCE_SIZE, ShapeInstance, TEXTURE_INSTANCE_SIZE,
     TextureBatches, TextureInstance,
 };
-use brul_gui::{ClipRange, Dirty, DrawCommand, Scene, TextEngine, Texture, WidgetId};
+use brul_gui::{
+    ClipRange, Dirty, DrawCommand, Scene, TextEngine, Texture, TextureSnapshot, WidgetId,
+};
 use bytemuck::{Pod, Zeroable, cast_slice};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,18 +185,23 @@ pub(crate) struct ImageRange {
     pub(crate) start: u32,
     pub(crate) count: u32,
     pub(crate) texture: Rc<Texture>,
+    pub(crate) snapshot: Rc<TextureSnapshot>,
+    pub(crate) filter: PixelFilter,
 }
 
 #[derive(Clone)]
 struct ImageSegment {
     range: Range<u32>,
     texture: Rc<Texture>,
+    snapshot: Rc<TextureSnapshot>,
+    filter: PixelFilter,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct DrawCounts {
-    pub(crate) shapes: usize,
-    pub(crate) glyphs: usize,
+#[derive(Clone)]
+pub(crate) enum DrawSegment {
+    Shape { start: u32, count: u32 },
+    Glyph { start: u32, count: u32 },
+    Image(ImageRange),
 }
 
 #[derive(Default)]
@@ -214,7 +222,7 @@ pub(crate) struct FrameCache {
     quad_index: Vec<u32>,
     prev_shape_index: Vec<u32>,
     prev_quad_index: Vec<u32>,
-    image_ranges: Vec<ImageRange>,
+    draw_segments: Vec<DrawSegment>,
     uploads: Vec<Upload>,
     commands: Vec<DrawCommand>,
     positions: Vec<usize>,
@@ -225,7 +233,6 @@ pub(crate) struct FrameCache {
     scratch_images: Vec<ImageSegment>,
     scene_len: usize,
     segment_total: usize,
-    glyph_count: usize,
 }
 
 impl FrameCache {
@@ -253,15 +260,8 @@ impl FrameCache {
         &self.uploads
     }
 
-    pub(crate) fn images(&self) -> &[ImageRange] {
-        &self.image_ranges
-    }
-
-    pub(crate) fn counts(&self) -> DrawCounts {
-        DrawCounts {
-            shapes: self.shape_index.len(),
-            glyphs: self.glyph_count,
-        }
+    pub(crate) fn draw_segments(&self) -> &[DrawSegment] {
+        &self.draw_segments
     }
 
     pub(crate) fn update(
@@ -434,13 +434,17 @@ impl Patch<'_> {
             slot.images.push(ImageSegment {
                 range: at..end,
                 texture: Rc::clone(&batch.texture),
+                snapshot: Rc::clone(&batch.snapshot),
+                filter: batch.filter,
             });
             at = end;
         }
         *self.images = previous_images;
         let images_changed = slot.images.len() != self.images.len()
             || slot.images.iter().zip(&*self.images).any(|(new, old)| {
-                new.range != old.range || !Rc::ptr_eq(&new.texture, &old.texture)
+                new.range != old.range
+                    || new.filter != old.filter
+                    || !Rc::ptr_eq(&new.snapshot, &old.snapshot)
             });
         old_shape != shape_range
             || old_quad != quad_range
@@ -496,28 +500,36 @@ impl FrameCache {
         std::mem::swap(&mut self.quad_index, &mut self.prev_quad_index);
         self.shape_index.clear();
         self.quad_index.clear();
-        self.image_ranges.clear();
+        self.draw_segments.clear();
         for at in 0..scene.items.len() {
             let Some(slot) = self.nodes.get(&node_key(scene, at)) else {
                 continue;
             };
+            let start = self.shape_index.len() as u32;
             self.shape_index.extend(self.shape.range(slot.shape));
+            let count = self.shape_index.len() as u32 - start;
+            if count > 0 {
+                self.draw_segments.push(DrawSegment::Shape { start, count });
+            }
             let base = self.quad.range(slot.quad).start;
+            let start = self.quad_index.len() as u32;
             self.quad_index.extend(base..base + slot.glyphs);
-        }
-        self.glyph_count = self.quad_index.len();
-        for at in 0..scene.items.len() {
-            let Some(slot) = self.nodes.get(&node_key(scene, at)) else {
-                continue;
-            };
+            let count = slot.glyphs;
+            if count > 0 {
+                self.draw_segments.push(DrawSegment::Glyph { start, count });
+            }
             for segment in &slot.images {
                 let start = self.quad_index.len() as u32;
+                let count = segment.range.end - segment.range.start;
                 self.quad_index.extend(segment.range.clone());
-                self.image_ranges.push(ImageRange {
+                let image = ImageRange {
                     start,
-                    count: segment.range.end - segment.range.start,
+                    count,
                     texture: Rc::clone(&segment.texture),
-                });
+                    snapshot: Rc::clone(&segment.snapshot),
+                    filter: segment.filter,
+                };
+                self.draw_segments.push(DrawSegment::Image(image));
             }
         }
         emit_index_upload(
@@ -599,14 +611,23 @@ mod tests {
 
     fn assert_same_rendered(left: &FrameCache, right: &FrameCache) {
         assert_eq!(rendered(left), rendered(right));
-        let images = |cache: &FrameCache| {
+        let segments = |cache: &FrameCache| {
             cache
-                .images()
+                .draw_segments()
                 .iter()
-                .map(|image| (image.start, image.count, Rc::as_ptr(&image.texture)))
+                .map(|segment| match segment {
+                    DrawSegment::Shape { start, count } => ("shape", *start, *count, None),
+                    DrawSegment::Glyph { start, count } => ("glyph", *start, *count, None),
+                    DrawSegment::Image(image) => (
+                        "image",
+                        image.start,
+                        image.count,
+                        Some(Rc::as_ptr(&image.texture)),
+                    ),
+                })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(images(left), images(right));
+        assert_eq!(segments(left), segments(right));
     }
 
     #[test]
@@ -1100,7 +1121,7 @@ mod tests {
     }
 
     #[test]
-    fn image_batches_draw_after_every_glyph() {
+    fn image_draws_in_scene_order_between_text() {
         let texture = Rc::new(Texture::from_rgba(1, 1, &[255, 0, 0, 255]).expect("texture"));
         let root = Widget::column(vec![
             Widget::text("first")
@@ -1129,14 +1150,27 @@ mod tests {
         let scene = tree.snapshot().expect("snapshot").clone();
         let cache = rebuilt(&scene, &mut engine, 1.0);
 
-        let counts = cache.counts();
-        assert!(counts.glyphs > 0);
-        assert_eq!(cache.images().len(), 1);
-        let image = &cache.images()[0];
-        assert_eq!(image.start as usize, counts.glyphs);
+        let segments = cache.draw_segments();
+        assert_eq!(segments.len(), 3);
+        let DrawSegment::Glyph { count: first, .. } = segments[0] else {
+            panic!("first text does not draw before the image");
+        };
+        let DrawSegment::Image(image) = &segments[1] else {
+            panic!("image does not draw between the text runs");
+        };
+        let DrawSegment::Glyph {
+            start: second,
+            count: second_count,
+        } = segments[2]
+        else {
+            panic!("second text does not draw after the image");
+        };
+        assert!(first > 0);
+        assert_eq!(image.start as usize, first as usize);
         assert_eq!(image.count, 1);
+        assert_eq!(second as usize, first as usize + 1);
         let instances = rendered(&cache).1;
-        assert_eq!(instances.len(), counts.glyphs + 1);
+        assert_eq!(instances.len(), first as usize + second_count as usize + 1);
         assert_eq!(
             instances[image.start as usize].bounds,
             [0.0, 20.0, 40.0, 20.0]

@@ -303,6 +303,7 @@ name = "brul"
 version = "0.1.0"
 dependencies = [
  "brul-capability",
+ "brul-frame",
  "brul-gpu",
  "brul-gui",
  "brul-ident",
@@ -392,9 +393,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "brul-frame"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "wgpu",
+]
+
+[[package]]
 name = "brul-gpu"
 version = "0.1.0"
 dependencies = [
+ "brul-frame",
  "brul-gui",
  "bytemuck",
  "naga",
@@ -408,6 +418,7 @@ version = "0.1.0"
 dependencies = [
  "brul-display-test",
  "brul-event",
+ "brul-frame",
  "brul-ident",
  "brul-layout",
  "brul-reactive",
@@ -546,6 +557,7 @@ version = "0.1.0"
 name = "brul-video"
 version = "0.1.0"
 dependencies = [
+ "brul-frame",
  "brul-gui",
  "brul-runtime",
  "brul-syntax",
@@ -577,6 +589,7 @@ dependencies = [
 name = "brul-window"
 version = "0.1.0"
 dependencies = [
+ "brul-frame",
  "brul-gpu",
  "brul-gui",
  "brul-ident",

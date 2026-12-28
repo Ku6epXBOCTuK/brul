@@ -201,6 +201,8 @@ pub enum WindowError {
     Surface(String),
     #[error("raw drawing requires the gpu backend")]
     RawBackend,
+    #[error("external gpu video requires the gpu backend")]
+    GpuVideoRequired,
     #[error("gpu adapter: {0}")]
     GpuAdapter(#[from] wgpu::RequestAdapterError),
     #[error("gpu surface: {0}")]

@@ -9,6 +9,7 @@ repository = "https://github.com/Ku6epXBOCTuK/brul"
 workspace = true
 
 [dependencies]
+brul-frame = { workspace = true }
 brul-ident = { workspace = true }
 log = { workspace = true }
 brul-kit = { workspace = true }
@@ -101,6 +102,7 @@ brul-capability = { path = 'crates/brul-capability' }
 brul-command = { path = 'crates/brul-command' }
 brul-display-test = { path = 'crates/brul-display-test' }
 brul-event = { path = 'crates/brul-event' }
+brul-frame = { path = 'crates/brul-frame' }
 brul-gpu = { path = 'crates/brul-gpu' }
 brul-gui = { path = 'crates/brul-gui' }
 brul-ident = { path = 'crates/brul-ident' }

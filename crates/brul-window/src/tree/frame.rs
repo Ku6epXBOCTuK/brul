@@ -155,7 +155,7 @@ where
                 engine,
                 self.config.settings.backend,
                 self.stages.as_mut(),
-            );
+            )?;
             #[cfg(debug_assertions)]
             if !self.captures.is_empty() {
                 let mut due = Vec::new();

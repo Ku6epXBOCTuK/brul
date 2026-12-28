@@ -54,7 +54,7 @@ pub fn view<A: AttachState<Rc<Player>>>(
     let width = player.width();
     let height = player.height();
     let external: Rc<dyn brul_gui::ExternalTexture> = (*player).clone();
-    let texture = Texture::external(width, height, external)?;
+    let texture = Texture::from_external(width, height, external)?;
     Ok(Built {
         widget: Widget::image(texture),
         bindings: Vec::new(),

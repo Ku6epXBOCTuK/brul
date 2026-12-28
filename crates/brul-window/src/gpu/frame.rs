@@ -3,13 +3,13 @@ use brul_gpu::effect::EffectPhase;
 use brul_gui::{Atlas, Dirty, Scene, TextEngine};
 
 use crate::frame::{FrameStages, Mark, Stage};
-use crate::gpu_frame::{Buffer, DrawCounts, ImageRange};
+use crate::gpu_frame::{Buffer, DrawSegment};
 use crate::surface::FrameContext;
 
 use super::Gpu;
 use super::effects::EffectRange;
 use super::target::{FrameTarget, Target};
-use super::textures::Resources;
+use super::textures::{ImageBindGroup, Resources};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FrameStage {
@@ -23,8 +23,8 @@ pub(super) enum FrameStage {
 
 #[derive(Default)]
 pub(super) struct FrameScratch {
-    pub(super) image_ranges: Vec<ImageRange>,
-    image_bind_groups: Vec<wgpu::BindGroup>,
+    pub(super) draw_segments: Vec<DrawSegment>,
+    image_bind_groups: Vec<ImageBindGroup>,
     stages: Vec<FrameStage>,
     backdrop_ranges: Vec<EffectRange>,
     overlay_ranges: Vec<EffectRange>,
@@ -62,7 +62,6 @@ impl Gpu {
     ) -> bool {
         let (width, height) = surface.size();
         let atlas;
-        let counts: DrawCounts;
         {
             let _mark = Mark::new(stages.as_deref_mut(), Stage::GpuBuffers);
             self.frame.update(snapshot, engine, dirty, context.scale);
@@ -198,11 +197,10 @@ impl Gpu {
                     }
                 });
             }
-            counts = self.frame.counts();
-            self.scratch.image_ranges.clear();
+            self.scratch.draw_segments.clear();
             self.scratch
-                .image_ranges
-                .extend_from_slice(self.frame.images());
+                .draw_segments
+                .extend_from_slice(self.frame.draw_segments());
         }
         let _mark = Mark::new(stages, Stage::Submit);
         let effect_ranges = std::mem::take(&mut self.effect_cache.ranges);
@@ -210,7 +208,6 @@ impl Gpu {
             surface,
             (width.max(1), height.max(1)),
             atlas,
-            counts,
             &effect_ranges,
         );
         self.effect_cache.ranges = effect_ranges;
@@ -220,29 +217,52 @@ impl Gpu {
     fn draw_widgets<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'a>,
-        counts: DrawCounts,
         shape_bind_group: &'a wgpu::BindGroup,
         glyph_bind_group: Option<&'a wgpu::BindGroup>,
-        image_ranges: &'a [ImageRange],
-        image_bind_groups: &'a [wgpu::BindGroup],
+        draw_segments: &'a [DrawSegment],
+        image_bind_groups: &'a [ImageBindGroup],
     ) {
-        if counts.shapes > 0 {
-            pass.set_pipeline(&self.shape_pipeline);
-            pass.set_bind_group(0, shape_bind_group, &[]);
-            pass.draw(0..6, 0..counts.shapes as u32);
-        }
-        if counts.glyphs > 0 || image_ranges.iter().any(|image| image.count > 0) {
-            pass.set_pipeline(&self.quad_pipeline);
-            if let Some(group) = glyph_bind_group {
-                pass.set_bind_group(0, group, &[]);
-                pass.draw(0..6, 0..counts.glyphs as u32);
-            }
-            for (image, group) in image_ranges.iter().zip(image_bind_groups) {
-                if image.count == 0 {
-                    continue;
+        let mut images = image_bind_groups.iter();
+        for segment in draw_segments {
+            match segment {
+                DrawSegment::Shape { start, count } => {
+                    pass.set_pipeline(&self.shape_pipeline);
+                    pass.set_bind_group(0, shape_bind_group, &[]);
+                    pass.draw(0..6, *start..*start + *count);
                 }
-                pass.set_bind_group(0, group, &[]);
-                pass.draw(0..6, image.start..image.start + image.count);
+                DrawSegment::Glyph { start, count } => {
+                    let Some(group) = glyph_bind_group else {
+                        continue;
+                    };
+                    pass.set_pipeline(&self.quad_pipeline);
+                    pass.set_bind_group(0, group, &[]);
+                    pass.draw(0..6, *start..*start + *count);
+                }
+                DrawSegment::Image(image) => {
+                    if image.count == 0 {
+                        continue;
+                    }
+                    let Some(group) = images.next() else {
+                        continue;
+                    };
+                    match group {
+                        ImageBindGroup::Quad(bind_group) => {
+                            pass.set_pipeline(&self.quad_pipeline);
+                            pass.set_bind_group(0, bind_group, &[]);
+                        }
+                        ImageBindGroup::Video {
+                            shared,
+                            planes,
+                            kind,
+                        } => {
+                            let pipeline = &self.video_pipelines[kind];
+                            pass.set_pipeline(pipeline);
+                            pass.set_bind_group(0, shared, &[]);
+                            pass.set_bind_group(1, planes, &[]);
+                        }
+                    }
+                    pass.draw(0..6, image.start..image.start + image.count);
+                }
             }
         }
     }
@@ -269,12 +289,10 @@ impl Gpu {
         surface: &dyn crate::surface::Surface,
         size: (u32, u32),
         atlas: &Atlas,
-        counts: DrawCounts,
         effect_ranges: &[EffectRange],
     ) -> bool {
         let mut scratch = std::mem::take(&mut self.scratch);
-        let presented =
-            self.present_frame_with(surface, size, atlas, counts, effect_ranges, &mut scratch);
+        let presented = self.present_frame_with(surface, size, atlas, effect_ranges, &mut scratch);
         self.scratch = scratch;
         presented
     }
@@ -284,12 +302,11 @@ impl Gpu {
         surface: &dyn crate::surface::Surface,
         (width, height): (u32, u32),
         atlas: &Atlas,
-        counts: DrawCounts,
         effect_ranges: &[EffectRange],
         scratch: &mut FrameScratch,
     ) -> bool {
         let FrameScratch {
-            image_ranges,
+            draw_segments,
             image_bind_groups,
             stages,
             backdrop_ranges,
@@ -306,12 +323,26 @@ impl Gpu {
             instances: &self.quad_buffer,
             quad_index: &self.quad_index_buffer,
         };
-        let glyph_bind_group =
-            (counts.glyphs > 0).then(|| self.textures.atlas(atlas, &res).clone());
+        let has_glyphs = draw_segments
+            .iter()
+            .any(|segment| matches!(segment, DrawSegment::Glyph { .. }));
+        let glyph_bind_group = has_glyphs.then(|| self.textures.atlas(atlas, &res).clone());
         image_bind_groups.clear();
-        image_bind_groups.reserve(image_ranges.len());
-        for image in &*image_ranges {
-            image_bind_groups.push(self.textures.image(&image.texture, &res).clone());
+        image_bind_groups.reserve(
+            draw_segments
+                .iter()
+                .filter(|segment| matches!(segment, DrawSegment::Image(_)))
+                .count(),
+        );
+        for segment in &*draw_segments {
+            if let DrawSegment::Image(image) = segment {
+                image_bind_groups.push(self.textures.image_bind_group(
+                    &image.texture,
+                    &image.snapshot,
+                    image.filter,
+                    &res,
+                ));
+            }
         }
 
         let shape_bind_group = self.shape_bind_group.as_ref().expect("shape bind group");
@@ -418,10 +449,9 @@ impl Gpu {
             });
             self.draw_widgets(
                 &mut pass,
-                counts,
                 shape_bind_group,
                 glyph_bind_group.as_ref(),
-                image_ranges,
+                draw_segments,
                 image_bind_groups,
             );
         }

@@ -66,6 +66,15 @@ impl Scene {
         &self.clips
     }
 
+    pub fn has_gpu_only_video(&self) -> bool {
+        self.items.iter().any(|item| match &item.content {
+            SnapshotContent::Image { image: crate::Image::Raster(texture) } => {
+                matches!(&texture.snapshot().frame, crate::TextureFrame::Video(Some(frame)) if frame.cpu_planes().is_none())
+            }
+            _ => false,
+        })
+    }
+
     pub fn clip_rects(&self, range: ClipRange) -> &[ClipRect] {
         let start = (range.offset as usize).min(self.clips.len());
         let end = start

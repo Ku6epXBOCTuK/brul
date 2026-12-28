@@ -65,12 +65,15 @@ impl SoftwareRenderer {
         engine: &mut TextEngine,
         dirty: &Dirty,
         scale: f32,
-    ) -> bool {
+    ) -> Result<bool, WindowError> {
+        if snapshot.has_gpu_only_video() {
+            return Err(WindowError::GpuVideoRequired);
+        }
         let (width, height) = surface.size();
         self.frame.resize(width.max(1), height.max(1));
         self.presenter.resize(width, height);
         self.frame.paint(snapshot, engine, dirty, scale);
-        self.presenter.present(self.frame.pixels())
+        Ok(self.presenter.present(self.frame.pixels()))
     }
 }
 

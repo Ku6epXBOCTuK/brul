@@ -225,15 +225,15 @@ impl Renderer {
         dirty: &Dirty,
         context: FrameContext<'_>,
         stages: Option<&mut FrameStages>,
-    ) -> bool {
+    ) -> Result<bool, WindowError> {
         match self {
-            Self::Gpu(gpu) => gpu.render(surface, snapshot, engine, dirty, context, stages),
-            Self::RawGpu(_) => false,
+            Self::Gpu(gpu) => Ok(gpu.render(surface, snapshot, engine, dirty, context, stages)),
+            Self::RawGpu(_) => Ok(false),
             Self::Software(software) => {
                 software.render(surface, snapshot, engine, dirty, context.scale)
             }
             #[cfg(test)]
-            Self::Test(renderer) => renderer.render(snapshot, engine, dirty, context, stages),
+            Self::Test(renderer) => Ok(renderer.render(snapshot, engine, dirty, context, stages)),
         }
     }
 

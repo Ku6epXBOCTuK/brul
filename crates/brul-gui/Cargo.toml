@@ -8,6 +8,7 @@ workspace = true
 
 [dependencies]
 brul-event = { workspace = true }
+brul-frame = { workspace = true }
 brul-ident = { workspace = true }
 brul-layout = { workspace = true }
 brul-style = { workspace = true }

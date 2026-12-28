@@ -311,6 +311,7 @@ impl Frame {
         };
 
         let texture = &image.texture;
+        let snapshot = texture.snapshot();
         for y in area.top..area.bottom {
             for x in area.left..area.right {
                 if !visible(clips, x as i32, y as i32) {
@@ -320,7 +321,9 @@ impl Frame {
                     / u64::from(width)) as u32;
                 let source_y = ((y - i64::from(top)) as u64 * u64::from(texture.height())
                     / u64::from(height)) as u32;
-                let Some(mut color) = texture.color_at(source_x, source_y) else {
+                let Some(mut color) =
+                    snapshot.color_at((texture.width(), texture.height()), source_x, source_y)
+                else {
                     continue;
                 };
                 if let Some(tint) = image.tint {

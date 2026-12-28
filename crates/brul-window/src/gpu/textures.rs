@@ -1,14 +1,28 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use brul_gui::{Atlas, Revision, Texture, TextureFrame, TextureRegion};
+use brul_frame::{PixelFilter, VideoFrame};
+use brul_gpu::video::{VideoParamsUniform, VideoPipelineKind};
+use brul_gui::{Atlas, Revision, Texture, TextureFrame, TextureRegion, TextureSnapshot};
+
+pub(super) enum ImageBindGroup {
+    Quad(wgpu::BindGroup),
+    Video {
+        shared: wgpu::BindGroup,
+        planes: wgpu::BindGroup,
+        kind: VideoPipelineKind,
+    },
+}
 
 pub(super) struct Textures {
     atlas: Option<AtlasTexture>,
     images: HashMap<usize, ImageTexture>,
     frame_index: u64,
     layout: wgpu::BindGroupLayout,
+    video_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    video_sampler: wgpu::Sampler,
+    dummy: wgpu::Texture,
 }
 
 struct AtlasTexture {
@@ -36,13 +50,23 @@ pub(super) struct Resources<'a> {
 }
 
 impl Textures {
-    pub(super) fn new(layout: wgpu::BindGroupLayout, sampler: wgpu::Sampler) -> Self {
+    pub(super) fn new(
+        layout: wgpu::BindGroupLayout,
+        video_layout: wgpu::BindGroupLayout,
+        sampler: wgpu::Sampler,
+        video_sampler: wgpu::Sampler,
+        device: &wgpu::Device,
+    ) -> Self {
+        let dummy = create_texture(device, 1, 1);
         Self {
             atlas: None,
             images: HashMap::new(),
             frame_index: 0,
             layout,
+            video_layout,
             sampler,
+            video_sampler,
+            dummy,
         }
     }
 
@@ -107,10 +131,41 @@ impl Textures {
         cache.bind_group.as_ref().expect("atlas bind group")
     }
 
-    pub(super) fn image(&mut self, source: &Rc<Texture>, res: &Resources<'_>) -> &wgpu::BindGroup {
+    pub(super) fn image_bind_group(
+        &mut self,
+        source: &Rc<Texture>,
+        snapshot: &TextureSnapshot,
+        filter: PixelFilter,
+        res: &Resources<'_>,
+    ) -> ImageBindGroup {
+        match &snapshot.frame {
+            TextureFrame::Video(Some(frame)) => ImageBindGroup::Video {
+                shared: quad_bind_group(&self.layout, &self.sampler, res, &self.dummy),
+                planes: video_bind_group(&self.video_layout, &self.video_sampler, frame, res),
+                kind: VideoPipelineKind::new(frame.format(), filter),
+            },
+            TextureFrame::Video(None) => ImageBindGroup::Quad(quad_bind_group(
+                &self.layout,
+                &self.sampler,
+                res,
+                &self.dummy,
+            )),
+            TextureFrame::Rgba(pixels) => ImageBindGroup::Quad(
+                self.rgba_bind_group(source, snapshot.revision, pixels, res)
+                    .clone(),
+            ),
+        }
+    }
+
+    fn rgba_bind_group(
+        &mut self,
+        source: &Rc<Texture>,
+        revision: Revision,
+        pixels: &Rc<[u8]>,
+        res: &Resources<'_>,
+    ) -> &wgpu::BindGroup {
         let key = Rc::as_ptr(source) as usize;
         let frame = self.frame_index;
-        let revision = source.revision();
         let cache = self.images.entry(key).or_insert_with(|| {
             let texture = create_texture(res.device, source.width(), source.height());
             ImageTexture {
@@ -121,17 +176,18 @@ impl Textures {
             }
         });
         if cache.revision != Some(revision) {
-            let (region, pixels) = match source.take_dirty() {
-                Some((dirty, region, pixels)) if dirty == revision && cache.revision.is_some() => {
-                    (region, pixels)
+            let (region, uploaded) = match source.take_dirty() {
+                Some((dirty, region, dirty_pixels))
+                    if dirty == revision && cache.revision.is_some() =>
+                {
+                    (region, dirty_pixels)
                 }
-                _ => {
-                    let region = TextureRegion::full(source.width(), source.height());
-                    let pixels = upload_pixels(&source.frame(), source.width(), source.height());
-                    (region, pixels)
-                }
+                _ => (
+                    TextureRegion::full(source.width(), source.height()),
+                    pixels.to_vec(),
+                ),
             };
-            upload_texture(res.queue, &cache.texture, region, &pixels);
+            upload_texture(res.queue, &cache.texture, region, &uploaded);
             cache.revision = Some(revision);
         }
         cache.last_frame = frame;
@@ -202,27 +258,52 @@ fn quad_bind_group(
     })
 }
 
-fn upload_pixels(frame: &TextureFrame, width: u32, height: u32) -> Vec<u8> {
-    match frame {
-        TextureFrame::Rgba(pixels) => pixels.to_vec(),
-        TextureFrame::Yuv420 { y, u, v, strides } => {
-            let [y_stride, u_stride, v_stride] = strides;
-            let width = width as usize;
-            let height = height as usize;
-            let mut packed = vec![0u8; width * height * 4];
-            for row in 0..height {
-                for column in 0..width {
-                    let destination = (row * width + column) * 4;
-                    let chroma = (row / 2) * u_stride + column / 2;
-                    packed[destination] = y[row * y_stride + column];
-                    packed[destination + 1] = u[chroma];
-                    packed[destination + 2] = v[(row / 2) * v_stride + column / 2];
-                    packed[destination + 3] = 255;
-                }
-            }
-            packed
-        }
-    }
+fn video_bind_group(
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    frame: &VideoFrame,
+    res: &Resources<'_>,
+) -> wgpu::BindGroup {
+    let views = frame.views(res.device, res.queue);
+    let params = VideoParamsUniform::from(frame.params());
+    let buffer = res.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("brul-video-params"),
+        size: size_of::<VideoParamsUniform>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    res.queue
+        .write_buffer(&buffer, 0, bytemuck::bytes_of(&params));
+    res.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("brul-video-bind-group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&views.y),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(&views.u),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(&views.v),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffer,
+                    offset: 0,
+                    size: None,
+                }),
+            },
+        ],
+    })
 }
 
 fn create_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
@@ -275,44 +356,29 @@ fn upload_texture(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use brul_frame::VideoFormat;
 
     use super::*;
-    use brul_gui::{Advance, ExternalTexture, TextureSnapshot};
-
-    struct Yuv;
-
-    impl ExternalTexture for Yuv {
-        fn snapshot(&self) -> Rc<TextureSnapshot> {
-            Rc::new(TextureSnapshot::yuv420(
-                Revision::START,
-                vec![81, 82, 83, 84, 85, 86, 87, 88],
-                vec![128, 129],
-                vec![64, 65],
-                [4, 2, 2],
-            ))
-        }
-
-        fn advance(&self, _delta: Duration) -> Advance {
-            Advance::default()
-        }
-    }
 
     #[test]
     fn rgba_pixels_are_copied_for_upload() {
         let texture = Texture::from_rgba(1, 1, &[1, 2, 3, 4]).expect("texture");
-        assert_eq!(upload_pixels(&texture.frame(), 1, 1), vec![1, 2, 3, 4]);
+        let snapshot = texture.snapshot();
+        let TextureFrame::Rgba(pixels) = &snapshot.frame else {
+            panic!("rgba frame");
+        };
+        assert_eq!(&**pixels, &[1, 2, 3, 4]);
     }
 
     #[test]
-    fn yuv_planes_are_packed_into_rgba_for_upload() {
-        let texture = Texture::external(4, 2, Rc::new(Yuv)).expect("external texture");
+    fn video_format_selects_the_pipeline_kind() {
         assert_eq!(
-            upload_pixels(&texture.frame(), 4, 2),
-            vec![
-                81, 128, 64, 255, 82, 128, 64, 255, 83, 129, 65, 255, 84, 129, 65, 255, 85, 128,
-                64, 255, 86, 128, 64, 255, 87, 129, 65, 255, 88, 129, 65, 255,
-            ]
+            VideoPipelineKind::new(VideoFormat::I420, PixelFilter::Linear),
+            VideoPipelineKind::I420Linear
+        );
+        assert_eq!(
+            VideoPipelineKind::new(VideoFormat::Nv12, PixelFilter::Nearest),
+            VideoPipelineKind::Nv12Nearest
         );
     }
 }

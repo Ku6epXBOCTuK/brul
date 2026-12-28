@@ -7,6 +7,7 @@ edition = "2024"
 workspace = true
 
 [dependencies]
+brul-frame = { workspace = true }
 brul-gpu = { workspace = true }
 brul-ident = { workspace = true }
 brul-gui = { workspace = true }
